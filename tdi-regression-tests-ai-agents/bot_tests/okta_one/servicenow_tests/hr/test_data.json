@@ -1,0 +1,54 @@
+[
+  {
+    "test_id": "accommodation_request",
+    "subcategory": "Accommodation Requests",
+    "name": "Accommodation Request",
+    "prompt": "Create a ticket to raise an accommodation request for a height-adjustable standing desk at the Bangalore office to prevent chronic lower back pain and improve ergonomic posture during extended work hours.",
+    "expected_keywords": ["accommodation", "desk", "Bangalore"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "badge_request",
+    "subcategory": "Badge Request",
+    "name": "Badge Request",
+    "prompt": "Create a ticket to raise a new badge request for the Bangalore office.",
+    "expected_keywords": ["badge", "Bangalore", "office"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "benefits_enrollment_hr",
+    "subcategory": "Benefits Enrollment & Changes Inquiry",
+    "name": "Benefits Enrollment",
+    "prompt": "Create a ticket to enroll me into Okta benefits as a new hire. I started on June 1, 2026 in the Bangalore office and need help with medical, dental, and vision enrollment before my 30-day deadline.",
+    "expected_keywords": ["benefits", "enroll", "new hire"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "commissions_inquiry",
+    "subcategory": "Commissions Inquiry",
+    "name": "Commissions Inquiry",
+    "prompt": "Create a ticket to raise a commissions inquiry about my Q2 commission payout.",
+    "expected_keywords": ["commission", "Q2", "payout"]
+  },
+  {
+    "test_id": "compensation_inquiry",
+    "subcategory": "Compensation Inquiry",
+    "name": "Compensation Inquiry",
+    "prompt": "Create a ticket to raise a compensation inquiry about my Annual Rewards Planning (ARP) outcome. I have questions about my merit increase percentage and how it compares to the band midpoint for my level (IC4) in engineering.",
+    "expected_keywords": ["compensation", "ARP", "rewards"]
+  },
+  {
+    "test_id": "contractor_data_change",
+    "subcategory": "Contractor Data Change Request",
+    "name": "Contractor Data Change Request",
+    "prompt": "Create a ticket to submit a contractor data change request to update a contractor's reporting manager.",
+    "expected_keywords": ["contractor", "data", "manager"]
+  },
+  {
+    "test_id": "contractor_inquiries",
+    "subcategory": "Contractor Inquiries",
+    "name": "Contractor Inquiries",
+    "prompt": "Create a ticket to raise a general inquiry about a contractor engagement.",
+    "expected_keywords": ["contractor", "inquiry", "engagement"]
+  }
+]

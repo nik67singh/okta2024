@@ -1,0 +1,102 @@
+[
+  {
+    "source_name": "Kota",
+    "query": "Where can I request support for my ITSD account?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/ce7857f7-0a75-5a4e-9162-1c4428fbd059"],
+    "reference_passages": [
+      "The Technology, Data & Intelligence (TDI) team is responsible for managing ITSD accounts. To request assistance with your ITSD account, submit a Request using the OIG Request process from your Okta Dashboard."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "Where can I locate the IT concierge in San Francisco?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013352","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/ce7857f7-0a75-5a4e-9162-1c4428fbd059"],
+    "reference_passages": [
+      "It is located on the 5th Floor."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "What is the TDI Emergency Hotline?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013352","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/ce7857f7-0a75-5a4e-9162-1c4428fbd059"],
+    "reference_passages": [
+      "Contact the TDI Emergency Hotline at +1 (855) 314-0263. Leave a detailed voicemail of your issue and a member of the TDI Global Support team will follow up with you as soon as possible to assist!"
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "When do we get a new laptop?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013352","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/ce7857f7-0a75-5a4e-9162-1c4428fbd059"],
+    "reference_passages": [
+      "Okta policy requires a minimum tenure of 4 years to receive a new inbox laptop. If your current laptop isn't working correctly or experiencing significant issues, we can provide you with a replacement laptop, a refurbished one."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "Where can I get a laptop charger and other accessories?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013352","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/ce7857f7-0a75-5a4e-9162-1c4428fbd059"],
+    "reference_passages": [
+      "You can purchase replacement chargers or accessories and expense them through Workday under the \"Office Supplies\" Category."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "enroll MDM in IPhone",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013683","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/81e3a1a5-dac0-5a4d-9d31-2b639b4a44e6","KB0012550"],
+    "reference_passages": [
+      "Okta allows secured access to company applications, tools, and other protected resources from personally owned iPhones. In order to access this content, the iOS device must be enrolled and managed by Jamf Pro, a Mobile Device Management (MDM) solution.It is recommended to update your device to the latest iOS version prior to enrolling and always keep your device up to date by turning on Automatic Updates in Settings:Settings > General > Software Update.These instructions were made using iOS 18 in September 2024.Following BYOD MDM Enrollment for iOS,you must also install the Global Protect VPN application from Self Service.This will allow access to all Managed Applications installed from Self Service. There is no other configuration necessary after installation.Getting StartedTap to launch the Settings application on your personal iOS device.In Settings, tap onGeneral > VPN & Device Management > Sign In to Work or School Account….You will be prompted for Face ID, Touch ID, or password to continue.Sign In to Jamf and Apple ServicesOn theSign In to Your Work or School Accountpage, enter your Okta Email address, then pressContinue.On theConnecting to Jamf (Jamf Pro SAML)sign in screen, tapSign in with Okta FastPass.Return back to the Settings App, after 18 in September 2024.Following BYOD MDM Enrollment for iOS,you must also install the Global Protect VPN application from Self Service.This will allow access to all Managed Applications installed from Self Service. There is no other configuration necessary after installation.Getting StartedTap to launch the Settings application on your personal iOS device.In Settings, tap onGeneral > VPN & Device Management > Sign In to Work or School Account….You will be prompted for Face ID, Touch ID, or password to continue.Sign In to Jamf and Apple ServicesOn theSign In to Your Work or School Accountpage, enter your Okta Email address, then pressContinue.On theConnecting to Jamf (Jamf Pro SAML)sign in screen, tapSign in with Okta FastPass.Return back to the Settings App, after completing FastPass Authentication to continue setup.On theiCloud for Workscreen, tapSign In to iCloud.On theApple ID for Okta, Incscreen, tapContinue.On theConnecting to Apple Business Managersign in screen, tapSign in with Okta FastPass.Return back to the Settings App, after completing FastPass Authentication to continue setup.Enable Remote ManagementOn the Remote Management screen, tapAllow Remote Management.Enter your iPhone passcode to set up remote management.Your iPhone will now finalize enrollment. When it completes, you will be taken to the Managed Apple ID screen, which displays information related to the Jamf MDM enrollment you have just completed.Download Your First Application Using Self Service for iOSIn a few seconds, you will receive a notification for an App Installation fromokta.jamfcloud.com. completing FastPass Authentication to continue setup.On theiCloud for Workscreen, tapSign In to iCloud.On theApple ID for Okta, Incscreen, tapContinue.On theConnecting to Apple Business Managersign in screen, tapSign in with Okta FastPass.Return back to the Settings App, after completing FastPass Authentication to continue setup.Enable Remote ManagementOn the Remote Management screen, tapAllow Remote Management.Enter your iPhone passcode to set up remote management.Your iPhone will now finalize enrollment. When it completes, you will be taken to the Managed Apple ID screen, which displays information related to the Jamf MDM enrollment you have just completed.Download Your First Application Using Self Service for iOSIn a few seconds, you will receive a notification for an App Installation fromokta.jamfcloud.com. This application isJamf Self Servicewhich allows you to download Okta managed applications for business use.TapInstall. Self Service will automatically install.The Self Service app will automatically install to the next available spot on your Home screen. You can move this around as desired.Tap to launch the Self Service application and Allow notifications when prompted. Then tap the blue arrow to open Self Service.Install any applications desired. We recommend starting off with Slack EMM.Getting SupportReach out on#ask-tech-supportor use the Ask-Kota application on Slack.Submit an incident ticketthrough lighthouse."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "how to change laptop password?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/b82ae70b-edf0-541c-b7a2-0a66308a12b1","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/81e3a1a5-dac0-5a4d-9d31-2b639b4a44e6","KB0013766"],
+    "reference_passages": [
+      "macOS Recovery on a Mac with Apple silicon Change the Password using macOS System Settings 1. Launch  System Settings  from the Apple menu in the upper left corner of the Menu Bar OR use Spotlight.  2. Search  Users & Groups  in the Search bar within System Settings    3. To the right of your username, click the  Information  button to bring up account details. Click  Change:     4. Enter your current password in the  Old Password  field. Enter your new password in the  New Password  field, then enter it again in the  Verify  field.  Do not enter a password hint.   5. Click  Change Password  when done.  Back to Top Change the Password If You Don’t Know/Remember the Password Use macOS Recovery on an Intel-based Mac Use macOS Recovery on a Mac with Apple silicon   If you’ve lost or forgotten your login password, follow these directions to change the password by booting to recovery mode.  Remember: you must contact TDI WT Support to complete these steps! 1. At the login window, click the question mark icon to the right of the password field or enter an incorrect password once."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "What laptop do I qualify for?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013755","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/1f716dd9-72be-4be3-96e8-9a976b66b75e"],
+    "reference_passages": [
+      "Please refer to thisarticle.What laptop do I qualify for?Most users will qualify for our standard MacBook deployment, which is a MacBook Air 13”. Our engineering users will receive a MacBook Pro 16”. All current PC users will be migrated to the Lenovo X1 Carbon Gen line, which is universal to both G&A and Engineering.I had a MacBook Pro before, and now I only qualify for an Air. Can I swap over to a MacBook Pro?The hardware team ensures that the hardware we provide can not only provide comfort, but also be sufficient for your day-to-day tasks. Over time, we have determined that the MacBook Air blends those two needs that suit Oktanauts. We continually analyze what is not only cost-effective but efficient for our users. If you feel that your standard deployment is insufficient for your work needs, please contact the hardware team.I have a PC and I would like to swap to a MacbookNote: This can only be done during your refresh.If your direct manager has approved that your workflow will not be affected in any way, we will evaluate the business justification.My laptop is not functioning properly, can I get a refresh?"
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "laptop is not functioning properly",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/1f716dd9-72be-4be3-96e8-9a976b66b75e"],
+    "reference_passages": [
+      "your direct manager has approved that your workflow will not be affected in any way, we will evaluate the business justification. My laptop is not functioning properly, can I get a refresh? If your current machine is 3+ years then we will encourage a refresh. If your machine is not eligible for..."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "Kota",
+    "query": "Manage different sets of network settings on Mac",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013557","https://okta.app.simpplr.com/site/fbbc382e-28bc-58b0-b918-80988166e043/page/9706d8c6-c0b2-5642-8d96-58deb033d61d"],
+    "reference_passages": [
+      "Change Location:Manage different sets of network settings on your Mac, allowing for seamless transitions between various network environments or for troubleshooting network issues by resetting configurations.Changing DNS ServerChanging your DNS (Domain Name System) settings can help improve internet speed, enhance security, orresolve issues with your ISP's DNS servers. Follow these steps to update your DNS settings:OpenSystem Settingson your device.Navigate toWifitab and click on theDetails...button next to the wifi network you are connected to.Click on theDNStab.Click the+ buttonand enter the new DNS server address: 8.8.8.8.HitOKto apply the changes.Renewing DHCP LeaseRenewing your DHCP lease can help maintain your device's IP address"
+    ],
+    "tags": []
+  }
+]

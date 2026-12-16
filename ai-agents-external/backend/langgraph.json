@@ -1,0 +1,17 @@
+{
+  "dependencies": ["."],
+  "env": ".env",
+  "http": {
+    "app": "okta/tdi/external/backend/endpoint.py:app"
+  },
+  "graphs": {
+    "cs_agent_external": "okta/tdi/external/backend/agent.py:agent_graph"
+  },
+  "checkpointer": {
+    "serde": {
+      "allowed_msgpack_modules": [
+        ["okta.tdi.external.common.agent.state", "IntentState"]
+      ]
+    }
+  }
+}

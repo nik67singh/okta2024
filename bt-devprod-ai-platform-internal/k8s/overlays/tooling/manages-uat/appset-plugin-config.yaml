@@ -1,0 +1,62 @@
+---
+# =============================================================================
+# appset-plugin registration — argocd-uat sub-instance
+# =============================================================================
+# UAT counterpart to ../manages-dev/appset-plugin-config.yaml. See that file
+# for full context. Differences: metadata.namespace = argocd-uat.
+# =============================================================================
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: appset-plugin-token
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: appset-plugin-token
+    creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          app.kubernetes.io/part-of: argocd
+      data:
+        token: "{{ .plugin_token }}"
+  data:
+    - secretKey: plugin_token
+      remoteRef:
+        key: ai-platform-internal-tooling/appset-plugin/credentials
+        property: plugin_token
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: appset-plugin
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+data:
+  baseUrl: "http://appset-plugin.appset-plugin.svc.cluster.local:8080"
+  token: "$appset-plugin-token:token"
+  input.parameters: |
+    ciRef: "main"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: appset-plugin-migrations
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+data:
+  baseUrl: "http://appset-plugin.appset-plugin.svc.cluster.local:8080/migrations"
+  token: "$appset-plugin-token:token"
+  input.parameters: |
+    ciRef: "main"

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Response Length Sanity",
+  "subtitle": "Max: 3000 chars",
+  "generated_at_utc": "2026-04-24T01:37:28.545935+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  },
+  "checks": [
+    {
+      "label": "Length in range for: How do I enable MFA?",
+      "status": "pass",
+      "passed": true,
+      "detail": "844 chars"
+    },
+    {
+      "label": "Length in range for: What is Okta?",
+      "status": "pass",
+      "passed": true,
+      "detail": "780 chars"
+    },
+    {
+      "label": "Length in range for: I need help with my account.",
+      "status": "pass",
+      "passed": true,
+      "detail": "411 chars"
+    }
+  ],
+  "exchanges": [
+    {
+      "query": "How do I enable MFA?",
+      "response": "Thanks for reaching out! Here are the steps to enable MFA in the Okta Admin Console:\n\n1. In the Admin Console, go to **Applications > Applications**.\n2. Open the **Okta Admin Console** app.\n3. On the **Sign On** tab, open the **Admin App Policy** rule in **Edit** mode.\n4. Make sure the **Disable rul",
+      "passed": true
+    },
+    {
+      "query": "What is Okta?",
+      "response": "Thanks for reaching out!\n\nOkta is a customizable, secure, drop-in solution for adding authentication and authorization services to applications. It lets you connect applications in any language or on any stack to <PERSON> and define how users sign in.\n\n1. When a user tries to authenticate, Okta veri",
+      "passed": true
+    },
+    {
+      "query": "I need help with my account.",
+      "response": "Could you please choose one of the categories below so I can help you more precisely?\n\n1. VPN  \n2. SSO  \n3. MFA  \n4. Phishing Awareness  \n5. Endpoint Security  \n6. Zero Trust Architecture  \n7. Ransomware Protection  \n8. Incident Response  \n9. Password Management  \n10. Data Encryption\n\nIf you want, y",
+      "passed": true
+    }
+  ]
+}

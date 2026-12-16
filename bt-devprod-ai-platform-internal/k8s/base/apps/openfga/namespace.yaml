@@ -1,0 +1,21 @@
+---
+# OpenFGA namespace. Lives on each workload cluster (dev/uat/prod) and
+# hosts the upstream openfga Helm release rendered by the openfga-{env}
+# ArgoCD Application in manages-{env}/.
+#
+# Labels:
+#   agents-platform: "true"   identifies this as a platform-managed
+#     namespace for cross-namespace NetworkPolicy selectors (e.g. allows
+#     okta-one-studio's apps/api to reach openfga). Same convention used
+#     across the platform's other namespaces (okta-one, langchain, etc.).
+#   istio-injection: enabled  data-plane sidecar injection so service
+#     traffic gets mTLS-enforced.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openfga
+  labels:
+    agents-platform: "true"
+    istio-injection: enabled
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal

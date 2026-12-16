@@ -1,0 +1,110 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Storybook Doc Conventions" />
+
+# Storybook Doc Conventions
+
+Everything under `src/docs/` (this file included) is authored as MDX and
+rendered by Storybook. That means every doc has to satisfy two audiences at
+once — a plain-text reader (including Claude, via direct `Read`) and
+Storybook's MDX/Vite compiler. This page exists because that second
+audience has broken silently, twice, in the same way: **GitHub-flavored
+Markdown pipe tables (`| a | b |`) are not supported by Storybook's MDX
+renderer.** They don't error at build time — they render as a wall of raw
+`|`-delimited text in the browser. The only way to catch this is to build
+Storybook and look, which nobody was doing before writing a table.
+
+## Rule: use HTML tables, not Markdown pipe tables
+
+Never write a `| col | col |` table in a `.mdx` file. Use a plain HTML
+`<table>` instead — MDX treats standard HTML as JSX, so it renders
+correctly.
+
+```mdx
+{/* ❌ Wrong — renders as raw "| a | b |" text, not a table */}
+| Field | Type | Description |
+| --- | --- | --- |
+| `tickets` | `ServiceNowTicket[]` | Empty until the fetch resolves. |
+
+{/* ✅ Correct — renders as an actual table */}
+
+<table>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Type</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>tickets</code>
+      </td>
+      <td>
+        <code>ServiceNowTicket[]</code>
+      </td>
+      <td>Empty until the fetch resolves.</td>
+    </tr>
+  </tbody>
+</table>
+```
+
+Use `<code>` instead of backtick-fenced inline code inside table cells —
+backtick syntax inside an HTML block is unreliable in MDX; `<code>` always
+works. Outside of tables, backtick inline code (`` `like this` ``) and
+fenced code blocks (` ```ts `) are fine — they're normal Markdown, not the
+pipe-table syntax that breaks.
+
+## Rule: `@/` path aliases don't resolve in MDX
+
+Storybook's Vite build resolves imports in `.mdx` files differently from
+`.tsx` files — the `@/*` → `src/*` alias (documented in
+[TypeScript & Imports](/?path=/docs/guidelines-typescript-imports--docs))
+fails to resolve inside `.mdx`, even though it works everywhere else in the
+app. Use relative imports instead:
+
+```mdx
+{/* ❌ Fails to resolve, breaks the build */}
+import { TicketIcon } from '@/assets/TicketIcon';
+
+{/* ✅ Works */}
+import { TicketIcon } from '../assets/TicketIcon';
+```
+
+## Rule: build Storybook before considering a doc change done
+
+Neither failure above throws a build error — `storybook build` can succeed
+while a page renders garbage or a broken import silently no-ops. The only
+real check is looking at the built output. After adding or editing any
+`.mdx` file:
+
+```bash
+npx storybook build --quiet -o /tmp/sb-check
+```
+
+Then confirm the page you touched actually appears and renders as
+intended — either by inspecting `/tmp/sb-check/index.json` for the expected
+story ID, or by opening the built `index.html` in a browser if you need to
+see the rendered page, not just confirm it exists. Delete the temp output
+directory afterward; it's a scratch artifact, not something to commit.
+
+This is the same discipline [Post-Change Checklist](/?path=/docs/guidelines-post-change-checklist--docs)
+already asks for after touching `.stories.tsx`/`.mdx` files — this page
+exists to explain specifically _why_ that check matters and _what_ it
+catches, since "build Storybook" without knowing what it's guarding against
+is easy to skip.
+
+## Other MDX gotchas worth knowing
+
+- **No self-closing custom tags with children mismatched** — MDX is
+  stricter about JSX validity than loose Markdown. If a build fails with a
+  cryptic parse error, suspect unclosed/mismatched tags before suspecting
+  Storybook itself.
+- **`<Meta title="Guidelines/..." />` must be present and first** — it's
+  what places the page in the sidebar under the right section. Every doc in
+  `src/docs/guidelines/` uses `Guidelines/...`; every doc in `src/docs/`
+  (root) or `src/docs/hooks/` uses `Design/...` or `Hooks/...` respectively.
+  Match the existing section for where the file lives.
+- **No "Source:" line** — an earlier convention that was intentionally
+  removed from every guideline doc; don't reintroduce it.

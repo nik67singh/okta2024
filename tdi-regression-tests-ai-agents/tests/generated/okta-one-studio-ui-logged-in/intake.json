@@ -1,0 +1,73 @@
+{
+  "schema_version": "1",
+  "intake_id": "okta-one-studio-ui-logged-in",
+  "label": "Expectations transcribed from source (okta-one main @32581a4) and confirmed by Nikhil Singh in Claude Code on 2026-11-04",
+  "source": {
+    "type": "file",
+    "summary": "Read-only logged-in UI tests for Okta One Studio pages that bot_tests/okta_one_studio does not cover"
+  },
+  "feature_description": "Logged-in, read-only behaviour of Okta One Studio: sidebar, dashboard, digital coworkers, coworker skills, tools, unstructured data, datasets, observability and the user menu. The shared test user's Studio role is not known, so each gated page accepts either its content or the access-required card.",
+  "project": "okta-one Studio web",
+  "environment": "uat",
+  "test_types": ["ui"],
+  "target_location": {"mode": "qa_repo", "tests_dir": "tests/generated"},
+  "paths": {
+    "dev_repo": "../okta-one",
+    "run_dir": ".",
+    "source_files": [
+      "../okta-one/Studio/apps/web/src/components/sidebar/nav-items.tsx",
+      "../okta-one/Studio/apps/web/src/components/sidebar/organisms/StudioSideNav.tsx",
+      "../okta-one/Studio/apps/web/src/components/sidebar/molecules/StudioUserFooter.tsx",
+      "../okta-one/Studio/apps/web/src/components/common/access/RequireStudioRole.tsx",
+      "../okta-one/Studio/apps/web/src/components/common/access/atoms/AccessRequiredState.tsx",
+      "../okta-one/Studio/apps/web/src/features/dashboard/components/Dashboard.tsx",
+      "../okta-one/Studio/apps/web/src/features/eval-new/dataset-experiments/DatasetExperiments.tsx",
+      "../okta-one/Studio/apps/web/src/locales/en.json"
+    ],
+    "existing_tests": [],
+    "report_dir": "reports/test-gen/okta-one-studio-ui-logged-in"
+  },
+  "ui": {
+    "base_url_env": "OKTA_ONE_STUDIO_BASE_URL",
+    "default_base_url": "https://studio.one.uat.atko.ai",
+    "secret_name_env": "SECRET_NAME_LOCATOR"
+  },
+  "requirements": [
+    {"id": "REQ-01", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user views the Studio sidebar",
+     "expected": "The 'Main navigation' sidebar shows Dashboard, Digital coworkers, Coworker Skills, the 'Toolkit' header, Tools, Unstructured Data, the 'Chat and evals' group with 'Chat with coworker skills' and 'Dataset & experiments', and Observability.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/components/sidebar/nav-items.tsx:16-104, locales/en.json)"},
+    {"id": "REQ-02", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens the dashboard /",
+     "expected": "Either the 'Dashboard' region shows the headings 'Quick actions' and 'My status' and the quick-action titles 'Create coworker skill', 'Manage data collections', 'Create data source' and 'Test your coworker skill', or the access-required card is shown with a 'Contact Platform team' button. The access state is recorded in the report. No quick action is clicked.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/features/dashboard/components/Dashboard.tsx:13, RequireStudioRole.tsx:40-62)"},
+    {"id": "REQ-03", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens /digital-coworkers",
+     "expected": "Either the title 'Coworkers' (with a count) and the description 'Meet your digital coworkers and explore their roles and skills.' are shown, with coworker cards or 'No coworkers yet', or the access-required card is shown with a 'Contact Platform team' button.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/locales/en.json studio digital coworkers keys)"},
+    {"id": "REQ-04", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens /coworker-skills",
+     "expected": "Either the title 'Coworker Skills (N)', the description 'Build, generate, and manage coworker skill capabilities', a 'Search coworker skills' field and a 'Create coworker skill' button are shown, with the columns Coworker skill name, Coworker, Description, Owner, Status and Last edit time when there are rows, or the access-required card is shown. The button is not clicked.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/locales/en.json studio.expertAgents keys)"},
+    {"id": "REQ-05", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens /tools",
+     "expected": "Either the title 'MCP Servers', the description 'Manage Model Context Protocol tool servers' and a 'Search MCP servers' field are shown, with the columns Server name, Tools, Owner, Status and Last updated when there are rows (or the 'No MCP servers' empty state), or the access-required card is shown.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/locales/en.json studio tools keys)"},
+    {"id": "REQ-06", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens /udp-rag and selects the 'Collections' tab",
+     "expected": "Either the title 'Unstructured Data', the description 'Manage data sources, collections, and RAG indexing pipeline' and the tabs 'Data Sources' and 'Collections' are shown, and selecting 'Collections' marks that tab selected and shows a 'Search collections' field, or the access-required card is shown.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/features/udp-rag/components/data-dashboard/index.tsx:918-972)"},
+    {"id": "REQ-07", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens /datasets",
+     "expected": "Either the title 'Dataset and experiments' and the description 'Chat with coworker skills in a routing environment or run eval to improve coworker skill quality' are shown, or the access-required card is shown.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/features/eval-new/dataset-experiments/DatasetExperiments.tsx:223)"},
+    {"id": "REQ-08", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens /observability",
+     "expected": "Either the title 'Observability', the description 'Review conversations and feedback for your coworker skills.', an enabled 'User feedback' tab and a disabled 'Eval chat history' tab are shown, or the access-required card is shown.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/app/(app)/observability/page.tsx:63)"},
+    {"id": "REQ-09", "type": "ui", "ui_auth": "shared_session",
+     "scenario": "A logged-in user opens the user menu in the Studio sidebar footer",
+     "expected": "The '<name> account menu' button opens the 'Account actions' menu, which shows the item 'Sign Out'. The item is not clicked.",
+     "source_quote": "characterization: current behaviour (okta-one/Studio/apps/web/src/components/sidebar/molecules/StudioUserFooter.tsx:147,174-210)"}
+  ]
+}

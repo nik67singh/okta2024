@@ -1,0 +1,90 @@
+{
+  "test_session": {
+    "start_time": "2026-02-04T14:08:45.594230",
+    "agent_id": "986bcb08-0cf8-4931-b28b-4b391c09fd8e",
+    "dimensions_tested": [
+      "load_performance"
+    ],
+    "end_time": "2026-02-04T14:08:51.293967",
+    "duration_seconds": 5.699737
+  },
+  "results": {
+    "load_performance": {
+      "status": "completed",
+      "mode": "concurrent",
+      "total_requests": 5,
+      "workers": 2,
+      "duration_seconds": 5.695221900939941,
+      "success_rate": 0.0,
+      "metrics": {
+        "total_requests": 5,
+        "successful_requests": 0,
+        "failed_requests": 5,
+        "success_rate": 0.0,
+        "total_duration": 5.695221900939941,
+        "throughput": 0.8779289177783921,
+        "min_latency": 0,
+        "max_latency": 0,
+        "mean_latency": 0,
+        "median_latency": 0,
+        "stdev_latency": 0,
+        "p95_latency": 0,
+        "p99_latency": 0,
+        "sample_errors": [
+          "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired"
+        ]
+      },
+      "individual_results": [
+        {
+          "query_id": 2,
+          "query": "How do I set up MFA in Okta?",
+          "latency": 2.0667080879211426,
+          "success": false,
+          "error": "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "response_length": 0,
+          "timestamp": "2026-02-04T14:08:47.665831"
+        },
+        {
+          "query_id": 1,
+          "query": "What is Okta?",
+          "latency": 2.0673232078552246,
+          "success": false,
+          "error": "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "response_length": 0,
+          "timestamp": "2026-02-04T14:08:47.666338"
+        },
+        {
+          "query_id": 3,
+          "query": "Explain single sign-on",
+          "latency": 1.7711470127105713,
+          "success": false,
+          "error": "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "response_length": 0,
+          "timestamp": "2026-02-04T14:08:49.437571"
+        },
+        {
+          "query_id": 4,
+          "query": "What are the security best practices for authentication?",
+          "latency": 1.7716379165649414,
+          "success": false,
+          "error": "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "response_length": 0,
+          "timestamp": "2026-02-04T14:08:49.438778"
+        },
+        {
+          "query_id": 5,
+          "query": "How does OAuth 2.0 work?",
+          "latency": 1.8552889823913574,
+          "success": false,
+          "error": "An error occurred (ExpiredTokenException) when calling the Converse operation: The security token included in the request is expired",
+          "response_length": 0,
+          "timestamp": "2026-02-04T14:08:51.293467"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,35 @@
+# Workday MCP — local-only files. Most of these are also covered by the
+# repo-root .gitignore; duplicated here as defense in depth so a casual
+# `git add okta_mcp_servers/workday-mcp/` cannot leak secrets.
+
+# Secrets (NEVER commit)
+.env
+.env.*
+*.env.local
+*.pem
+*.crt
+*.key
+
+# Python build / cache artifacts
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Test caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp

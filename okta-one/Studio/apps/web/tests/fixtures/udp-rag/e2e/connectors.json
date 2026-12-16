@@ -1,0 +1,294 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "source_type": "e2e-web-crawler",
+    "name": "E2E Web Crawler",
+    "status": "active",
+    "pii_default_policy": "redact",
+    "version": 1,
+    "ui_config": {
+      "icon": "globe",
+      "fields": [
+        {
+          "key": "base_url",
+          "label": "Base URL",
+          "type": "text",
+          "required": true,
+          "placeholder": "https://docs.example.com",
+          "description": "Root URL from which crawling begins.",
+          "validations": [
+            {
+              "type": "url",
+              "message": "Enter a valid Base URL"
+            }
+          ]
+        },
+        {
+          "key": "render_javascript",
+          "label": "Render JavaScript",
+          "type": "checkbox",
+          "required": false,
+          "default": true,
+          "description": "Render client-side content before indexing."
+        },
+        {
+          "key": "seed_urls",
+          "label": "Seed URLs",
+          "type": "bulk-list",
+          "required": false,
+          "placeholder": "https://docs.example.com/getting-started",
+          "description": "Optional additional URLs to crawl, one per line.",
+          "allowCsv": true,
+          "csvDelimiter": "\n",
+          "onePerLine": true,
+          "itemPlaceholder": "https://docs.example.com/page"
+        }
+      ]
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "source_type": "e2e-servicenow-kb",
+    "name": "E2E ServiceNow KB",
+    "status": "active",
+    "pii_default_policy": "redact",
+    "version": 1,
+    "ui_config": {
+      "icon": "server",
+      "fields": [
+        {
+          "key": "instanceUrl",
+          "label": "ServiceNow Instance",
+          "type": "display",
+          "required": false,
+          "default": "https://okta.service-now.com",
+          "description": "Set at connector level and not editable here."
+        },
+        {
+          "key": "articleTypes",
+          "label": "Article Types",
+          "type": "multiselect",
+          "required": true,
+          "allowCustom": true,
+          "options": [
+            {
+              "label": "Standard Articles",
+              "value": "kb_knowledge"
+            },
+            {
+              "label": "How-To Articles",
+              "value": "kb_template_how_to"
+            },
+            {
+              "label": "FAQ Articles",
+              "value": "kb_template_faq"
+            }
+          ],
+          "description": "Select article types to ingest.",
+          "validations": [
+            {
+              "type": "required",
+              "message": "At least one article type is required"
+            }
+          ]
+        },
+        {
+          "key": "knowledgeBases",
+          "label": "Knowledge Bases",
+          "type": "add-list",
+          "required": true,
+          "minItems": 1,
+          "maxItems": 3,
+          "placeholder": "e.g., Business Technology",
+          "description": "Exact Knowledge Base display names.",
+          "validations": [
+            {
+              "type": "required",
+              "message": "At least one knowledge base is required"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000004",
+    "source_type": "e2e-salesforce-kb",
+    "name": "E2E Salesforce KB",
+    "status": "active",
+    "pii_default_policy": "redact",
+    "version": 1,
+    "ui_config": {
+      "icon": "cloud",
+      "fields": [
+        {
+          "key": "objectTypes",
+          "label": "Object Types",
+          "type": "multiselect",
+          "required": true,
+          "allowCustom": false,
+          "options": [
+            {
+              "label": "Knowledge Articles",
+              "value": "Knowledge_Article__kav"
+            },
+            {
+              "label": "Support Cases",
+              "value": "Case"
+            }
+          ],
+          "description": "Select the Salesforce objects to ingest.",
+          "validations": [
+            {
+              "type": "required",
+              "message": "At least one object type is required"
+            }
+          ]
+        },
+        {
+          "key": "region",
+          "label": "Region",
+          "type": "select",
+          "required": true,
+          "options": [
+            {
+              "label": "United States",
+              "value": "us"
+            },
+            {
+              "label": "Europe",
+              "value": "eu"
+            }
+          ],
+          "description": "Data residency region."
+        }
+      ]
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "source_type": "e2e-confluence",
+    "name": "E2E Confluence",
+    "status": "active",
+    "pii_default_policy": "redact",
+    "version": 1,
+    "ui_config": {
+      "icon": "layers",
+      "fields": [
+        {
+          "key": "instanceUrl",
+          "label": "Confluence Instance",
+          "type": "display",
+          "required": false,
+          "default": "https://oktainc.atlassian.net"
+        },
+        {
+          "key": "readonlyTenant",
+          "label": "Tenant ID",
+          "type": "text",
+          "required": false,
+          "readOnly": true,
+          "default": "tenant-123"
+        },
+        {
+          "key": "spaceKeys",
+          "label": "Space Keys",
+          "type": "add-list",
+          "required": true,
+          "minItems": 1,
+          "maxItems": 5,
+          "placeholder": "e.g., HR",
+          "description": "Confluence spaces to index.",
+          "validations": [
+            {
+              "type": "required",
+              "message": "At least one space key is required"
+            }
+          ]
+        },
+        {
+          "key": "pageIds",
+          "label": "Page IDs",
+          "type": "bulk-list",
+          "required": false,
+          "maxItems": 50,
+          "minItems": 0,
+          "csvDelimiter": "\n",
+          "placeholder": "Paste page IDs (one per line)"
+        },
+        {
+          "key": "notes",
+          "label": "Sync Notes",
+          "type": "textarea",
+          "required": false,
+          "placeholder": "Optional notes"
+        }
+      ]
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "source_type": "e2e-gdrive",
+    "name": "E2E Google Drive",
+    "status": "active",
+    "pii_default_policy": "redact",
+    "version": 1,
+    "ui_config": {
+      "icon": "hard-drive",
+      "fields": [
+        {
+          "key": "folderIds",
+          "label": "Folder IDs",
+          "type": "bulk-list",
+          "required": true,
+          "minItems": 1,
+          "maxItems": 20,
+          "csvDelimiter": "\n",
+          "placeholder": "Paste or upload folder IDs",
+          "validations": [
+            {
+              "type": "required",
+              "message": "At least one folder ID is required"
+            }
+          ]
+        },
+        {
+          "key": "includeShared",
+          "label": "Include shared drives",
+          "type": "checkbox",
+          "required": false,
+          "default": false
+        }
+      ]
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000007",
+    "source_type": "e2e-highspot",
+    "name": "E2E Highspot",
+    "status": "active",
+    "pii_default_policy": "redact",
+    "version": 1,
+    "ui_config": {
+      "icon": "briefcase",
+      "fields": [
+        {
+          "key": "spotIds",
+          "label": "Spot IDs",
+          "type": "bulk-list",
+          "required": true,
+          "minItems": 1,
+          "maxItems": 10,
+          "csvDelimiter": "\n",
+          "placeholder": "Paste spot IDs",
+          "validations": [
+            {
+              "type": "required",
+              "message": "At least one spot ID is required"
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

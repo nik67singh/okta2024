@@ -1,0 +1,5 @@
+mcp==1.27.0
+fastmcp==3.2.4
+PyJWT>=2.8.0
+python-jose[cryptography]>=3.3.0
+requests>=2.31.0

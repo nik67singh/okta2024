@@ -1,0 +1,4 @@
+fastembed_cache/
+spacy_cache/
+scripts/local/seed_data.sql
+evals/RCA/

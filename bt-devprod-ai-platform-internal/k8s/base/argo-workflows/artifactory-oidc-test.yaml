@@ -1,0 +1,117 @@
+---
+# =============================================================================
+# Artifactory OIDC connectivity test (TICKET-TBD)
+# =============================================================================
+# Proves that a pod in this namespace can federate to SRE's Artifactory-dev
+# via OIDC (the tooling cluster's own OIDC issuer, matched against a
+# platform_oidc_identity_mapping in bt-sre-artifactory keyed on this
+# ServiceAccount's `sub` claim) and push under a throwaway path, before any
+# real product's pipeline depends on it.
+#
+# Deliberately NOT wired into any Sensor/EventSource and does not touch
+# agents-platform-workflow-templates -- this only runs when manually
+# submitted:
+#   argo submit --from workflowtemplate/artifactory-oidc-connectivity-test \
+#     -n argo-workflows --watch
+#
+# Teardown: delete this file and the corresponding
+# bt-sre-artifactory/artifactory-configs/modules/auth/modules/argo_workflows_test
+# module once the trust path is proven (or the real per-product design lands).
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: artifactory-oidc-test
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: artifactory-oidc-connectivity-test
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  serviceAccountName: artifactory-oidc-test
+  entrypoint: push-test-artifact
+  # Manual test runs land on default nodes (currently saturated) and hang
+  # Pending without these -- same pattern as cron-rotate-argocd-helm-oci-token.
+  activeDeadlineSeconds: 600
+  tolerations:
+    - key: ci
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - ci
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  templates:
+    - name: push-test-artifact
+      # Audience must match the `audience` on the argo-workflows-tooling-test
+      # platform_oidc_configuration in bt-sre-artifactory -- this SA's default
+      # Pod Identity token (aud=sts.amazonaws.com) won't pass Artifactory's
+      # audience check, so the step requests its own projected token instead.
+      volumes:
+        - name: artifactory-oidc-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: https://artifactory-dev.atko.biz
+                  expirationSeconds: 600
+                  path: token
+      container:
+        # Docker Hub is blocked by the tooling cluster's Kyverno
+        # restrict-image-registries policy (public.ecr.aws/* only, see
+        # overprovisioner-ci.yaml) -- use the ECR Public Gallery mirror.
+        image: public.ecr.aws/docker/library/alpine:3.21
+        command: [sh, -c]
+        args:
+          - |
+            set -eu
+            apk add --no-cache curl jq >/dev/null
+
+            SUBJECT_TOKEN=$(cat /var/run/secrets/artifactory/token)
+
+            # No -f here: a non-2xx response would otherwise exit under set -e
+            # before the diagnostic below can log the response body.
+            RESPONSE=$(curl -s -X POST https://artifactory-dev.atko.biz/access/api/v1/oidc/token \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg t "$SUBJECT_TOKEN" '{
+                grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+                subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
+                subject_token: $t,
+                provider_name: "argo-workflows-tooling-test"
+              }')")
+
+            ACCESS_TOKEN=$(echo "$RESPONSE" | jq -r .access_token)
+            if [ -z "$ACCESS_TOKEN" ] || [ "$ACCESS_TOKEN" = "null" ]; then
+              echo "OIDC token exchange failed: $RESPONSE" >&2
+              exit 1
+            fi
+            echo "Exchanged OIDC token for a short-lived Artifactory access token."
+
+            curl -sf -X PUT "https://artifactory-dev.atko.biz/artifactory/docker-local/argo-workflows-oidc-test/connectivity-check.txt" \
+              -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+              --data "ok from $(hostname) at $(date -u +%FT%TZ)"
+            echo "Push to docker-local/argo-workflows-oidc-test/connectivity-check.txt succeeded."
+        volumeMounts:
+          - name: artifactory-oidc-token
+            mountPath: /var/run/secrets/artifactory
+            readOnly: true

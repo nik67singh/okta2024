@@ -1,0 +1,283 @@
+# Default values for next-app — generic Next.js (standalone output) chart.
+#
+# Sister chart to ai-agent. Use for any Next.js frontend service across
+# products. Driven by the platform's appset-plugin reading each product's
+# cicd/ci.yaml — never hardcode product-specific values here.
+#
+# Override these via the appset-plugin valuesObject per service. The chart's
+# resource names derive from `.Values.name` (set by the appset-plugin to
+# `<product>-<service>`); namespace defaults to the product's namespace.
+
+# App identity (required — set by appset-plugin from products.yaml + ci.yaml).
+name: ""             # e.g. "okta-one-frontend"
+namespace: ""        # defaults to name if empty
+nameOverride: ""
+fullnameOverride: ""
+appVersion: "1.0.0"
+# Default false — products-driven deploys lift namespace ownership to
+# k8s/base/apps/<product>/ so a single source of truth exists per namespace
+# (multiple chart instances share one namespace per product). Override to
+# true ONLY when using the chart standalone outside the products-driven
+# AppSet flow.
+createNamespace: false
+
+# AWS AppConfig feature flags (DPE-437). Consumed by the shared appconfig-agent
+# library chart (Chart.yaml dependency). Default disabled = no sidecar, no
+# change. The appset-plugin sets these per service from products.yaml
+# `appconfig` + the AppSet env; `enabled` reflects the per-service ci.yaml
+# opt-in. See k8s/charts/appconfig-agent/README.md for the values contract.
+appconfig:
+  enabled: false
+  application: ""       # AppConfig Application name (products.yaml)
+  environment: ""       # dev | uat | prod (AppSet env)
+  configuration: ""     # feature-flag Configuration Profile (products.yaml)
+  region: us-west-2
+appconfigAgent:
+  image:
+    repository: public.ecr.aws/aws-appconfig/aws-appconfig-agent
+    tag: "2.x"
+    pullPolicy: IfNotPresent
+  resources: {}         # optional; default 25m/64Mi .. 100m/128Mi
+
+# Image (Next.js standalone build). ECR registry patched per env overlay.
+image:
+  repository: REPLACE_ECR_REGISTRY/<product>/<service>
+  # tag: set by Argo CD Image Updater (helm parameter image.tag)
+  pullPolicy: Always
+
+# Replicas (Rollout; HPA can override at runtime).
+replicas: 2
+
+# Service / port (Next.js standalone defaults to 3000).
+service:
+  port: 3000
+
+# Build-time vs runtime env separation:
+#   NEXT_PUBLIC_*    baked into the image at build-time. Adding/changing
+#                    these requires a new image build. They MUST be set in
+#                    cicd/ci.yaml at build time, not here.
+#   Runtime env      everything else — set in `env`/`envOverrides` and
+#                    flow through this chart into pod env vars.
+env:
+  NODE_ENV: production
+  NEXT_TELEMETRY_DISABLED: "1"
+  PORT: "3000"
+  HOSTNAME: "0.0.0.0"
+
+# Extra secret keys to fetch from the runtime Secrets Manager entry
+# (.Values.secretKey) and inject as env vars. Each entry:
+#   - envVar:    pod env var name
+#     secretKey: key inside the rendered K8s Secret (matches ExternalSecret
+#                spec.data[].secretKey)
+#     smProperty (optional): JSON property to extract from the SM secret
+#                value (default: full secret string)
+extraSecretKeys: []
+
+# AWS Secrets Manager key for the ExternalSecret. Per-env override comes
+# from the appset-plugin (e.g.
+# `ai-platform-internal/<env>/<product>/<service>`). The chart pulls
+# whichever JSON properties are listed in extraSecretKeys above.
+secretStoreRef:
+  name: aws-secrets-manager
+  # Defaults to the shared cluster-wide store. The services AppSet overrides
+  # this to `SecretStore` per env for products migrated to a namespace-scoped
+  # store (DPE-493); unset renders stay on ClusterSecretStore (backward compat).
+  kind: ClusterSecretStore
+secretKey: ""
+
+# Bulk-load mode for the SM blob — see ai-agent chart's values.yaml for
+# the full rationale. When true:
+#   - The ExternalSecret adds `dataFrom: extract:` pulling every JSON
+#     property of `.Values.secretKey` into the K8s Secret.
+#   - The deployment adds `envFrom: secretRef:` mounting every key as
+#     an env var.
+# Mirrors okta-one-studio's legacy "envFrom + manual K8s Secret" pattern
+# for Next.js apps that expect the entire SM blob as env. Default false.
+secrets:
+  envFromSm: false
+
+# Optional database wiring (parallel to ai-agent). Most Next.js apps don't
+# connect to a DB directly — the API service does. Default off; flip on if
+# the frontend actually needs a DB connection.
+database:
+  enabled: false
+  credentialsSecretKey: ""
+
+# Public ingress (Istio VirtualService over the shared agents-gateway).
+ingress:
+  enabled: false
+  host: ""             # e.g. "one.dev.atko.ai" — set per env via overlay
+  gateway: ""          # e.g. "istio-ingress/agents-gateway"
+
+# Internal Istio routing for mesh-only canary traffic splitting (no Gateway).
+# Most frontends won't use this — they're public via .ingress.enabled instead.
+rollout:
+  istio:
+    enabled: false
+  steps:
+    - setWeight: 25
+    - pause: { duration: 2m }
+    - setWeight: 50
+    - pause: { duration: 2m }
+  analysis:
+    enabled: true
+    initialDelay: 60s
+    interval: 2m
+    successRateThreshold: "0.99"
+    latencyP99ThresholdMs: "1000"   # Next.js SSR is heavier than a JSON API
+    failureLimit: 3
+    consecutiveErrorLimit: 10
+    prometheusAddress: "https://prometheus-prod-36-prod-us-west-0.grafana.net/api/prom"
+    prometheusTimeoutSeconds: 60
+
+# Cluster identity for AnalysisRun queries (Prometheus filtering).
+# Set per overlay so background analysis correctly scopes to this cluster.
+cluster: ""   # e.g. "platform-pipeline-eks-cluster-dev"
+
+# Probes — Next.js standalone defaults. The okta-one frontend should add
+# a /api/health route in src/app/api/health/route.ts that returns 200 OK
+# (typical Next.js convention). Until then, probes hit `/` which always
+# returns 200 for Next.js apps.
+probes:
+  enabled: true
+  healthPath: "/"
+  readinessPath: "/"
+  startup:
+    failureThreshold: 30
+    periodSeconds: 5
+    timeoutSeconds: 5
+  liveness:
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+
+# Resource requests/limits. Next.js standalone server is moderate-CPU and
+# more memory than its modest baseline suggests once you serve image-heavy
+# routes, app-router metadata, or large RSC payloads — 512Mi limit OOMs in
+# practice. 1Gi gives realistic headroom while keeping the 256Mi request
+# (true working set for idle SSR) low so Karpenter packs pods tightly.
+# CPU limit 2000m (was 1000m): SSR / app-router CFS bursts trip
+# CPUThrottlingHigh at 1 CPU even when HPA CPU% of request is idle.
+resources:
+  requests:
+    cpu: "100m"
+    memory: "256Mi"
+  limits:
+    cpu: "2000m"
+    memory: "1Gi"
+
+# HPA (CPU + memory; KEDA support intentionally omitted — Next.js apps
+# don't have a queue-depth metric, and CPU-based scaling is sufficient).
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPU: 70
+  targetMemory: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+      selectPolicy: Max
+  # KEDA path matches ai-agent's structure for future symmetry but disabled.
+  keda:
+    enabled: false
+
+# PDB.
+pdb:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: ""
+
+# Pod scheduling.
+topologySpread:
+  zone:
+    whenUnsatisfiable: ScheduleAnyway
+  node:
+    whenUnsatisfiable: ScheduleAnyway
+
+# nodePool: which Karpenter NodePool the pod targets. AppSet sets this from
+# products.yaml (okta-one / okta-one-studio → ai-agents). Template emits
+# karpenter.sh/nodepool from this value; default keeps frontends on the
+# same pool as api/agent.
+nodePool: ai-agents
+
+# Static nodeSelector entries. Merged with karpenter.sh/nodepool from
+# .Values.nodePool above.
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+# Tolerate the ai-agents NodePool taint (AppSet also passes this; kept as
+# chart default so standalone installs schedule correctly).
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+
+# Workload isolation PriorityClass (cluster-scoped; see k8s/base/scheduling/).
+# Empty = omit field. AppSet sets agents-platform-{critical,best-effort}.
+priorityClassName: ""
+
+# Compute hints (Karpenter instance-family nodeSelector). Empty = let the
+# NodePool decide.
+compute:
+  instanceFamily: ""
+
+# Labels applied to all resources — overridden per env.
+labels:
+  owner: "tdi-architecture"
+  environment: "prod"
+  sandbox: ""
+
+# Pod annotations — extra annotations added to the pod template.
+podAnnotations: {}
+
+# Service account.
+serviceAccount:
+  annotations: {}
+
+# Istio mTLS PeerAuthentication.
+peerAuthentication:
+  enabled: true
+
+# Metrics service — disabled by default for Next.js. Enable + add a /metrics
+# route in the app if you want Prometheus to scrape it.
+metricsService:
+  enabled: false
+  port: 9090
+
+# Additional namespaces allowed to call this service (Istio AuthorizationPolicy).
+# Defaults already include the product's own namespace + istio-ingress + kube-system
+# + monitoring. Add others here per product (e.g. another product's namespace
+# if cross-product mesh calls are needed).
+additionalAllowedNamespaces: []
+
+# NetworkPolicy.
+networkPolicy:
+  enabled: true
+  # Node CIDR for kubelet probes — overridden per env (each cluster has its own).
+  # Default covers every internal cluster's VPC primary CIDR (all live
+  # inside 172.27.0.0/16). AppSet should override per env with the tight
+  # VPC CIDR for the destination cluster:
+  #   dev:  172.27.140.0/22
+  #   uat:  172.27.148.0/22
+  #   prod: TBD (when prod cluster comes online)
+  nodeCIDR: "172.27.0.0/16"

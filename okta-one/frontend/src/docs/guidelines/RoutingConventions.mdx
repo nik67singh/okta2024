@@ -1,0 +1,166 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Routing Conventions" />
+
+# Routing Conventions
+
+This covers `src/app/` specifically — the App Router route tree, route
+groups, and auth gating. See [Project Layout](/?path=/docs/guidelines-project-layout--docs)
+for the whole-repo directory tree and [Data Fetching](/?path=/docs/guidelines-data-fetching--docs)
+for how pages/routes call FastAPI.
+
+```text
+src/app/
+├── layout.tsx                  # Root layout — <html>/<body>, OdysseyWrapper
+├── login/
+│   └── page.tsx                # /login — public, outside (dashboard)
+├── (dashboard)/                # Route group — segment, not part of the URL
+│   ├── layout.tsx               # Auth check + DashboardLayout + context providers
+│   ├── page.tsx                 # / — Landing
+│   ├── thread/
+│   │   └── [thread]/
+│   │       └── page.tsx         # /thread/:thread — Chat
+│   ├── tickets/
+│   │   └── page.tsx             # /tickets
+│   ├── connectors/
+│   │   └── page.tsx             # /connectors — Connect Apps
+│   ├── _components/              # Private folder — route-scoped components
+│   └── _context/                 # Private folder — route-scoped context providers
+├── actions.ts                   # 'use server' Server Actions shared by dashboard pages
+└── api/                          # Route Handlers (BFF layer) — see below
+```
+
+## Route groups: `(dashboard)`
+
+`(dashboard)` is a [route group](https://nextjs.org/docs/app/building-your-application/routing/route-groups) —
+the parenthesized segment name is stripped from the URL. `(dashboard)/page.tsx`
+serves `/`, `(dashboard)/tickets/page.tsx` serves `/tickets`, etc. It exists so
+`/` and `/tickets` and `/thread/[thread]` can all share one `layout.tsx`
+(auth check, `DashboardLayout`, context providers) without that layout also
+wrapping `/login`, which needs to render _before_ a session exists.
+
+## Private folders: `_components`, `_context`
+
+Any folder prefixed with `_` is a Next.js [private folder](https://nextjs.org/docs/app/building-your-application/routing/colocation#private-folders) —
+excluded from routing entirely, so it's safe to colocate non-route files
+next to the pages that use them. `(dashboard)/_components` holds
+`DashboardLayout`, `Sidebar`, `Chat`, `Landing`, and `ConnectApps` —
+components specific to the dashboard shell, not reused elsewhere, so they
+don't belong in the global `src/components/`. These page components are
+containers/views that _leverage_ `src/components/` rather than growing
+their own nested component tree — see [Storybook Page Stories](/?path=/docs/guidelines-storybook-page-stories--docs)
+for the full page-component conventions (container/`*View` split, `Pages/*`
+Storybook naming, and why a reusable piece a page renders — e.g.
+`ConnectApps`'s per-connector `ConnectorRow` — belongs in `src/components/`,
+not nested under the page). `(dashboard)/_context` holds the four context providers
+(`UserContext`, `ThreadContext`, `ConnectorsContext`,
+`PendingTitleContext`) that only make sense inside the dashboard, wired up
+in `(dashboard)/layout.tsx`. If a component or context is only reachable
+from routes under a given segment, it lives under that segment's `_`
+folder; if other route groups or `src/components/` consumers also need it,
+promote it out.
+
+## Dynamic segments
+
+`[thread]` and, under `api/`, `[id]` are dynamic route segments. Params
+arrive as an async `Promise` (Next.js 15 convention), always awaited before
+use:
+
+```tsx
+// (dashboard)/thread/[thread]/page.tsx
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ thread: string }>;
+}) {
+  const { thread: threadId } = await params;
+  return <Chat key={threadId} threadId={threadId} />;
+}
+```
+
+## Layouts
+
+Two `layout.tsx` files exist:
+
+- `src/app/layout.tsx` — root layout. Sets `<html>`/`<body>`, global CSS
+  (`normalize.module.css`), and wraps everything in `OdysseyWrapper`
+  (theme/provider setup). Applies to every route, including `/login`.
+- `src/app/(dashboard)/layout.tsx` — dashboard layout. A server component
+  that calls `getMe()` and redirects to `/login` (or `/api/auth/logout` on
+  a 401/403) before rendering anything, then renders `DashboardLayout`,
+  which mounts `UserProvider` → `PendingTitleProvider` → `ThreadProvider` →
+  `ConnectorsProvider` around `Sidebar` and the page content. Any route
+  under `(dashboard)` — `/`, `/tickets`, `/thread/[thread]` — gets these
+  contexts for free; `/login` does not. See [State Management](/?path=/docs/guidelines-state-management--docs)
+  for what each context provides.
+
+No `loading.tsx`, `error.tsx`, or `not-found.tsx` exist anywhere under
+`src/app/` today — loading/error states are handled inside components, not
+via these Next.js convention files.
+
+## Auth gating: `middleware.ts`
+
+`src/middleware.ts` runs on every request before any page or Route Handler.
+It checks for the `okta1_session` cookie and redirects unauthenticated
+requests to `/login?next=<path>`. A `PUBLIC_PATHS` allowlist bypasses the
+check:
+
+```ts
+const PUBLIC_PATHS = [
+  '/login',
+  '/api/auth/login',
+  '/api/auth/callback',
+  '/api/auth/logout',
+  '/api/v1', // FastAPI routes — auth enforced by FastAPI itself
+  '/_next',
+  '/favicon.svg',
+];
+```
+
+Anything not in that list — every other page and every other `/api/*`
+route — requires the session cookie to load at all. This is presence-only
+(cookie exists); FastAPI verifies the HMAC when the cookie is actually used.
+`(dashboard)/layout.tsx`'s `getMe()` check is a second, server-side
+authentication check (not just cookie presence) that runs after middleware
+lets the request through. Adding a new public route means adding it to
+`PUBLIC_PATHS` here, not just skipping the dashboard layout.
+
+## Route Handlers: `api/`
+
+Every `api/<segment>/route.ts` is a [Route Handler](https://nextjs.org/docs/app/building-your-application/routing/route-handlers) —
+it exports HTTP-method functions (`GET`, `POST`, …) instead of a default
+component, and the file's path _is_ the endpoint path
+(`api/connectors/[id]/link/route.ts` → `POST /api/connectors/:id/link`).
+These are the BFF layer described in [Data Fetching](/?path=/docs/guidelines-data-fetching--docs) —
+they proxy to FastAPI with the request's cookie and translate `ApiError`/
+`LangGraphApiError` into a JSON `NextResponse`. Current segments:
+
+```text
+api/
+├── auth/{login,logout,callback,me}/route.ts   # Okta OIDC flow + session
+├── connectors/[id]/link/route.ts
+├── connectors/[id]/link/complete/route.ts
+├── langgraph/threads/route.ts                 # list/create threads
+├── langgraph/threads/[id]/route.ts            # get/delete a thread
+├── langgraph/threads/[id]/{feedback,history,runs,runs/stream}/route.ts
+├── login/route.ts
+├── recents/route.ts
+├── servicenow/tickets/route.ts
+└── thread/route.ts                            # unused; see file comment
+```
+
+## Adding a new route
+
+- **New dashboard page** (needs auth + `DashboardLayout` + dashboard
+  contexts): add a folder under `(dashboard)/` with a `page.tsx`. Use a
+  `[param]` folder for dynamic segments.
+- **New public page** (no auth, no dashboard shell): add a folder at
+  `src/app/` top level, like `login/`, and add its path to `PUBLIC_PATHS`
+  in `middleware.ts`.
+- **New API endpoint**: add `api/<segment>/route.ts` exporting the HTTP
+  methods you need. It's protected by middleware by default; add it to
+  `PUBLIC_PATHS` only if it must be reachable pre-auth (e.g. an OIDC
+  callback).
+- **Route-scoped component/context**: put it under that route group's `_`
+  folder (e.g. `(dashboard)/_components`), not `src/components/`, unless
+  it's also needed outside that route group.

@@ -1,0 +1,242 @@
+name: CI-UAT
+
+on:
+  # Auto-trigger disabled - Manual deployment only
+  # push:
+  #   branches: [ "UAT" ]
+  
+  workflow_dispatch:
+
+jobs:
+  build-and-validate:
+    runs-on: bt-arc-runner-set
+    environment:
+      name: uat
+    
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Welcome
+        run: echo Hello, running UAT deployment pipeline!
+
+      - name: Install tree
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install tree
+
+      - name: Show folder structure
+        run: tree -L 2
+
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq wget unzip zip
+          wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+          unzip -qq awscliv2.zip
+          sudo ./aws/install
+
+      - name: Write to AWS_CONFIG_FILE
+        run: mkdir ~/.aws/ && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+
+      - name: Test Identity
+        run: |
+          aws sts get-caller-identity
+          aws sts get-caller-identity --profile okta-bt-genai-infra-dev
+
+      - name: Set up Docker
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Load UAT environment configuration
+        run: |
+          if [ -f config/uat.env ]; then
+            echo "Loading UAT environment configuration..."
+            cat config/uat.env >> $GITHUB_ENV
+          else
+            echo "Warning: config/uat.env not found"
+          fi
+
+      - name: Generate image tag
+        id: generate-tag
+        run: |
+          TAG="uat-$(git rev-parse --short HEAD)-$(date +%Y%m%d-%H%M%S)"
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "Generated tag: ${TAG}"
+
+      - name: Build Docker images
+        env:
+          IMAGE_TAG: ${{ steps.generate-tag.outputs.tag }}
+        run: |
+          echo "Building images with tag: $IMAGE_TAG"
+          make build
+
+      - name: Save build artifacts
+        run: |
+          echo "Built images with tag: ${{ steps.generate-tag.outputs.tag }}" > build-info.txt
+          echo "AWS Account: $(aws sts get-caller-identity --query Account --output text)" >> build-info.txt
+          echo "Timestamp: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> build-info.txt
+          echo "Environment: UAT" >> build-info.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-server-images-uat
+          path: build-info.txt
+          retention-days: 30
+
+      - name: Show folder structure
+        run: tree -L 3
+
+  deploy:
+    needs: [build-and-validate]
+    runs-on: bt-arc-runner-set
+    environment:
+      name: uat
+    
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq wget unzip
+          wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+          unzip -qq awscliv2.zip
+          sudo ./aws/install
+
+      - name: Write to AWS_CONFIG_FILE
+        run: mkdir ~/.aws/ && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: mcp-server-images-uat
+
+      - name: Display build info
+        run: cat build-info.txt
+
+      - name: Extract image tag
+        id: extract-tag
+        run: |
+          TAG=$(grep "Built images with tag:" build-info.txt | cut -d' ' -f5)
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "Using image tag: ${TAG}"
+
+      - name: Load UAT environment configuration
+        run: |
+          if [ -f config/uat.env ]; then
+            echo "Loading UAT environment configuration..."
+            cat config/uat.env >> $GITHUB_ENV
+          else
+            echo "Warning: config/uat.env not found"
+          fi
+
+      - name: Create IAM roles if needed
+        run: |
+          make roles || echo "Roles may already exist"
+
+      - name: Create ECS cluster if needed
+        run: |
+          make cluster || echo "Cluster may already exist"
+
+      - name: Deploy MCP servers
+        env:
+          IMAGE_TAG: ${{ steps.extract-tag.outputs.tag }}
+        run: |
+          echo "Deploying MCP servers to UAT..."
+          echo "Using configuration:"
+          echo "  AWS_REGION: $AWS_REGION"
+          echo "  CLUSTER_NAME: $CLUSTER_NAME"
+          echo "  SUBNET_IDS: $SUBNET_IDS"
+          echo "  ALB_ARN: ${ALB_ARN:-not configured}"
+          
+          if [ -n "$ALB_ARN" ] && [ -n "$ALB_LISTENER_ARN" ]; then
+            echo "Deploying with ALB integration"
+            make deploy-with-alb
+          else
+            echo "Deploying without ALB"
+            make deploy-all
+          fi
+
+      - name: Load UAT environment configuration
+        run: |
+          if [ -f config/uat.env ]; then
+            cat config/uat.env >> $GITHUB_ENV
+          fi
+
+      - name: Wait for services to stabilize
+        run: |
+          echo "Waiting for ECS services to stabilize..."
+          sleep 30
+          
+          SERVICES=$(aws ecs list-services \
+            --cluster ${CLUSTER_NAME:-okta-mcp-cluster} \
+            --region ${AWS_REGION:-us-west-2} \
+            --query 'serviceArns[*]' \
+            --output text)
+          
+          for service in $SERVICES; do
+            SERVICE_NAME=$(basename $service)
+            echo "Checking service: $SERVICE_NAME"
+            aws ecs wait services-stable \
+              --cluster ${CLUSTER_NAME:-okta-mcp-cluster} \
+              --services $SERVICE_NAME \
+              --region ${AWS_REGION:-us-west-2} || echo "Service $SERVICE_NAME not stable yet"
+          done
+
+  health-check:
+    needs: [build-and-validate, deploy]
+    runs-on: bt-arc-runner-set
+    environment:
+      name: uat
+    
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq wget unzip
+          wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+          unzip -qq awscliv2.zip
+          sudo ./aws/install
+
+      - name: Write to AWS_CONFIG_FILE
+        run: mkdir ~/.aws/ && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+
+      - name: Load UAT environment configuration
+        run: |
+          if [ -f config/uat.env ]; then
+            cat config/uat.env >> $GITHUB_ENV
+          fi
+
+      - name: Check ECS services status
+        run: |
+          echo "Checking ECS services..."
+          aws ecs describe-services \
+            --cluster ${CLUSTER_NAME:-okta-mcp-cluster} \
+            --services kendra-mcp-service websearch-mcp-server-service \
+            --region ${AWS_REGION:-us-west-2} \
+            --query 'services[*].{Name:serviceName,Status:status,Running:runningCount,Desired:desiredCount}' \
+            --output table
+
+      - name: Check ALB health (if configured)
+        if: env.ALB_ARN != ''
+        run: |
+          make alb-health-check || echo "ALB health check failed or not configured"
+
+      - name: Create deployment summary
+        run: |
+          echo "## UAT Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Status:** ✅ Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** UAT" >> $GITHUB_STEP_SUMMARY
+          echo "**Triggered By:** ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Services Deployed:" >> $GITHUB_STEP_SUMMARY
+          echo "- Kendra MCP Server" >> $GITHUB_STEP_SUMMARY
+          echo "- WebSearch MCP Server" >> $GITHUB_STEP_SUMMARY

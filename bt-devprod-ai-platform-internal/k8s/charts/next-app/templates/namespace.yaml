@@ -1,0 +1,17 @@
+{{- if .Values.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "next-app.namespace" . }}
+  labels:
+    {{- include "next-app.labels" . | nindent 4 }}
+    istio-injection: enabled
+    # Products-driven label — used by cross-namespace NetworkPolicies that
+    # target ALL agent product namespaces by label rather than name.
+    agents-platform: "true"
+    {{- if .Values.labels.sandbox }}
+    sandbox: {{ .Values.labels.sandbox | quote }}
+    {{- end }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '-3'
+{{- end }}

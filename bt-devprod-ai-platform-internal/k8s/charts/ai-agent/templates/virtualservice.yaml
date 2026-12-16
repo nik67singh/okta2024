@@ -1,0 +1,80 @@
+{{- if and .Values.rollout.istio.enabled (not .Values.ingress.enabled) }}
+# Internal-only VirtualService for mesh traffic routing (no gateway).
+# Enables precise Istio canary traffic splitting for services that are
+# not externally exposed (e.g. ai-agents-backend called pod-to-pod).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "ai-agent.name" . }}
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "ai-agent.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  hosts:
+    - {{ include "ai-agent.name" . }}.{{ include "ai-agent.namespace" . }}.svc.cluster.local
+  gateways:
+    - mesh
+  http:
+    - name: primary
+      route:
+        - destination:
+            host: {{ include "ai-agent.name" . }}.{{ include "ai-agent.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 100
+        - destination:
+            host: {{ include "ai-agent.name" . }}-canary.{{ include "ai-agent.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 0
+{{- end }}
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "ai-agent.name" . }}
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "ai-agent.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  hosts: [{{ .Values.ingress.host | quote }}]
+  gateways: [{{ .Values.ingress.gateway | quote }}]
+  http:
+    - name: primary
+      {{- if not .Values.ingress.passthrough }}
+      # Frontend-proxy mode: shared hostname with a frontend; backend owns /api/*.
+      match:
+        - uri:
+            prefix: /api/
+      rewrite:
+        uri: /
+      {{- end }}
+      # Passthrough mode (default-on for dedicated-hostname services like
+      # api.one.<env>): no match block + no rewrite → VS catches every path
+      # on the host and forwards to the backend unchanged. FastAPI's /docs,
+      # /openapi.json, and /api/v1/* all reach the pod intact.
+      route:
+        - destination:
+            host: {{ include "ai-agent.name" . }}.{{ include "ai-agent.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 100
+        - destination:
+            host: {{ include "ai-agent.name" . }}-canary.{{ include "ai-agent.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 0
+      timeout: 300s
+      retries:
+        attempts: 2
+        perTryTimeout: 295s
+        retryOn: reset,connect-failure,refused-stream
+{{- end }}

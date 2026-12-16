@@ -1,0 +1,75 @@
+name: reversing labs scan
+on:
+  # pull_request:
+  #   branches: ["master", "UAT"]
+  #   types: [opened, synchronize, closed]
+  # workflow_dispatch:
+  workflow_call:
+    inputs:
+      artifact:
+        required: true
+        type: string
+      # environment:
+      #   required: true
+      #   type: string
+
+concurrency:
+  group: "${{ github.ref }}"
+  cancel-in-progress: true
+jobs:
+  ecr-login:
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          mask-password: 'false'
+          registries: "799723263288"
+    outputs:
+      registry: ${{ steps.login-ecr.outputs.registry }}
+      docker_username: ${{ steps.login-ecr.outputs.docker_username_799723263288_dkr_ecr_us_west_2_amazonaws_com }} # More information on these outputs can be found below in the 'Docker Credentials' section
+      docker_password: ${{ steps.login-ecr.outputs.docker_password_799723263288_dkr_ecr_us_west_2_amazonaws_com }}
+  
+  run-reversing-labs:
+    name: Execute Reversing Labs scan
+    needs: [ecr-login]
+    runs-on: bt-arc-runner-set
+    container:
+      image: ${{ needs.ecr-login.outputs.registry }}/rl-wrapper-image:latest
+      credentials:
+        username: ${{ needs.ecr-login.outputs.docker_username }}
+        password: ${{ needs.ecr-login.outputs.docker_password }}
+      options: --user root
+      env:
+        AWS_DEFAULT_REGION: us-west-2
+        AWS_WEB_IDENTITY_TOKEN_FILE: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+        AWS_ROLE_ARN: arn:aws:iam::637423282372:role/github-prod-runner-oidc
+      volumes:
+        - /var/run/secrets/eks.amazonaws.com/serviceaccount/token:/var/run/secrets/eks.amazonaws.com/serviceaccount/token
+    steps:
+      - name: Download docker image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: /tmp
+
+      - name: Get Secrets
+        uses: aws-actions/aws-secretsmanager-get-secrets@v2
+        with:
+          secret-ids: |
+            ,reversing_labs
+          parse-json-secrets: true
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Branch name
+        run: echo running on branch ${GITHUB_REF##*/}  
+      - name: Run Reversing Labs
+        run: |
+          /usr/local/bin/rl-wrapper.py \
+            --artifact /tmp/${{ inputs.artifact }}.tar \
+            --name ${GITHUB_REPOSITORY##*/} \
+            --version ${{ github.sha }} \
+            --repository ${{ github.repository }} \
+            --commit ${{ github.sha }} \
+            --build-env "github_actions" 

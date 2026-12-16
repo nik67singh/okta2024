@@ -1,0 +1,1729 @@
+---
+# ClusterWorkflowTemplate: okta-one sandbox pipeline.
+# Triggered by okta-one-sandbox-create/deploy/destroy Sensors.
+# Imperative steps only — namespace/routing lifecycle owned by okta-one-sandbox-appset.
+#
+# Entrypoints:
+#   create  — check-label → clone + build-all-services + db-create → argocd-sync → comment
+#   deploy  — clone + build-all-services + db-migrate-if-changed → argocd-sync → comment
+#   destroy — wait-namespace-deleted → db-drop + ecr-cleanup → comment
+#
+# URL pattern: https://pr-{n}.dev.atko.ai
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: okta-one-pipeline-sandbox
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: dev
+
+  volumeClaimTemplates:
+    - metadata:
+        name: workspace
+      spec:
+        accessModes: [ReadWriteMany]
+        storageClassName: {{ .Values.workspaceVolume.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.workspaceVolume.storageRequest }}
+
+  volumes:
+    - name: github-app-secret
+      secret:
+        secretName: argocd-github-app-secret
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  arguments:
+    parameters:
+      - name: pr-number
+      - name: revision
+      - name: before-revision
+        value: ""
+      - name: branch
+      - name: repo-url
+        value: https://github.com/atko-bt/okta-one.git
+      - name: repo
+        value: atko-bt/okta-one
+      - name: artifacts-bucket
+        value: {{ .Values.artifactsBucket | quote }}
+      # Infrastructure parameters
+      - name: dev-account
+        value: "814562774165"
+      - name: tooling-account
+        value: "414348678967"
+      - name: region
+        value: us-west-2
+      - name: cluster-name
+        value: platform-pipeline-eks-cluster-dev
+      - name: rds-host
+        value: okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com
+      - name: rds-secret-id
+        value: okta-one/dev/db-master-password
+      - name: automation-role
+        value: "arn:aws:iam::814562774165:role/okta-one-SandboxAutomation-dev"
+      - name: sandbox-iam-role
+        value: "arn:aws:iam::814562774165:role/okta-one-SandboxPod-dev"
+      - name: argocd-namespace
+        value: argocd-dev
+      - name: sandbox-domain
+        value: dev.atko.ai
+      - name: workflow-base-url
+        value: https://workflows.atko.ai/workflows/argo-workflows
+      # Space-separated ECR repo names (no registry prefix) for sandbox images.
+      - name: sandbox-ecr-repos
+        value: "okta-one/api-sandbox okta-one/frontend-sandbox"
+      - name: kaniko-cache-repo
+        value: okta-one/cache
+      - name: okta-domain
+        value: ooo-ai.oktapreview.com
+      # Product slug from the triggering Sensor (okta-one, okta-one-studio, udp-rag).
+      # Scopes the workflow mutex so parallel sandbox pipelines on the same PR
+      # number do not block each other across products.
+      - name: product
+        value: okta-one
+
+  # Per-product per-PR mutex: serializes create/deploy/destroy for the same
+  # (product, pr-number) pair. okta-one and okta-one-studio on PR #412 no longer
+  # share one lock — mirrors agents-pipeline-deploy's {product}-cd-{env} pattern.
+  synchronization:
+    mutexes:
+      - name: "{{ `{{workflow.parameters.product}}` }}-sandbox-pr-{{ `{{workflow.parameters.pr-number}}` }}"
+
+  activeDeadlineSeconds: 3600
+
+  templates:
+
+    - name: create
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: semaphore-sandbox
+              key: max
+      dag:
+        tasks:
+          - name: check-label
+            template: check-label
+
+          - name: set-status-pending
+            depends: "check-label.Succeeded"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\""
+            template: github-status
+            arguments:
+              parameters:
+                - name: state
+                  value: pending
+                - name: context
+                  value: ci/sandbox-create
+                - name: description
+                  value: "Sandbox build starting..."
+
+          - name: clone
+            depends: "check-label.Succeeded"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\""
+            templateRef:
+              name: github-clone
+              template: clone
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repo-url
+                  value: "{{ `{{workflow.parameters.repo-url}}` }}"
+                - name: revision
+                  value: "{{ `{{workflow.parameters.revision}}` }}"
+
+          - name: build-all-services
+            depends: "clone.Succeeded"
+            template: kaniko-build-or-retag
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item.service}}` }}"
+                - name: dockerfile
+                  value: "{{ `{{item.dockerfile}}` }}"
+                - name: context
+                  value: "{{ `{{item.context}}` }}"
+                - name: ecr-repo
+                  value: "{{ `{{item.ecr_repo}}` }}"
+                - name: watch-paths
+                  value: "{{ `{{item.watch_paths}}` }}"
+                - name: build-args
+                  value: "{{ `{{item.build_args}}` }}"
+            withItems:
+              - service: api
+                ecr_repo: "okta-one/api-sandbox"
+                dockerfile: "api/Dockerfile"
+                context: "dir:///workspace/repo"
+                watch_paths: "api libs"
+                build_args: ""
+              - service: frontend
+                ecr_repo: "okta-one/frontend-sandbox"
+                dockerfile: "frontend/Dockerfile"
+                context: "dir:///workspace/repo"
+                watch_paths: "frontend"
+                build_args: "NEXT_PUBLIC_BASE_URL=https://pr-{{ `{{workflow.parameters.pr-number}}` }}.dev.atko.ai"
+
+          - name: db-create
+            depends: "clone.Succeeded"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\""
+            template: db-create
+
+          - name: okta-app-create
+            depends: "check-label.Succeeded"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\" && \"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: okta-app-create
+
+          - name: argocd-sync
+            depends: "build-all-services.Succeeded && db-create.Succeeded && (okta-app-create.Succeeded || okta-app-create.Skipped)"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\""
+            template: argocd-sync
+
+          - name: github-comment-ready
+            depends: "argocd-sync.Succeeded"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\" && \"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: github-comment
+            arguments:
+              parameters:
+                - name: message
+                  value: |
+                    **Sandbox ready:** https://pr-{{ `{{workflow.parameters.pr-number}}` }}.dev.atko.ai
+
+                    > Built from `{{ `{{workflow.parameters.revision}}` }}` — [view workflow]({{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }})
+
+          - name: set-status-success
+            depends: "github-comment-ready.Succeeded"
+            when: "\"{{ `{{tasks.check-label.outputs.parameters.skip}}` }}\" == \"false\""
+            template: github-status
+            arguments:
+              parameters:
+                - name: state
+                  value: success
+                - name: context
+                  value: ci/sandbox-create
+                - name: description
+                  value: "Sandbox ready"
+
+          - name: set-status-failure
+            depends: >-
+              (clone.Failed || clone.Errored) ||
+              (build-all-services.Failed || build-all-services.Errored) ||
+              (db-create.Failed || db-create.Errored) ||
+              (okta-app-create.Failed || okta-app-create.Errored) ||
+              (argocd-sync.Failed || argocd-sync.Errored) ||
+              (github-comment-ready.Failed || github-comment-ready.Errored)
+            template: github-status
+            arguments:
+              parameters:
+                - name: state
+                  value: failure
+                - name: context
+                  value: ci/sandbox-create
+                - name: description
+                  value: "Sandbox build failed — check workflow logs"
+
+          - name: github-comment-failure
+            depends: >-
+              (clone.Failed || clone.Errored) ||
+              (build-all-services.Failed || build-all-services.Errored) ||
+              (db-create.Failed || db-create.Errored) ||
+              (okta-app-create.Failed || okta-app-create.Errored) ||
+              (argocd-sync.Failed || argocd-sync.Errored) ||
+              (github-comment-ready.Failed || github-comment-ready.Errored)
+            when: "\"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: github-comment
+            arguments:
+              parameters:
+                - name: message
+                  value: |
+                    ❌ **Sandbox build failed** for `pr-{{ `{{workflow.parameters.pr-number}}` }}`
+
+                    [View workflow logs]({{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }}) to see which step failed.
+
+                    To retry: remove the `needs-sandbox` label and re-add it.
+
+    - name: deploy
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: semaphore-sandbox
+              key: max
+      dag:
+        tasks:
+          - name: clone
+            templateRef:
+              name: github-clone
+              template: clone
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repo-url
+                  value: "{{ `{{workflow.parameters.repo-url}}` }}"
+                - name: revision
+                  value: "{{ `{{workflow.parameters.revision}}` }}"
+
+          - name: build-all-services
+            depends: "clone.Succeeded"
+            template: kaniko-build-or-retag
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item.service}}` }}"
+                - name: dockerfile
+                  value: "{{ `{{item.dockerfile}}` }}"
+                - name: context
+                  value: "{{ `{{item.context}}` }}"
+                - name: ecr-repo
+                  value: "{{ `{{item.ecr_repo}}` }}"
+                - name: watch-paths
+                  value: "{{ `{{item.watch_paths}}` }}"
+                - name: build-args
+                  value: "{{ `{{item.build_args}}` }}"
+            withItems:
+              - service: api
+                ecr_repo: "okta-one/api-sandbox"
+                dockerfile: "api/Dockerfile"
+                context: "dir:///workspace/repo"
+                watch_paths: "api libs"
+                build_args: ""
+              - service: frontend
+                ecr_repo: "okta-one/frontend-sandbox"
+                dockerfile: "frontend/Dockerfile"
+                context: "dir:///workspace/repo"
+                watch_paths: "frontend"
+                build_args: "NEXT_PUBLIC_BASE_URL=https://pr-{{ `{{workflow.parameters.pr-number}}` }}.dev.atko.ai"
+
+          - name: db-migrate-if-changed
+            depends: "clone.Succeeded"
+            template: db-migrate-if-changed
+
+          - name: argocd-sync
+            depends: "build-all-services.Succeeded && db-migrate-if-changed.Succeeded"
+            template: argocd-sync
+
+          - name: github-comment-deployed
+            depends: "argocd-sync.Succeeded"
+            when: "\"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: github-comment
+            arguments:
+              parameters:
+                - name: message
+                  value: |
+                    **Sandbox updated:** https://pr-{{ `{{workflow.parameters.pr-number}}` }}.dev.atko.ai
+
+                    > Built from `{{ `{{workflow.parameters.revision}}` }}` — [view workflow]({{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }})
+
+          - name: set-status-success
+            depends: "argocd-sync.Succeeded"
+            template: github-status
+            arguments:
+              parameters:
+                - name: state
+                  value: success
+                - name: context
+                  value: ci/sandbox-deploy
+                - name: description
+                  value: "Sandbox updated"
+
+          - name: set-status-failure
+            depends: >-
+              (clone.Failed || clone.Errored) ||
+              (build-all-services.Failed || build-all-services.Errored) ||
+              (db-migrate-if-changed.Failed || db-migrate-if-changed.Errored) ||
+              (argocd-sync.Failed || argocd-sync.Errored) ||
+              (github-comment-deployed.Failed || github-comment-deployed.Errored)
+            template: github-status
+            arguments:
+              parameters:
+                - name: state
+                  value: failure
+                - name: context
+                  value: ci/sandbox-deploy
+                - name: description
+                  value: "Sandbox update failed — check workflow logs"
+
+          - name: github-comment-failure
+            depends: >-
+              (clone.Failed || clone.Errored) ||
+              (build-all-services.Failed || build-all-services.Errored) ||
+              (db-migrate-if-changed.Failed || db-migrate-if-changed.Errored) ||
+              (argocd-sync.Failed || argocd-sync.Errored) ||
+              (github-comment-deployed.Failed || github-comment-deployed.Errored)
+            when: "\"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: github-comment
+            arguments:
+              parameters:
+                - name: message
+                  value: |
+                    ❌ **Sandbox update failed** for `pr-{{ `{{workflow.parameters.pr-number}}` }}`
+
+                    [View workflow logs]({{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }}) to see which step failed.
+
+                    To retry: push a new commit or re-run the workflow from Argo.
+
+    - name: destroy
+      dag:
+        tasks:
+          - name: check-destroy
+            template: check-destroy
+
+          - name: wait-namespace-deleted
+            depends: "check-destroy.Succeeded"
+            when: "\"{{ `{{tasks.check-destroy.outputs.parameters.skip}}` }}\" == \"false\""
+            template: wait-namespace-deleted
+
+          - name: db-drop
+            depends: "wait-namespace-deleted.Succeeded"
+            when: "\"{{ `{{tasks.check-destroy.outputs.parameters.skip}}` }}\" == \"false\""
+            template: db-drop
+
+          - name: ecr-cleanup
+            depends: "check-destroy.Succeeded"
+            when: "\"{{ `{{tasks.check-destroy.outputs.parameters.skip}}` }}\" == \"false\""
+            template: ecr-cleanup
+
+          - name: okta-app-delete
+            depends: "wait-namespace-deleted.Succeeded"
+            when: "\"{{ `{{tasks.check-destroy.outputs.parameters.skip}}` }}\" == \"false\" && \"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: okta-app-delete
+
+          - name: github-comment-destroyed
+            depends: >-
+              (db-drop.Succeeded || db-drop.Failed || db-drop.Errored || db-drop.Skipped || db-drop.Omitted) &&
+              (ecr-cleanup.Succeeded || ecr-cleanup.Failed || ecr-cleanup.Errored || ecr-cleanup.Skipped || ecr-cleanup.Omitted) &&
+              (okta-app-delete.Succeeded || okta-app-delete.Failed || okta-app-delete.Errored || okta-app-delete.Skipped || okta-app-delete.Omitted)
+            when: "\"{{ `{{tasks.check-destroy.outputs.parameters.skip}}` }}\" == \"false\" && \"{{ `{{workflow.parameters.product}}` }}\" == \"okta-one\""
+            template: github-comment
+            arguments:
+              parameters:
+                - name: message
+                  value: |
+                    **Sandbox pr-{{ `{{workflow.parameters.pr-number}}` }} destroyed.**
+
+                    DB schema dropped, ECR images deleted, namespace deleted.
+
+    # 1. Tag exists in ECR → skip (idempotent). 2. No file changes → ECR retag.
+    # 3. Otherwise → full kaniko build + push.
+    # build-args: space-separated KEY=VALUE pairs passed as --build-arg flags.
+    - name: kaniko-build-or-retag
+      inputs:
+        parameters:
+          - name: service
+          - name: dockerfile
+          - name: context
+          - name: ecr-repo
+          - name: watch-paths
+            value: ""
+          - name: build-args
+            value: ""
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            ECR_REGISTRY="{{ .Values.ecrRegistry.nonprod }}"
+            ECR_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            SERVICE="{{ `{{inputs.parameters.service}}` }}"
+            ECR_REPO="{{ `{{inputs.parameters.ecr-repo}}` }}"
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            SHA="{{ `{{workflow.parameters.revision}}` }}"
+            BEFORE="{{ `{{workflow.parameters.before-revision}}` }}"
+            SHA_SHORT="${SHA:0:8}"
+            TAG="sandbox-pr-${PR_NUMBER}-${SHA_SHORT}"
+            DEST="${ECR_REGISTRY}/${ECR_REPO}:${TAG}"
+            DOCKERFILE="{{ `{{inputs.parameters.dockerfile}}` }}"
+            CONTEXT="{{ `{{inputs.parameters.context}}` }}"
+            WATCH_PATHS="{{ `{{inputs.parameters.watch-paths}}` }}"
+            BUILD_ARGS="{{ `{{inputs.parameters.build-args}}` }}"
+
+            # ------------------------------------------------------------------
+            # 1. Skip if target tag already exists (idempotent on retries)
+            # ------------------------------------------------------------------
+            echo "[$SERVICE] Checking if $TAG already exists in ECR..."
+            EXISTING=$(aws ecr describe-images \
+              --registry-id "$ECR_ACCOUNT" \
+              --repository-name "$ECR_REPO" \
+              --image-ids imageTag="$TAG" \
+              --region "$REGION" \
+              --query 'imageDetails[0].imageDigest' \
+              --output text 2>/dev/null || echo "")
+            if [ -n "$EXISTING" ] && [ "$EXISTING" != "None" ]; then
+              echo "[$SERVICE] ✓ $TAG already exists in ECR — skipping"
+              exit 0
+            fi
+
+            # ------------------------------------------------------------------
+            # 2. If before-revision + watch-paths set, check git diff.
+            #    Unchanged service → ECR retag from old SHA tag (seconds).
+            # ------------------------------------------------------------------
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && [ -n "$WATCH_PATHS" ]; then
+              CHANGED=$(git diff --name-only "${BEFORE}" "${SHA}" 2>/dev/null || echo "UNKNOWN")
+              SERVICE_CHANGED=false
+              if [ "$CHANGED" = "UNKNOWN" ]; then
+                echo "[$SERVICE] WARN: git diff failed — falling back to full build"
+                SERVICE_CHANGED=true
+              else
+                for watch_path in $WATCH_PATHS; do
+                  if echo "$CHANGED" | grep -q "^${watch_path}"; then
+                    echo "[$SERVICE] Change detected in: $watch_path"
+                    SERVICE_CHANGED=true
+                    break
+                  fi
+                done
+              fi
+
+              if [ "$SERVICE_CHANGED" = "false" ]; then
+                BEFORE_SHORT="${BEFORE:0:8}"
+                OLD_TAG="sandbox-pr-${PR_NUMBER}-${BEFORE_SHORT}"
+                echo "[$SERVICE] No changes in [$WATCH_PATHS] — attempting ECR retag: $OLD_TAG → $TAG"
+                MANIFEST=$(aws ecr batch-get-image \
+                  --registry-id "$ECR_ACCOUNT" \
+                  --repository-name "$ECR_REPO" \
+                  --image-ids imageTag="$OLD_TAG" \
+                  --region "$REGION" \
+                  --query 'images[0].imageManifest' \
+                  --output text 2>/dev/null || echo "")
+                if [ -n "$MANIFEST" ] && [ "$MANIFEST" != "None" ]; then
+                  aws ecr put-image \
+                    --registry-id "$ECR_ACCOUNT" \
+                    --repository-name "$ECR_REPO" \
+                    --image-tag "$TAG" \
+                    --image-manifest "$MANIFEST" \
+                    --region "$REGION"
+                  echo "[$SERVICE] ✓ ECR retag: $OLD_TAG → $TAG (no rebuild needed)"
+                  exit 0
+                else
+                  echo "[$SERVICE] WARN: Old tag $OLD_TAG not found in ECR — falling back to full build"
+                fi
+              fi
+            fi
+
+            # ------------------------------------------------------------------
+            # 3. Full kaniko build + push
+            # ------------------------------------------------------------------
+            echo "[$SERVICE] Building $DEST"
+            echo "  Dockerfile: $DOCKERFILE"
+            echo "  Context:    $CONTEXT"
+            echo "  Build args: $BUILD_ARGS"
+
+            # Expand space-separated KEY=VALUE pairs into --build-arg flags
+            BUILD_ARG_FLAGS=""
+            if [ -n "$BUILD_ARGS" ]; then
+              for arg in $BUILD_ARGS; do
+                BUILD_ARG_FLAGS="$BUILD_ARG_FLAGS --build-arg $arg"
+              done
+            fi
+
+            push_out=$(/usr/local/bin/kaniko \
+              --dockerfile="$DOCKERFILE" \
+              --context="$CONTEXT" \
+              --destination="$DEST" \
+              --cache=true \
+              --cache-repo="${ECR_REGISTRY}/{{ `{{workflow.parameters.kaniko-cache-repo}}` }}" \
+              --cache-ttl=24h \
+              $BUILD_ARG_FLAGS 2>&1) && rc=0 || rc=$?
+            echo "$push_out"
+            if [ $rc -ne 0 ]; then
+              case "$push_out" in
+                *TAG_INVALID*|*"already exists"*immutable*)
+                  echo "[$SERVICE] Tag $TAG already exists in ECR — treating as success." ;;
+                *)
+                  exit $rc ;;
+              esac
+            fi
+            echo "[$SERVICE] ✓ Pushed $DEST"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        securityContext:
+          capabilities:
+            add: [SYS_ADMIN]
+        # Same class of snapshot as Studio web. Request equals the 16Gi
+        # limit so this pod cannot land on a c7g.2xlarge. Needs a 4xlarge.
+        resources:
+          requests:
+            cpu: 1000m
+            memory: 16Gi
+            ephemeral-storage: 8Gi
+          limits:
+            cpu: 2000m
+            memory: 16Gi
+            ephemeral-storage: 16Gi
+
+    # DAG: setup-schema (PIAs + Aurora DB) → run-alembic (migrations).
+    - name: db-create
+      dag:
+        tasks:
+          - name: setup-schema
+            template: db-setup-schema
+          - name: run-alembic
+            depends: "setup-schema.Succeeded"
+            template: run-alembic
+
+    # Assumes automation role → creates PIAs → creates Aurora schema + grants.
+    - name: db-setup-schema
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            DB_NAME="okta_one_pr_${PR_NUMBER}"
+            DEV_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+            RDS_HOST="{{ `{{workflow.parameters.rds-host}}` }}"
+            SECRET_ID="{{ `{{workflow.parameters.rds-secret-id}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+
+            echo "=== Sandbox DB Create: $DB_NAME ==="
+
+            # Assume dev automation role
+            echo "Assuming automation role..."
+            session_name="sandbox-db-create-${PRODUCT}-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 1800)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            # Get dev cluster kubeconfig
+            echo "Getting dev cluster kubeconfig..."
+            aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+            # Create Pod Identity Associations for sandbox pods (idempotent).
+            SANDBOX_ROLE_ARN="arn:aws:iam::${DEV_ACCOUNT}:role/okta-one-SandboxPod-dev"
+            NAMESPACE="okta-one-pr-${PR_NUMBER}"
+            echo "=== Creating Pod Identity Associations for ${NAMESPACE} ==="
+            for SA in \
+              "okta-one-sandbox-pr-${PR_NUMBER}-api-sa" \
+              "okta-one-sandbox-pr-${PR_NUMBER}-frontend-sa"; do
+              OUTPUT=$(aws eks create-pod-identity-association \
+                --cluster-name "$CLUSTER_NAME" \
+                --region "$REGION" \
+                --namespace "$NAMESPACE" \
+                --service-account "$SA" \
+                --role-arn "$SANDBOX_ROLE_ARN" 2>&1) && \
+                echo "  ✓ Created PIA for $SA" || \
+                { echo "$OUTPUT" | grep -q "ResourceInUseException" && \
+                  echo "  ✓ PIA for $SA already exists — skipping" || \
+                  { echo "$OUTPUT"; exit 1; }; }
+            done
+            echo "✓ Pod Identity Associations ready for ${NAMESPACE}"
+
+            # Get Aurora master password
+            echo "Fetching Aurora master password..."
+            DB_PASSWORD=$(aws secretsmanager get-secret-value \
+              --secret-id "$SECRET_ID" \
+              --region "$REGION" \
+              --query SecretString \
+              --output text | jq -r '.password')
+
+            # Create database schema (idempotent)
+            echo "--- Creating Aurora schema: $DB_NAME ---"
+            kubectl patch pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --type=merge -p '{"metadata":{"finalizers":null}}' 2>/dev/null || true
+            kubectl delete pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --ignore-not-found --force --grace-period=0 2>&1 || true
+            kubectl wait pod/sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --for=delete --timeout=30s 2>/dev/null || true
+            if kubectl get pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one &>/dev/null; then
+              echo "WARN: pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} survived cleanup — reusing existing pod"
+            else
+            for _retry in 1 2 3; do
+              kubectl run sandbox-db-create-${PRODUCT}-${PR_NUMBER} \
+                --restart=Never -n okta-one \
+                --image=public.ecr.aws/docker/library/postgres:17 \
+                --labels="owner=tdi-devprod,environment=sandbox" \
+                --env="PGPASSWORD=${DB_PASSWORD}" \
+                --env="PGSSLMODE=require" \
+                --command \
+                -- bash -c "
+                  set -e
+                  DB_EXISTS=\$(psql -h $RDS_HOST -U postgres -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'\")
+                  if [ \"\$DB_EXISTS\" = \"1\" ]; then
+                    echo 'Schema ${DB_NAME} already exists — skipping create'
+                  else
+                    psql -h $RDS_HOST -U postgres -d postgres -v ON_ERROR_STOP=1 \
+                      -c \"CREATE DATABASE ${DB_NAME}\"
+                    echo 'Schema ${DB_NAME} created'
+                  fi
+                  psql -h $RDS_HOST -U postgres -d \"${DB_NAME}\" -v ON_ERROR_STOP=1 \
+                    -c \"CREATE EXTENSION IF NOT EXISTS vector\" \
+                    -c \"GRANT ALL PRIVILEGES ON SCHEMA public TO agent\" \
+                    -c \"ALTER SCHEMA public OWNER TO agent\" \
+                    -c \"GRANT CONNECT ON DATABASE ${DB_NAME} TO middleware\" \
+                    -c \"GRANT CREATE, USAGE ON SCHEMA public TO middleware\" \
+                    -c \"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO middleware\" \
+                    -c \"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO middleware\"
+                  echo 'Created vector extension, granted agent ownership, and granted middleware on ${DB_NAME}'
+                " && break
+              [ $_retry -lt 3 ] && sleep 3 || { echo "ERROR: kubectl run sandbox-db-create-${PRODUCT}-${PR_NUMBER} failed after retries"; exit 1; }
+            done
+            fi
+            # Poll until terminal phase. kubectl wait --for=condition=Ready exits
+            # immediately (no-op) when the Ready condition is not yet set on an
+            # unscheduled pod (Karpenter cold-start), so we can't rely on it.
+            CREATE_PHASE=""
+            DEADLINE=$((SECONDS + 300))
+            while [ $SECONDS -lt $DEADLINE ]; do
+              _PHASE=$(kubectl get pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one \
+                -o jsonpath='{.status.phase}' 2>/dev/null || echo "")
+              case "$_PHASE" in
+                Succeeded|Failed) CREATE_PHASE="$_PHASE"; break ;;
+              esac
+              sleep 5
+            done
+            # Fallback: container exit code persists in etcd even when node loses
+            # connectivity and phase reports Unknown/Pending.
+            if [ "$CREATE_PHASE" != "Succeeded" ]; then
+              EXIT_CODE=$(kubectl get pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one \
+                -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}' \
+                2>/dev/null || echo "")
+              [ "$EXIT_CODE" = "0" ] && CREATE_PHASE="Succeeded"
+            fi
+            kubectl logs -n okta-one sandbox-db-create-${PRODUCT}-${PR_NUMBER} 2>/dev/null || true
+            if [ "$CREATE_PHASE" != "Succeeded" ]; then
+              echo "--- pod status ---"
+              kubectl get pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one -o wide 2>/dev/null || true
+              kubectl describe pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one 2>/dev/null | tail -20 || true
+            fi
+            kubectl delete pod sandbox-db-create-${PRODUCT}-${PR_NUMBER} -n okta-one --ignore-not-found
+            if [ "$CREATE_PHASE" != "Succeeded" ]; then
+              echo "ERROR: db-create pod phase was ${CREATE_PHASE:-timeout/pending}"
+              exit 1
+            fi
+            echo "✓ Schema $DB_NAME ready"
+
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+
+    # Polls until okta-one-pr-{n} is gone before db-drop runs — prevents dropping
+    # the DB while pods are still connected. Timeout: 10 minutes.
+    - name: wait-namespace-deleted
+      timeout: "10m"
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            NAMESPACE="okta-one-pr-${PR_NUMBER}"
+
+            echo "=== Waiting for namespace ${NAMESPACE} to be deleted ==="
+
+            session_name="sandbox-wait-ns-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+            ATTEMPTS=0
+            MAX_ATTEMPTS=60
+            while [ $ATTEMPTS -lt $MAX_ATTEMPTS ]; do
+              NS_EXISTS=$(kubectl get namespace "$NAMESPACE" --ignore-not-found -o name 2>/dev/null || echo "")
+              if [ -z "$NS_EXISTS" ]; then
+                echo "✓ Namespace ${NAMESPACE} deleted"
+                exit 0
+              fi
+              # After 5 minutes, unstick a Terminating namespace by patching out finalizers
+              if [ $ATTEMPTS -eq 30 ]; then
+                echo "WARN: Namespace still present after 5 minutes — patching out finalizers and re-triggering delete"
+                kubectl patch namespace "$NAMESPACE" \
+                  -p '{"metadata":{"finalizers":[]}}' --type=merge 2>/dev/null || true
+                kubectl delete namespace "$NAMESPACE" --ignore-not-found 2>/dev/null || true
+              fi
+              echo "  Namespace still exists (attempt $((ATTEMPTS+1))/$MAX_ATTEMPTS) — waiting 10s..."
+              sleep 10
+              ATTEMPTS=$((ATTEMPTS+1))
+            done
+            echo "ERROR: Namespace ${NAMESPACE} still exists after ${MAX_ATTEMPTS} attempts"
+            exit 1
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # Deletes PIAs → drops Aurora schema. Runs after wait-namespace-deleted.
+    - name: db-drop
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            DB_NAME="okta_one_pr_${PR_NUMBER}"
+            DEV_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+            RDS_HOST="{{ `{{workflow.parameters.rds-host}}` }}"
+            SECRET_ID="{{ `{{workflow.parameters.rds-secret-id}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            NAMESPACE="okta-one-pr-${PR_NUMBER}"
+
+            echo "=== Sandbox DB Drop: $DB_NAME ==="
+
+            # Assume dev automation role
+            session_name="sandbox-db-drop-${PRODUCT}-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+            # Delete Pod Identity Associations for this PR's namespace
+            echo "Deleting Pod Identity Associations for ${NAMESPACE}..."
+            ASSOC_IDS=$(aws eks list-pod-identity-associations \
+              --cluster-name "$CLUSTER_NAME" \
+              --region "$REGION" \
+              --namespace "$NAMESPACE" \
+              --query 'associations[*].associationId' \
+              --output text 2>/dev/null || echo "")
+            for ASSOC_ID in $ASSOC_IDS; do
+              aws eks delete-pod-identity-association \
+                --cluster-name "$CLUSTER_NAME" \
+                --region "$REGION" \
+                --association-id "$ASSOC_ID"
+              echo "  ✓ Deleted PIA $ASSOC_ID"
+            done
+            echo "✓ Pod Identity Associations deleted for ${NAMESPACE}"
+
+            # Get Aurora master password
+            echo "Fetching Aurora master password..."
+            DB_PASSWORD=$(aws secretsmanager get-secret-value \
+              --secret-id "$SECRET_ID" \
+              --region "$REGION" \
+              --query SecretString \
+              --output text | jq -r '.password')
+
+            # Drop the database schema (idempotent)
+            echo "--- Dropping Aurora schema: $DB_NAME ---"
+            kubectl run sandbox-db-drop-${PRODUCT}-${PR_NUMBER} \
+              --restart=Never -n okta-one \
+              --image=public.ecr.aws/docker/library/postgres:17 \
+              --labels="owner=tdi-devprod,environment=sandbox" \
+              --env="PGPASSWORD=${DB_PASSWORD}" \
+              --env="PGSSLMODE=require" \
+              --command \
+              -- psql \
+                -h "$RDS_HOST" \
+                -U postgres \
+                -d postgres \
+                -v ON_ERROR_STOP=1 \
+                -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='${DB_NAME}' AND pid <> pg_backend_pid();" \
+                -c "DROP DATABASE IF EXISTS ${DB_NAME};"
+            kubectl wait pod/sandbox-db-drop-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --for=condition=Ready --timeout=300s 2>/dev/null || true
+            kubectl wait pod/sandbox-db-drop-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s 2>/dev/null || true
+            DROP_PHASE=$(kubectl get pod sandbox-db-drop-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              -o jsonpath='{.status.phase}' 2>/dev/null || echo "Unknown")
+            # Fallback: container exit code persists in etcd even when node loses connectivity.
+            if [ "$DROP_PHASE" != "Succeeded" ]; then
+              EXIT_CODE=$(kubectl get pod sandbox-db-drop-${PRODUCT}-${PR_NUMBER} -n okta-one \
+                -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}' \
+                2>/dev/null || echo "")
+              [ "$EXIT_CODE" = "0" ] && DROP_PHASE="Succeeded"
+            fi
+            kubectl logs -n okta-one sandbox-db-drop-${PRODUCT}-${PR_NUMBER} 2>/dev/null || true
+            kubectl delete pod sandbox-db-drop-${PRODUCT}-${PR_NUMBER} -n okta-one --ignore-not-found
+            if [ "$DROP_PHASE" != "Succeeded" ]; then
+              echo "WARN: db-drop pod phase was $DROP_PHASE (DB may not exist — continuing)"
+            fi
+            echo "✓ Schema $DB_NAME dropped (or did not exist)"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # Shared alembic runner — called by db-create and db-migrate-if-changed.
+    - name: run-alembic
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            DB_NAME="okta_one_pr_${PR_NUMBER}"
+            DEV_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+            RDS_HOST="{{ `{{workflow.parameters.rds-host}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+
+            echo "--- Running alembic upgrade head against $DB_NAME ---"
+
+            session_name="sandbox-alembic-${PRODUCT}-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+            MIGRATIONS_IMAGE="${DEV_ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/okta-one/migrations"
+            LATEST_TAG=$(aws ecr describe-images \
+              --registry-id "$DEV_ACCOUNT" \
+              --repository-name okta-one/migrations \
+              --region "$REGION" \
+              --query 'sort_by(imageDetails, &imagePushedAt)[-1].imageTags[0]' \
+              --output text 2>/dev/null || echo "")
+
+            if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "None" ]; then
+              echo "WARN: Could not find migrations image — skipping alembic migration"
+              exit 0
+            fi
+
+            echo "Using migrations image tag: $LATEST_TAG"
+            SA="okta-one-agent-sa"
+            export SA PR_NUMBER PRODUCT REGION RDS_HOST DB_NAME MIGRATIONS_IMAGE LATEST_TAG
+            # Sandbox uses the shared dev agent — no agent migrations needed.
+            # Only run middleware alembic so middleware owns alembic_version cleanly.
+            OVERRIDES=$(python3 -c "import json,os; pr=os.environ['PR_NUMBER']; product=os.environ['PRODUCT']; region=os.environ['REGION']; rds=os.environ['RDS_HOST']; db=os.environ['DB_NAME']; sa=os.environ['SA']; img=os.environ['MIGRATIONS_IMAGE']+':'+os.environ['LATEST_TAG']; init_middleware='import boto3,urllib.parse; c=boto3.client(\"rds\",region_name=\"'+region+'\"); t=c.generate_db_auth_token(DBHostname=\"'+rds+'\",Port=5432,DBUsername=\"middleware\"); e=urllib.parse.quote(t,safe=\"\"); open(\"/migration-env/database-uri-middleware\",\"w\").write(\"postgresql://middleware:\"+e+\"@'+rds+':5432/'+db+'?sslmode=require\")'; main_cmd='export DATABASE_URL=\$(cat /migration-env/database-uri-middleware) && alembic -c /app/alembic.ini --name middleware upgrade head'; print(json.dumps({'spec':{'serviceAccountName':sa,'initContainers':[{'name':'rds-auth-token-middleware','image':img,'command':['python3','-c'],'args':[init_middleware],'volumeMounts':[{'name':'migration-env','mountPath':'/migration-env'}]}],'containers':[{'name':'sandbox-alembic-'+product+'-'+pr,'image':img,'command':['/bin/sh','-c'],'args':[main_cmd],'volumeMounts':[{'name':'migration-env','mountPath':'/migration-env','readOnly':True}]}],'volumes':[{'name':'migration-env','emptyDir':{}}]}}))")
+            kubectl patch pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --type=merge -p '{"metadata":{"finalizers":null}}' 2>/dev/null || true
+            kubectl delete pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --ignore-not-found --force --grace-period=0 2>&1 || true
+            kubectl wait pod/sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one \
+              --for=delete --timeout=30s 2>/dev/null || true
+            if kubectl get pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one &>/dev/null; then
+              echo "WARN: pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} survived cleanup — reusing existing pod"
+            else
+              for _retry in 1 2 3; do
+                kubectl run sandbox-alembic-${PRODUCT}-${PR_NUMBER} \
+                  --restart=Never -n okta-one \
+                  --image="${MIGRATIONS_IMAGE}:${LATEST_TAG}" \
+                  --labels="owner=tdi-devprod,environment=sandbox" \
+                  --overrides="$OVERRIDES" && break
+                [ $_retry -lt 3 ] && sleep 3 || { echo "ERROR: kubectl run sandbox-alembic-${PRODUCT}-${PR_NUMBER} failed after retries"; exit 1; }
+              done
+            fi
+            kubectl logs -n okta-one -f sandbox-alembic-${PRODUCT}-${PR_NUMBER} 2>/dev/null || true
+            # Poll until terminal phase — same reason as db-create: kubectl wait
+            # exits immediately when Ready condition is absent on an unscheduled pod.
+            ALEMBIC_PHASE=""
+            DEADLINE=$((SECONDS + 300))
+            while [ $SECONDS -lt $DEADLINE ]; do
+              _PHASE=$(kubectl get pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one \
+                -o jsonpath='{.status.phase}' 2>/dev/null || echo "")
+              case "$_PHASE" in
+                Succeeded|Failed) ALEMBIC_PHASE="$_PHASE"; break ;;
+              esac
+              sleep 5
+            done
+            # Fallback: container exit code persists in etcd even when node loses
+            # connectivity and phase shows Unknown/Pending.
+            if [ "$ALEMBIC_PHASE" != "Succeeded" ]; then
+              EXIT_CODE=$(kubectl get pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one \
+                -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}' \
+                2>/dev/null || echo "")
+              [ "$EXIT_CODE" = "0" ] && ALEMBIC_PHASE="Succeeded"
+            fi
+            kubectl delete pod sandbox-alembic-${PRODUCT}-${PR_NUMBER} -n okta-one --ignore-not-found
+            if [ "$ALEMBIC_PHASE" != "Succeeded" ]; then
+              echo "ERROR: alembic upgrade head failed (pod phase: ${ALEMBIC_PHASE:-timeout/pending})"
+              exit 1
+            fi
+            echo "✓ alembic upgrade head completed for $DB_NAME"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+
+    # DAG: checks if db/ changed, then runs alembic only if it did.
+    - name: db-migrate-if-changed
+      dag:
+        tasks:
+          - name: check-changes
+            template: check-db-changed
+          - name: run-alembic
+            depends: "check-changes.Succeeded"
+            when: "\"{{ `{{tasks.check-changes.outputs.parameters.changed}}` }}\" == \"true\""
+            template: run-alembic
+
+    # Outputs changed=true if db/ files differ between before-revision and revision.
+    - name: check-db-changed
+      outputs:
+        parameters:
+          - name: changed
+            valueFrom:
+              path: /tmp/changed
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            REVISION="{{ `{{workflow.parameters.revision}}` }}"
+            BEFORE="{{ `{{workflow.parameters.before-revision}}` }}"
+            echo -n "false" > /tmp/changed
+
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "No before-revision — skipping migration"
+              exit 0
+            fi
+
+            CHANGED=$(git -C /workspace/repo diff --name-only "${BEFORE}" "${REVISION}" 2>/dev/null || echo "UNKNOWN")
+            if [ "$CHANGED" = "UNKNOWN" ]; then
+              echo "WARN: git diff failed — running migrations to be safe"
+              echo -n "true" > /tmp/changed
+            elif echo "$CHANGED" | grep -q "^db/"; then
+              echo "Changes detected in db/ — will run alembic"
+              echo -n "true" > /tmp/changed
+            else
+              echo "No changes in db/ — skipping alembic migration"
+            fi
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+
+    # Patches okta-one-sandbox-pr-{n} Application and waits for Synced + Healthy.
+    # Retries cover the ~60s window before the ApplicationSet creates the Application.
+    - name: argocd-sync
+      timeout: "15m"
+      retryStrategy:
+        limit: 5
+        retryPolicy: OnError
+        backoff:
+          duration: 15s
+          factor: 1
+      resource:
+        action: patch
+        mergeStrategy: merge
+        successCondition: status.operationState.phase == Succeeded
+        failureCondition: status.operationState.phase == Failed, status.operationState.phase == Error
+        manifest: |
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: okta-one-sandbox-pr-{{ `{{workflow.parameters.pr-number}}` }}
+            namespace: {{ `{{workflow.parameters.argocd-namespace}}` }}
+          operation:
+            initiatedBy:
+              username: sandbox-pipeline
+            sync:
+              syncStrategy:
+                hook:
+                  force: false
+
+    # Deletes all sandbox-pr-{n}-* images from api-sandbox and frontend-sandbox ECR repos.
+    - name: ecr-cleanup
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            ECR_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            TAG_PREFIX="sandbox-pr-${PR_NUMBER}-"
+
+            echo "=== ECR Cleanup: removing images tagged ${TAG_PREFIX}* ==="
+
+            # Assume dev automation role to access dev account ECR
+            session_name="sandbox-ecr-cleanup-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            for REPO in {{ `{{workflow.parameters.sandbox-ecr-repos}}` }}; do
+              IMAGE_IDS=$(aws ecr list-images \
+                --repository-name "$REPO" \
+                --registry-id "$ECR_ACCOUNT" \
+                --region "$REGION" \
+                --filter tagStatus=TAGGED \
+                --query "imageIds[?starts_with(imageTag, '${TAG_PREFIX}')]" \
+                --output json)
+
+              COUNT=$(echo "$IMAGE_IDS" | jq 'length')
+              if [ "$COUNT" = "0" ]; then
+                echo "  $REPO: no sandbox images found"
+                continue
+              fi
+
+              echo "  $REPO: deleting $COUNT image(s)..."
+              aws ecr batch-delete-image \
+                --repository-name "$REPO" \
+                --registry-id "$ECR_ACCOUNT" \
+                --region "$REGION" \
+                --image-ids "$IMAGE_IDS" \
+                --output json | jq -r '.failures[] | "    FAILED: \(.imageId.imageTag) — \(.failureReason)"' || true
+              echo "  ✓ $REPO cleaned up"
+            done
+
+            echo "✓ ECR cleanup complete"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # Dedup guard + verifies PR still has needs-sandbox label before building.
+    - name: check-label
+      outputs:
+        parameters:
+          - name: skip
+            valueFrom:
+              path: /tmp/skip
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REVISION="{{ `{{workflow.parameters.revision}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            THIS_WORKFLOW="{{ `{{workflow.name}}` }}"
+            echo -n "false" > /tmp/skip
+
+            # Dedup: check for another sandbox-create for same PR+revision
+            ARGO_TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+            ARGO_BASE="http://argo-workflows-server.argo-workflows.svc.cluster.local:8080/api/v1"
+            NOW_EPOCH=$(date +%s)
+            REPO_LABEL=$(echo "$REPO" | awk -F/ '{print $2}')
+            DEDUP=$(curl -sS --max-time 15 \
+              -H "Authorization: Bearer $ARGO_TOKEN" \
+              "${ARGO_BASE}/workflows/argo-workflows?listOptions.labelSelector=trigger%3Dsandbox-create%2Crepository%3D${REPO_LABEL}" \
+              | jq -r --arg pr "$PR_NUMBER" --arg rev "$REVISION" --arg self "$THIS_WORKFLOW" --argjson now "$NOW_EPOCH" '
+                  .items // [] |
+                  map(select(
+                    .metadata.name != $self and
+                    (.spec.arguments.parameters // [] | map(select(.name=="pr-number")) | .[0].value) == $pr and
+                    (.spec.arguments.parameters // [] | map(select(.name=="revision")) | .[0].value) == $rev and
+                    (
+                      .status.phase == "Running" or
+                      (.status.phase == "Succeeded" and
+                       (.status.finishedAt // "" | if . == "" then false else (($now - (. | sub("Z$";"") | strptime("%Y-%m-%dT%H:%M:%S") | mktime)) < 600) end))
+                    )
+                  )) | length' 2>/dev/null || echo "0")
+
+            if [ "${DEDUP:-0}" -gt 0 ]; then
+              echo "Duplicate webhook: another sandbox-create for PR #$PR_NUMBER @ ${REVISION:0:8} already ran — skipping"
+              echo -n "true" > /tmp/skip
+              exit 0
+            fi
+
+            # Verify PR still has needs-sandbox label
+            APP_ID=$(cat /secrets/github-app/appID)
+            INSTALLATION_ID=$(cat /secrets/github-app/installationID)
+            NOW=$(date +%s); IAT=$((NOW - 60)); EXP=$((NOW + 600))
+            HEADER_B64=$(echo -n '{"alg":"RS256","typ":"JWT"}' | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            PAYLOAD_B64=$(echo -n "{\"iat\":${IAT},\"exp\":${EXP},\"iss\":\"${APP_ID}\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            KEY_FILE=$(mktemp); trap "rm -f $KEY_FILE" EXIT
+            cat /secrets/github-app/privateKey > "$KEY_FILE"
+            SIG=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            JWT="${HEADER_B64}.${PAYLOAD_B64}.${SIG}"
+            SCOPE_BODY=$(jq -cn --arg r "${REPO##*/}" '{repositories:[$r],permissions:{pull_requests:"read"}}')
+            rc=0
+            TOKEN_RESP=$(curl -sS --fail-with-body --max-time 30 -X POST \
+              -H "Authorization: Bearer ${JWT}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -d "$SCOPE_BODY" \
+              "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "ERROR: Could not mint scoped GitHub installation token (curl exit $rc)"
+              echo "       requested: $SCOPE_BODY"
+              echo "       response : $(echo "$TOKEN_RESP" | jq -r '.message // .' 2>/dev/null || echo "$TOKEN_RESP")"
+              exit 1
+            fi
+            TOKEN=$(echo "$TOKEN_RESP" | jq -r '.token')
+            if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+              echo "ERROR: Could not obtain GitHub installation token"
+              exit 1
+            fi
+            LABELS=$(curl -sS --max-time 30 \
+              -H "Authorization: Bearer $TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/issues/$PR_NUMBER/labels" | jq -r '.[].name')
+            if echo "$LABELS" | grep -qx "needs-sandbox"; then
+              echo "✓ PR #$PR_NUMBER has needs-sandbox label — proceeding"
+            else
+              echo "PR #$PR_NUMBER no longer has needs-sandbox label — skipping"
+              echo -n "true" > /tmp/skip
+            fi
+        volumeMounts:
+          - name: github-app-secret
+            mountPath: /secrets/github-app
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+
+    # Dedup guard: skips if another destroy for this PR already ran recently.
+    - name: check-destroy
+      outputs:
+        parameters:
+          - name: skip
+            valueFrom:
+              path: /tmp/skip
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            THIS_WORKFLOW="{{ `{{workflow.name}}` }}"
+            echo -n "false" > /tmp/skip
+
+            ARGO_TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+            ARGO_BASE="http://argo-workflows-server.argo-workflows.svc.cluster.local:8080/api/v1"
+            NOW_EPOCH=$(date +%s)
+            REPO_LABEL=$(echo "$REPO" | awk -F/ '{print $2}')
+            DEDUP=$(curl -sS --max-time 15 \
+              -H "Authorization: Bearer $ARGO_TOKEN" \
+              "${ARGO_BASE}/workflows/argo-workflows?listOptions.labelSelector=trigger%3Dsandbox-destroy%2Crepository%3D${REPO_LABEL}" \
+              | jq -r --arg pr "$PR_NUMBER" --arg self "$THIS_WORKFLOW" --argjson now "$NOW_EPOCH" '
+                  .items // [] |
+                  map(select(
+                    .metadata.name != $self and
+                    (.spec.arguments.parameters // [] | map(select(.name=="pr-number")) | .[0].value) == $pr and
+                    (
+                      .status.phase == "Running" or
+                      (.status.phase == "Succeeded" and
+                       (.status.finishedAt // "" | if . == "" then false else (($now - (. | sub("Z$";"") | strptime("%Y-%m-%dT%H:%M:%S") | mktime)) < 600) end))
+                    )
+                  )) | length' 2>/dev/null || echo "0")
+
+            if [ "${DEDUP:-0}" -gt 0 ]; then
+              echo "Duplicate destroy for PR #$PR_NUMBER — skipping"
+              echo -n "true" > /tmp/skip
+            else
+              echo "No duplicate destroy for PR #$PR_NUMBER — proceeding"
+            fi
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+
+    # Posts or updates the sandbox status comment on the PR.
+    - name: github-comment
+      inputs:
+        parameters:
+          - name: message
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            MESSAGE='{{ `{{inputs.parameters.message}}` }}'
+
+            APP_ID=$(cat /secrets/github-app/appID)
+            INSTALLATION_ID=$(cat /secrets/github-app/installationID)
+            NOW=$(date +%s); IAT=$((NOW - 60)); EXP=$((NOW + 600))
+            HEADER_B64=$(echo -n '{"alg":"RS256","typ":"JWT"}' | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            PAYLOAD_B64=$(echo -n "{\"iat\":${IAT},\"exp\":${EXP},\"iss\":\"${APP_ID}\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            KEY_FILE=$(mktemp); trap "rm -f $KEY_FILE" EXIT
+            cat /secrets/github-app/privateKey > "$KEY_FILE"
+            SIG=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            JWT="${HEADER_B64}.${PAYLOAD_B64}.${SIG}"
+            SCOPE_BODY=$(jq -cn --arg r "${REPO##*/}" '{repositories:[$r],permissions:{pull_requests:"write"}}')
+            rc=0
+            TOKEN_RESP=$(curl -sS --fail-with-body --max-time 30 -X POST \
+              -H "Authorization: Bearer ${JWT}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -d "$SCOPE_BODY" \
+              "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "ERROR: Could not mint scoped GitHub installation token (curl exit $rc)"
+              echo "       requested: $SCOPE_BODY"
+              echo "       response : $(echo "$TOKEN_RESP" | jq -r '.message // .' 2>/dev/null || echo "$TOKEN_RESP")"
+              exit 1
+            fi
+            TOKEN=$(echo "$TOKEN_RESP" | jq -r '.token')
+            if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+              echo "ERROR: Could not obtain GitHub installation token"
+              exit 1
+            fi
+
+            BODY_FILE=$(mktemp); trap "rm -f $KEY_FILE $BODY_FILE" EXIT
+            jq -cn --arg body "$MESSAGE" '{body: $body}' > "$BODY_FILE"
+
+            echo "Posting comment on PR #$PR_NUMBER..."
+            RESP=$(curl -sS --max-time 30 -w "\n%{http_code}" -X POST \
+              -H "Authorization: Bearer $TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/issues/$PR_NUMBER/comments" \
+              -d "@${BODY_FILE}")
+            STATUS=$(echo "$RESP" | tail -1)
+            echo "✓ GitHub comment posted on PR #$PR_NUMBER (HTTP $STATUS)"
+        volumeMounts:
+          - name: github-app-secret
+            mountPath: /secrets/github-app
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # Sets a commit status check on the PR (pending/success/failure).
+    - name: github-status
+      inputs:
+        parameters:
+          - name: state
+          - name: context
+          - name: description
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            SHA="{{ `{{workflow.parameters.revision}}` }}"
+            STATE="{{ `{{inputs.parameters.state}}` }}"
+            CONTEXT="{{ `{{inputs.parameters.context}}` }}"
+            DESCRIPTION="{{ `{{inputs.parameters.description}}` }}"
+            WORKFLOW_URL="{{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }}"
+
+            APP_ID=$(cat /secrets/github-app/appID)
+            INSTALLATION_ID=$(cat /secrets/github-app/installationID)
+            NOW=$(date +%s); IAT=$((NOW - 60)); EXP=$((NOW + 600))
+            HEADER_B64=$(echo -n '{"alg":"RS256","typ":"JWT"}' | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            PAYLOAD_B64=$(echo -n "{\"iat\":${IAT},\"exp\":${EXP},\"iss\":\"${APP_ID}\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            KEY_FILE=$(mktemp); trap "rm -f $KEY_FILE" EXIT
+            cat /secrets/github-app/privateKey > "$KEY_FILE"
+            SIG=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            JWT="${HEADER_B64}.${PAYLOAD_B64}.${SIG}"
+            SCOPE_BODY=$(jq -cn --arg r "${REPO##*/}" '{repositories:[$r],permissions:{statuses:"write"}}')
+            rc=0
+            TOKEN_RESP=$(curl -sS --fail-with-body --max-time 30 -X POST \
+              -H "Authorization: Bearer ${JWT}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -d "$SCOPE_BODY" \
+              "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "ERROR: Could not mint scoped GitHub installation token (curl exit $rc)"
+              echo "       requested: $SCOPE_BODY"
+              echo "       response : $(echo "$TOKEN_RESP" | jq -r '.message // .' 2>/dev/null || echo "$TOKEN_RESP")"
+              exit 1
+            fi
+            TOKEN=$(echo "$TOKEN_RESP" | jq -r '.token')
+            if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+              echo "ERROR: Could not obtain GitHub installation token"
+              exit 1
+            fi
+
+            BODY=$(jq -cn \
+              --arg state "$STATE" \
+              --arg context "$CONTEXT" \
+              --arg description "$DESCRIPTION" \
+              --arg target_url "$WORKFLOW_URL" \
+              '{state: $state, context: $context, description: $description, target_url: $target_url}')
+            RESP=$(curl -sS --max-time 30 -w "\n%{http_code}" -X POST \
+              -H "Authorization: Bearer $TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/statuses/$SHA" \
+              -d "$BODY")
+            HTTP_STATUS=$(echo "$RESP" | tail -1)
+            [ "$HTTP_STATUS" = "201" ] && \
+              echo "✓ GitHub status [$STATE] ($CONTEXT) set on ${SHA:0:7}" || \
+              echo "WARN: GitHub status returned HTTP $HTTP_STATUS"
+        volumeMounts:
+          - name: github-app-secret
+            mountPath: /secrets/github-app
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # Creates a per-PR Okta OIDC app and writes its creds into a per-PR SM
+    # secret so the sandbox pod picks up the correct redirect URI at startup.
+    - name: okta-app-create
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        env:
+          - name: OKTA_MGMT_CLIENT_ID
+            valueFrom:
+              secretKeyRef:
+                name: okta-management-oauth
+                key: client_id
+          - name: OKTA_MGMT_KID
+            valueFrom:
+              secretKeyRef:
+                name: okta-management-oauth
+                key: kid
+          - name: OKTA_MGMT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: okta-management-oauth
+                key: private_key
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            OKTA_DOMAIN="{{ `{{workflow.parameters.okta-domain}}` }}"
+            SHARED_APP_ID="0oaztf7kgitIpevlH1d7"
+            REDIRECT_URI="https://pr-${PR_NUMBER}.dev.atko.ai/api/auth/callback"
+            BASE_SM_SECRET="ai-platform-internal/dev/okta-one/api"
+            SANDBOX_SM_SECRET="ai-platform-internal/dev/okta-one/sandbox-pr-${PR_NUMBER}"
+
+            # --- Mint Okta management token (private_key_jwt) ---
+            NOW=$(date +%s); IAT=$((NOW - 60)); EXP=$((NOW + 300))
+            HEADER_B64=$(echo -n "{\"alg\":\"RS256\",\"kid\":\"${OKTA_MGMT_KID}\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            PAYLOAD_B64=$(echo -n "{\"iss\":\"${OKTA_MGMT_CLIENT_ID}\",\"sub\":\"${OKTA_MGMT_CLIENT_ID}\",\"aud\":\"https://${OKTA_DOMAIN}/oauth2/v1/token\",\"iat\":${IAT},\"exp\":${EXP},\"jti\":\"$(openssl rand -hex 16)\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            KEY_FILE=$(mktemp); trap "rm -f $KEY_FILE" EXIT
+            echo "$OKTA_MGMT_PRIVATE_KEY" > "$KEY_FILE"
+            SIG=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            CLIENT_ASSERTION="${HEADER_B64}.${PAYLOAD_B64}.${SIG}"
+            TOKEN_RESP=$(curl -sS -X POST "https://${OKTA_DOMAIN}/oauth2/v1/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=client_credentials" \
+              -d "client_id=${OKTA_MGMT_CLIENT_ID}" \
+              -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+              -d "client_assertion=${CLIENT_ASSERTION}" \
+              -d "scope=okta.apps.manage")
+            OKTA_TOKEN=$(echo "$TOKEN_RESP" | jq -r '.access_token')
+            if [ -z "$OKTA_TOKEN" ] || [ "$OKTA_TOKEN" = "null" ]; then
+              echo "ERROR: Failed to obtain Okta management token"
+              echo "$TOKEN_RESP" | jq .
+              exit 1
+            fi
+            echo "✓ Okta management token obtained"
+            echo "Token scopes: $(echo "$OKTA_TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("scp", d.get("scope", "not found")))' 2>/dev/null || echo 'could not decode')"
+
+            # --- Idempotently register redirect URI on shared dev app ---
+            APP_JSON=$(curl -sS -X GET "https://${OKTA_DOMAIN}/api/v1/apps/${SHARED_APP_ID}" \
+              -H "Authorization: Bearer ${OKTA_TOKEN}" \
+              -H "Accept: application/json")
+            CURRENT_URIS=$(echo "$APP_JSON" | jq '.settings.oauthClient.redirect_uris // []')
+
+            if echo "$CURRENT_URIS" | jq -e --arg uri "$REDIRECT_URI" 'index($uri) != null' > /dev/null; then
+              echo "✓ Redirect URI already registered (idempotent)"
+            else
+              UPDATED_APP=$(echo "$APP_JSON" | jq --arg uri "$REDIRECT_URI" '.settings.oauthClient.redirect_uris += [$uri]')
+              PUT_RESP=$(curl -sS -w "\n%{http_code}" -X PUT "https://${OKTA_DOMAIN}/api/v1/apps/${SHARED_APP_ID}" \
+                -H "Authorization: Bearer ${OKTA_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -H "Accept: application/json" \
+                -d "$UPDATED_APP")
+              STATUS=$(echo "$PUT_RESP" | tail -1)
+              echo "PUT /api/v1/apps/${SHARED_APP_ID} → HTTP ${STATUS}"
+              [ "$STATUS" = "200" ] && echo "✓ Redirect URI registered on shared app" || { echo "ERROR body: $(echo "$PUT_RESP" | head -1)"; echo "ERROR: PUT returned HTTP ${STATUS}"; exit 1; }
+            fi
+
+            # --- Assume automation role (nonprod account) ---
+            RESP=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "sandbox-okta-app-create-${PR_NUMBER}" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$RESP" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$RESP" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$RESP" | jq -r '.Credentials.SessionToken')
+
+            # --- Copy live Dex api SM, then replace reusable crypto keys ---
+            # I-000276: SESSION_SECRET signs okta1_session; TOKEN_SECRET is
+            # Fernet for Redis OAuth tokens. Copying them lets unreviewed
+            # sandbox pods forge live Dex cookies / decrypt live tokens.
+            # REDIS_* overlay + del(REDIS_URI) so the blob cannot point at
+            # live Valkey even if pod env is missing (secrets.py fills gaps).
+            BASE_SECRET=$(aws secretsmanager get-secret-value \
+              --secret-id "$BASE_SM_SECRET" \
+              --region "$REGION" \
+              --query SecretString \
+              --output text)
+            SESSION_SECRET=$(python3 -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
+            TOKEN_SECRET=$(python3 -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
+            SANDBOX_SECRET=$(echo "$BASE_SECRET" | jq \
+              --arg uri "$REDIRECT_URI" \
+              --arg ss "$SESSION_SECRET" \
+              --arg ts "$TOKEN_SECRET" \
+              '.OKTA_REDIRECT_URI = $uri | .COOKIE_DOMAIN = "" | .LANGGRAPH_DEPLOYMENT_ID = "" | .SESSION_SECRET = $ss | .TOKEN_SECRET = $ts | .REDIS_HOST = "redis" | .REDIS_PORT = "6379" | .REDIS_PASSWORD = "" | .REDIS_SSL = "false" | .REDIS_DB = "0" | del(.REDIS_URI)')
+
+            # --- Write per-PR SM secret (create or update for idempotency) ---
+            # put-secret-value first. Falls back to create-secret on
+            # ResourceNotFoundException (secret never existed).
+            # If create-secret hits ResourceExistsException the secret is in
+            # PendingDelete (a prior destroy scheduled it); restore then update.
+            SM_ERR=$(aws secretsmanager put-secret-value \
+                --secret-id "$SANDBOX_SM_SECRET" \
+                --secret-string "$SANDBOX_SECRET" \
+                --region "$REGION" 2>&1) && {
+              echo "✓ Updated SM secret ${SANDBOX_SM_SECRET}"
+            } || {
+              if echo "$SM_ERR" | grep -q "ResourceNotFoundException"; then
+                CREATE_ERR=$(aws secretsmanager create-secret \
+                  --name "$SANDBOX_SM_SECRET" \
+                  --secret-string "$SANDBOX_SECRET" \
+                  --region "$REGION" 2>&1) && {
+                  echo "✓ Created SM secret ${SANDBOX_SM_SECRET}"
+                } || {
+                  if echo "$CREATE_ERR" | grep -q "ResourceExistsException"; then
+                    # Two cases: (a) concurrent invocation just created it (active),
+                    # or (b) a prior destroy left it in PendingDelete.
+                    # Try put-secret-value first — succeeds immediately for case (a).
+                    PUT_RETRY_ERR=$(aws secretsmanager put-secret-value \
+                      --secret-id "$SANDBOX_SM_SECRET" \
+                      --secret-string "$SANDBOX_SECRET" \
+                      --region "$REGION" 2>&1) && {
+                      echo "✓ Updated SM secret ${SANDBOX_SM_SECRET} (concurrent creation resolved)"
+                    } || {
+                      # Case (b): secret is in PendingDelete. Force-delete then recreate with backoff.
+                      aws secretsmanager delete-secret \
+                        --secret-id "$SANDBOX_SM_SECRET" \
+                        --force-delete-without-recovery \
+                        --region "$REGION" 2>/dev/null || true
+                      RECREATED=false
+                      for _i in 1 2 3 4 5; do
+                        sleep $((_i * 2))
+                        aws secretsmanager create-secret \
+                          --name "$SANDBOX_SM_SECRET" \
+                          --secret-string "$SANDBOX_SECRET" \
+                          --region "$REGION" 2>/dev/null && { RECREATED=true; break; } || true
+                      done
+                      if [ "$RECREATED" = "false" ]; then
+                        echo "ERROR: could not recreate ${SANDBOX_SM_SECRET} after force-delete: $PUT_RETRY_ERR"
+                        exit 1
+                      fi
+                      echo "✓ Force-deleted and recreated SM secret ${SANDBOX_SM_SECRET} (was pending deletion)"
+                    }
+                  else
+                    echo "ERROR: $CREATE_ERR"; exit 1
+                  fi
+                }
+              else
+                echo "ERROR: $SM_ERR"
+                exit 1
+              fi
+            }
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # Removes the per-PR redirect URI from the shared dev Okta app, cleans up any
+    # legacy per-PR Okta apps from the old flow (tracked in S3), and deletes the SM secret.
+    - name: okta-app-delete
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        env:
+          - name: OKTA_MGMT_CLIENT_ID
+            valueFrom:
+              secretKeyRef:
+                name: okta-management-oauth
+                key: client_id
+          - name: OKTA_MGMT_KID
+            valueFrom:
+              secretKeyRef:
+                name: okta-management-oauth
+                key: kid
+          - name: OKTA_MGMT_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: okta-management-oauth
+                key: private_key
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            ARTIFACTS_BUCKET="{{ `{{workflow.parameters.artifacts-bucket}}` }}"
+            OKTA_DOMAIN="{{ `{{workflow.parameters.okta-domain}}` }}"
+            SHARED_APP_ID="0oaztf7kgitIpevlH1d7"
+            REDIRECT_URI="https://pr-${PR_NUMBER}.dev.atko.ai/api/auth/callback"
+            SANDBOX_SM_SECRET="ai-platform-internal/dev/okta-one/sandbox-pr-${PR_NUMBER}"
+
+            # --- Mint Okta management token (private_key_jwt) ---
+            NOW=$(date +%s); IAT=$((NOW - 60)); EXP=$((NOW + 300))
+            HEADER_B64=$(echo -n "{\"alg\":\"RS256\",\"kid\":\"${OKTA_MGMT_KID}\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            PAYLOAD_B64=$(echo -n "{\"iss\":\"${OKTA_MGMT_CLIENT_ID}\",\"sub\":\"${OKTA_MGMT_CLIENT_ID}\",\"aud\":\"https://${OKTA_DOMAIN}/oauth2/v1/token\",\"iat\":${IAT},\"exp\":${EXP},\"jti\":\"$(openssl rand -hex 16)\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            KEY_FILE=$(mktemp); trap "rm -f $KEY_FILE" EXIT
+            echo "$OKTA_MGMT_PRIVATE_KEY" > "$KEY_FILE"
+            SIG=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            CLIENT_ASSERTION="${HEADER_B64}.${PAYLOAD_B64}.${SIG}"
+            TOKEN_RESP=$(curl -sS -X POST "https://${OKTA_DOMAIN}/oauth2/v1/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=client_credentials" \
+              -d "client_id=${OKTA_MGMT_CLIENT_ID}" \
+              -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+              -d "client_assertion=${CLIENT_ASSERTION}" \
+              -d "scope=okta.apps.manage")
+            OKTA_TOKEN=$(echo "$TOKEN_RESP" | jq -r '.access_token')
+            if [ -z "$OKTA_TOKEN" ] || [ "$OKTA_TOKEN" = "null" ]; then
+              echo "ERROR: Failed to obtain Okta management token"
+              echo "Response: $TOKEN_RESP"
+              exit 1
+            fi
+            echo "✓ Okta management token obtained"
+
+            # --- Remove redirect URI from shared dev app ---
+            APP_JSON=$(curl -sS -X GET "https://${OKTA_DOMAIN}/api/v1/apps/${SHARED_APP_ID}" \
+              -H "Authorization: Bearer ${OKTA_TOKEN}" \
+              -H "Accept: application/json")
+            CURRENT_URIS=$(echo "$APP_JSON" | jq '.settings.oauthClient.redirect_uris // []')
+
+            if echo "$CURRENT_URIS" | jq -e --arg uri "$REDIRECT_URI" 'index($uri) != null' > /dev/null; then
+              UPDATED_APP=$(echo "$APP_JSON" | jq --arg uri "$REDIRECT_URI" '.settings.oauthClient.redirect_uris |= map(select(. != $uri))')
+              STATUS=$(curl -sS -o /dev/null -w "%{http_code}" -X PUT "https://${OKTA_DOMAIN}/api/v1/apps/${SHARED_APP_ID}" \
+                -H "Authorization: Bearer ${OKTA_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -H "Accept: application/json" \
+                -d "$UPDATED_APP")
+              [ "$STATUS" = "200" ] && echo "✓ Redirect URI removed from shared app" || echo "WARN: PUT returned HTTP ${STATUS}"
+            else
+              echo "✓ Redirect URI not present in shared app (already removed)"
+            fi
+
+            # --- Clean up any legacy per-PR Okta app from old flow ---
+            LEGACY_APP_ID=$(aws s3 cp "s3://${ARTIFACTS_BUCKET}/sandbox-okta-apps/pr-${PR_NUMBER}.txt" - 2>/dev/null || echo "")
+            if [ -n "$LEGACY_APP_ID" ]; then
+              echo "Cleaning up legacy Okta app ${LEGACY_APP_ID}..."
+              curl -sS -o /dev/null -X POST "https://${OKTA_DOMAIN}/api/v1/apps/${LEGACY_APP_ID}/lifecycle/deactivate" \
+                -H "Authorization: Bearer ${OKTA_TOKEN}" || true
+              curl -sS -o /dev/null -X DELETE "https://${OKTA_DOMAIN}/api/v1/apps/${LEGACY_APP_ID}" \
+                -H "Authorization: Bearer ${OKTA_TOKEN}" || true
+              aws s3 rm "s3://${ARTIFACTS_BUCKET}/sandbox-okta-apps/pr-${PR_NUMBER}.txt" 2>/dev/null || true
+              echo "✓ Legacy Okta app ${LEGACY_APP_ID} cleaned up"
+            fi
+
+            # --- Assume automation role and delete per-PR SM secret ---
+            RESP=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "sandbox-okta-app-delete-${PR_NUMBER}" \
+              --external-id okta-one-sandbox-pipeline \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$RESP" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$RESP" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$RESP" | jq -r '.Credentials.SessionToken')
+
+            aws secretsmanager delete-secret \
+              --secret-id "$SANDBOX_SM_SECRET" \
+              --force-delete-without-recovery \
+              --region "$REGION" 2>/dev/null && \
+              echo "✓ SM secret ${SANDBOX_SM_SECRET} deleted" || \
+              echo "WARN: SM secret not found or already deleted — skipping"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi

@@ -1,0 +1,23 @@
+name: sca-snyk-scan
+  
+on:
+  pull_request:
+    branches: ["master", "UAT", "dev" ]
+    types: [opened, synchronize, closed]
+
+jobs:
+  snyk-cli:
+    uses: atko-security/devsecops-tooling/.github/workflows/snyk.yml@main
+    with:
+      additional-arguments: "--exclude=README.md,.jfrog"
+      pre-scan-commands: |
+        pip install -r AI-lambdas/doc_chat/requirements.txt
+        pip install -r AI-lambdas/prompt_llm/requirements.txt
+        pip install -r lambda_layer_creation/requirements.txt
+        sudo apt-get update
+        sudo apt-get install npm -y -qq
+        sudo apt-get install nodejs -y -qq
+        cd auth0-auth && npm install --save node_module
+      dotnet-install-dir: "~/.dotnet"  
+      runner: "bt-arc-runner-set"
+    secrets: inherit

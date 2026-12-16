@@ -1,0 +1,38 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: langchain-istio-uat
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/name: langchain-istio-resources
+    app.kubernetes.io/part-of: langchain-platform
+    environment: uat
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/uat/langchain
+  destination:
+    name: platform-pipeline-eks-cluster-uat
+    namespace: langchain
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

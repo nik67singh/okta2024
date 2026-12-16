@@ -1,0 +1,236 @@
+---
+# =============================================================================
+# LANGSMITH HELM VALUES — DEV OVERLAY
+# =============================================================================
+# Patches base k8s/base/addons/langsmith-values.yaml for the dev workload
+# cluster (account 814562774165). Reduces replica counts and resource
+# requests to fit the smaller dev cluster — bumps later if real traffic
+# demands it.
+#
+# HPA + PDB shapes mirror the UAT overlay (and external dev/uat) but with
+# tighter bounds on workers. Dev volume is ~hundreds of traces/week today —
+# non-UI components floor at minReplicas: 1. Frontend floors at 2 (same as
+# UAT/prod) so a Karpenter drain of one default/spot node cannot empty the
+# VirtualService upstream for langsmith.dev.atko.ai. PDBs still enforce
+# maxUnavailable: 1.
+# =============================================================================
+
+config:
+  hostname: https://langsmith.dev.atko.ai
+  blobStorage:
+    bucketName: ai-platform-internal-langchain-artifacts-dev-814562774165
+    kmsKeyArn: arn:aws:kms:us-west-2:814562774165:key/1b462e5e-9a55-44ed-b2c8-19dfab41382e
+
+podLabels:
+  environment: dev
+
+backend:
+  backfillCheck:
+    labels:
+      environment: dev
+  deployment:
+    labels:
+      environment: dev
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 1500Mi
+      limits:
+        cpu: 500m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+frontend:
+  service:
+    # ClusterIP — dev/UAT subnets lack the ELB role tag (mirrors UAT overlay).
+    type: ClusterIP
+  deployment:
+    labels:
+      environment: dev
+    replicas: 2
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+queue:
+  deployment:
+    labels:
+      environment: dev
+    replicas: 2
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 24
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+ingestQueue:
+  deployment:
+    labels:
+      environment: dev
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+hostBackend:
+  deployment:
+    labels:
+      environment: dev
+    resources:
+      requests:
+        cpu: 100m
+        memory: 768Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 16
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+platformBackend:
+  deployment:
+    labels:
+      environment: dev
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+aceBackend:
+  deployment:
+    labels:
+      environment: dev
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1000Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+playground:
+  deployment:
+    labels:
+      environment: dev
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+clickhouse:
+  statefulSet:
+    labels:
+      environment: dev
+    # Same 2xlarge placement as UAT: 600Gi PVC + 4 merge threads CFS-throttle
+    # on m7g.xlarge at 2000m limit after platform-node recycle.
+    resources:
+      requests:
+        cpu: 3000m
+        memory: 8Gi
+      limits:
+        cpu: 6000m
+        memory: 16Gi
+    persistence:
+      # Target 600Gi — reclaim free-% headroom after 300Gi filled into the
+      # high 80s under Workspace Extended (120d). Patch live PVC after sync;
+      # VCT drift masked by ignoreDifferences on langsmith-clickhouse.
+      size: 600Gi
+    volumes:
+      - name: background-config
+        configMap:
+          name: langsmith-clickhouse-background-config
+      - name: system-log-config
+        configMap:
+          name: langsmith-clickhouse-system-log-config
+    volumeMounts:
+      - name: background-config
+        mountPath: /etc/clickhouse-server/config.d/background-pools.xml
+        subPath: background-pools.xml
+      - name: system-log-config
+        mountPath: /etc/clickhouse-server/config.d/system-log-retention.xml
+        subPath: system-log-retention.xml

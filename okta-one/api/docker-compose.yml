@@ -1,0 +1,89 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Single postgres container hosting both logical DBs (`agent` and
+  # `middleware`) — mirrors prod's single Aurora cluster with two RDS users.
+  # POSTGRES_* creates the agent user/DB; scripts/local-db-init.sql adds the
+  # middleware user/DB on first boot. pgvector image is required by the
+  # agent chain's initial migration (CREATE EXTENSION vector).
+  postgres:
+    image: pgvector/pgvector:pg16
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: localpass
+      POSTGRES_DB: agent
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/local-db-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    # Schema is managed by alembic. After the container is healthy, run:
+    #   make -C ../db local-upgrade               (agent chain)
+    #   make -C ../db local-upgrade-middleware    (middleware chain)
+
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: development
+      DEBUG: "true"
+      LOG_JSON: "false"
+      LOG_LEVEL: DEBUG
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # Connector resource indicators — set after configuring Okta Managed Connections
+      # Format: orn:oktapreview:idp:<org-id>:client-auth-settings:<connection-id>
+      SERVICENOW_RESOURCE_INDICATOR: "${SERVICENOW_RESOURCE_INDICATOR:-}"
+      GOOGLE_RESOURCE_INDICATOR: "${GOOGLE_RESOURCE_INDICATOR:-}"
+      JIRA_RESOURCE_INDICATOR: "${JIRA_RESOURCE_INDICATOR:-}"
+      # Match cicd/ci.yaml's chart wiring: the api service's `database:
+      # middleware` directive translates to DATABASE_URI pointing at the
+      # middleware DB (via pgbouncer in K8s, direct here).
+      DATABASE_URI: "postgresql://middleware:localpass@postgres:5432/middleware"
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    # Mount source for hot-reload in development (remove in prod)
+    volumes:
+      - ./src:/app/src:ro
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data:

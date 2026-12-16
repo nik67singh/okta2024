@@ -1,0 +1,203 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: github-clone
+# =============================================================================
+# Reusable git-clone step for internal CI/CD pipelines. Authenticates to
+# GitHub via the `ai-platform-internal-argocd` GitHub App (BTDSO-164047).
+#
+# Cluster-scoped so any workflow in any namespace can `templateRef` it
+# without per-namespace duplication.
+#
+# Image registry:
+#   The argo-ci image lives in the tooling-account ECR
+#   (`{{ .Values.argoCi.image }}`). Pinned tag
+#   bumps via Image Updater on the platform repo's pipeline once that
+#   pipeline is wired.
+#
+# Secrets:
+#   Mounts the `argocd-github-app-secret` (synced by ESO from
+#   `ai-platform-internal-tooling/argocd/github-app` SM
+#   path) at /secrets/github-app/. Keys: `appID`, `installationID`,
+#   `privateKey`. SecretKeyRef expects camelCase to match SRE's actual SM
+#   payload shape.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: github-clone
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  templates:
+    - name: clone
+      activeDeadlineSeconds: 300
+      retryStrategy:
+        limit: 2
+        retryPolicy: Always
+      inputs:
+        parameters:
+          - name: repo-url
+            description: GitHub repository URL (e.g., https://github.com/atko-bt/okta-one.git)
+          - name: revision
+            description: Git commit SHA, branch, or tag to checkout
+            default: ''
+      volumes:
+        - name: github-app-secret
+          secret:
+            secretName: argocd-github-app-secret
+      container:
+        image: {{ .Values.argoCi.image }}
+        env:
+          - name: GIT_CONFIG_GLOBAL
+            value: /tmp/.gitconfig
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+
+            # --- group_readable ---
+            # Later pods (fsGroup 1000) must read this EFS checkout.
+            # chmod -R races with git packing loose objects. Only ENOENT
+            # is ignorable; Permission denied and empty stderr fail.
+            group_readable() {
+              local root="$1" err rc=0
+              err="$(mktemp)"
+              chmod -R g+rX "$root" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                rm -f "$err"
+                return 0
+              fi
+              if [ ! -s "$err" ]; then
+                echo "ERROR: chmod -R failed with no diagnostic" >&2
+                rm -f "$err"
+                return 1
+              fi
+              if grep -vE 'No such file or directory[[:space:]]*$' "$err" | grep -q .; then
+                echo "ERROR: chmod -R failed with non-ENOENT errors:" >&2
+                cat "$err" >&2
+                rm -f "$err"
+                return 1
+              fi
+              if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+                echo "ERROR: $root is not group-accessible after chmod" >&2
+                cat "$err" >&2
+                rm -f "$err"
+                return 1
+              fi
+              echo "chmod reported missing paths (likely packed git objects); checkout is still accessible"
+              rm -f "$err"
+              return 0
+            }
+            # --- /group_readable ---
+
+            echo "Generating GitHub App token..."
+
+            # GitHub App credentials — camelCase keys matching SRE's SM payload.
+            APP_ID=$(cat /secrets/github-app/appID)
+            INSTALLATION_ID=$(cat /secrets/github-app/installationID)
+            PRIVATE_KEY=$(cat /secrets/github-app/privateKey)
+
+            # Generate JWT (10 minute exp; GitHub's max).
+            NOW=$(date +%s)
+            IAT=$((NOW - 60))
+            EXP=$((NOW + 600))
+            HEADER='{"alg":"RS256","typ":"JWT"}'
+            PAYLOAD="{\"iat\":${IAT},\"exp\":${EXP},\"iss\":\"${APP_ID}\"}"
+            HEADER_B64=$(echo -n "$HEADER" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            PAYLOAD_B64=$(echo -n "$PAYLOAD" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            # tmpfile (not <(...) process subst) for cross-shell compatibility.
+            KEY_FILE=$(mktemp)
+            cat /secrets/github-app/privateKey > "$KEY_FILE"
+            SIGNATURE=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+            rm -f "$KEY_FILE"
+            JWT="${HEADER_B64}.${PAYLOAD_B64}.${SIGNATURE}"
+
+            REPO_PATH=$(echo "{{ `{{inputs.parameters.repo-url}}` }}" | sed 's|https://github.com/||' | sed 's|\.git$||')
+            # The API requires a BARE repo name here; `owner/name` is rejected
+            # with 422. Clone only ever needs contents:read (metadata:read is
+            # added by GitHub automatically).
+            REPO_NAME="${REPO_PATH##*/}"
+            if [ -z "$REPO_NAME" ]; then
+              echo "ERROR: could not derive repo name from '{{ `{{inputs.parameters.repo-url}}` }}'"
+              exit 1
+            fi
+            SCOPE_BODY=$(jq -cn --arg r "$REPO_NAME" '{repositories:[$r],permissions:{contents:"read"}}')
+
+            # Exchange JWT for a short-lived, repo-scoped installation token.
+            # --fail-with-body so a 422 (repo not in installation / permission
+            # not granted) is a hard failure instead of an empty token later.
+            echo "Getting installation access token (scoped: $SCOPE_BODY)..."
+            rc=0
+            TOKEN_RESPONSE=$(curl -sS --fail-with-body --max-time 30 --connect-timeout 10 -X POST \
+              -H "Authorization: Bearer ${JWT}" \
+              -H "Accept: application/vnd.github.v3+json" \
+              -H "Content-Type: application/json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -d "$SCOPE_BODY" \
+              "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "ERROR: Failed to mint scoped access token (curl exit $rc)."
+              echo "       requested: $SCOPE_BODY"
+              echo "       response : $(echo "$TOKEN_RESPONSE" | jq -r '.message // .' 2>/dev/null || echo "$TOKEN_RESPONSE")"
+              echo "       if this says the repository is not accessible, add '${REPO_NAME}' to the GitHub App installation."
+              exit 1
+            fi
+            ACCESS_TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.token')
+            if [ "$ACCESS_TOKEN" = "null" ] || [ -z "$ACCESS_TOKEN" ]; then
+              echo "ERROR: Failed to get access token. Response: $TOKEN_RESPONSE"
+              exit 1
+            fi
+
+            echo "Cloning repository with GitHub App token..."
+            REVISION="{{ `{{inputs.parameters.revision}}` }}"
+
+            # safe.directory BEFORE touching the repo — EFS volumes may be owned
+            # by a different UID than the running process, causing git to refuse
+            # operations with "dubious ownership". --global writes to ~/.gitconfig
+            # with no repo needed.
+            git config --global --add safe.directory /workspace/repo
+            git config --global init.defaultBranch main
+            git config --global advice.detachedHead false
+
+            rm -rf /workspace/repo
+            mkdir /workspace/repo
+            cd /workspace/repo
+            git init
+            # Stop auto-gc from deleting loose objects while we chmod the
+            # tree. EFS + chmod -R otherwise races (ENOENT on .git/objects).
+            git config --local gc.auto 0
+            git remote add origin "https://x-access-token:${ACCESS_TOKEN}@github.com/${REPO_PATH}.git"
+
+            if [ -n "$REVISION" ]; then
+              # Fetch only the specific commit. Protocol v2 lets GitHub fetch
+              # arbitrary SHAs (required for PR head commits not on the default
+              # branch). Kill stalled connections after 30s of <1KB/s.
+              echo "Fetching revision: $REVISION"
+              GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+                git -c protocol.version=2 -c gc.auto=0 fetch --depth=1 origin "$REVISION"
+              git -c gc.auto=0 checkout FETCH_HEAD
+            else
+              echo "Fetching default branch HEAD..."
+              GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+                git -c gc.auto=0 fetch --depth=1 origin
+              git -c gc.auto=0 checkout FETCH_HEAD
+            fi
+            echo "Repository cloned successfully"
+            git log -1 --oneline
+            group_readable /workspace/repo
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+          - name: github-app-secret
+            mountPath: /secrets/github-app
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+            ephemeral-storage: 2Gi

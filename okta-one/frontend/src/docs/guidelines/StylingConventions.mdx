@@ -1,0 +1,135 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Styling Conventions" />
+
+# Styling Conventions
+
+**All styles live in a companion `ComponentName.styles.ts` file.** Never write styles inline in `.tsx` files.
+
+The one accepted exception: a small, one-off tweak that's only ever used at a single call site — e.g. a spacing nudge (`<Box sx={{ my: Spacing4 }}>`), or a single animation instance with a hardcoded delay (`InitialPromptForm.tsx`'s staggered ``sx={{ animation: `${fadeInUp} 0.5s ease-out 0.15s both`, width: '100%' }}`` wrappers) — can stay inline rather than earning a named entry in `styles.ts`. Anything reused across call sites, or anything whose values are computed from props/state, belongs in the styles file as a `getX(...)` function instead.
+
+## Standard: `SxProps<Theme>` for Box/Odyssey components
+
+Always use the `sx` prop for `Box` and Odyssey components — including dynamic styles. `sx` accepts computed values just like `style` does.
+
+```ts
+// ComponentName.styles.ts
+import { SxProps, Theme } from '@mui/material';
+import {
+  Spacing3,
+  HueBlue50,
+  BorderRadiusMain,
+} from '@okta/odyssey-design-tokens';
+
+export const styles: Record<string, SxProps<Theme>> = {
+  root: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: Spacing3,
+    backgroundColor: HueBlue50,
+    borderRadius: BorderRadiusMain,
+  },
+};
+
+// Dynamic styles — return SxProps<Theme>, not CSSProperties
+export const getTooltipStyle = (top: number, left: number): SxProps<Theme> => ({
+  position: 'fixed',
+  top,
+  left,
+  borderRadius: BorderRadiusMain,
+});
+```
+
+Applied via `sx` prop:
+
+```tsx
+<Box sx={styles.root}>...</Box>
+<Box sx={getTooltipStyle(top, left)}>...</Box>
+```
+
+## When `CSSProperties` is appropriate
+
+Only use `CSSProperties` and the `style` prop when the element is a native HTML element that does not support `sx` (i.e., not wrapped in `Box` or an Odyssey component) — most often a `<div>`/`<span>`/`<button>` used for something Odyssey doesn't provide (e.g. `Navigation`'s footer rows, `FeedbackWidget`'s thumb buttons). Never use the `style` prop on `Box` or any Odyssey component — use `sx` instead.
+
+```ts
+// ComponentName.styles.ts
+import { CSSProperties } from 'react';
+
+export const nativeImgStyle: CSSProperties = {
+  display: 'block',
+  maxWidth: '100%',
+};
+
+// Dynamic native styles follow the same getX(...) pattern as sx — return
+// CSSProperties, take whatever the caller needs to branch on.
+export const getRowStyle = (isHovered: boolean): CSSProperties => ({
+  background: isHovered ? 'rgba(0, 0, 0, 0.06)' : 'none',
+  border: 'none',
+  cursor: 'pointer',
+});
+```
+
+```tsx
+// ✅ Native element — style prop acceptable
+<img src={src} style={nativeImgStyle} />
+<div style={getRowStyle(isHovered)}>...</div>
+
+// ❌ Box supports sx — never use style prop here
+<Box style={getTooltipStyle(top, left)}>...</Box>
+```
+
+A `Record<string, CSSProperties>` map (mirroring the flat `styles` shape used for `sx`) is fine when a component has several native-element styles, e.g. `FeedbackWidget.styles.ts`'s `buttonStyles`.
+
+## Variant styles pattern
+
+When a component has visual variants, use a base style spread with an overrides map. Type the map itself so callers get autocomplete/exhaustiveness on the variant key, e.g. `Notification.styles.ts`:
+
+```ts
+const base: SxProps<Theme> = {
+  alignSelf: 'flex-start',
+  width: '100%',
+  borderRadius: BorderRadiusMain,
+  padding: Spacing3,
+};
+
+export const styles: { root: Record<'error' | 'info', SxProps<Theme>> } = {
+  root: {
+    error: { ...base, backgroundColor: HueRed50, color: HueRed700 },
+    info: { ...base, backgroundColor: HueBlue50, color: HueBlue700 },
+  },
+};
+```
+
+## Dynamic styles that need `!important` or a cast
+
+Nested selectors and pseudo-classes work directly inside an `sx` object (`'&:hover'`, `'& p'`, `'> button'`) — no extra typing needed. Two situations need a small escape hatch:
+
+- **A style object mixes CSS-in-JS-only properties (like `&:hover`) with plain values in a way TypeScript can't infer** — cast the object literal with `as SxProps<Theme>` (see `FeedbackWidget.styles.ts`'s `thumbButton`, `option`, and `textarea`) rather than loosening the whole `Record`'s value type.
+- **An override must beat specificity from a library component** (e.g. Odyssey's own button padding/radius) — use `!important` inside the `sx` value rather than reaching for the `style` prop, e.g. `InitialPromptForm.styles.ts`'s `` `${BorderRadiusOuter} !important` ``.
+
+## Animations
+
+Keyframes belong in the `.styles.ts` file, defined one of two ways depending on whether MUI's `sx` needs to reference them:
+
+- **Referenced from `sx`:** define with MUI's `keyframes` helper from `@mui/material/styles` as a local `const` in the component (not the styles file, since the returned object isn't a plain string), then interpolate it into the `animation` value — see `InitialPromptForm.tsx` and `Response.tsx`'s `fadeInUp`.
+- **Referenced from plain CSS or a native `style` prop:** define with `@keyframes` inside a template-string CSS block exported from `.styles.ts` (e.g. `OrbitLoader.styles.ts`'s inline `@keyframes` inside the `sx` object, or `DexLogo.styles.ts`'s `animationKeyframes` / `FeedbackWidget.styles.ts`'s `thumbAnimationCss`), injected into a `<style>` tag in the component. A one-off `@keyframes` block scoped to a single conditionally-rendered piece of UI (`FeedbackWidget.tsx`'s `fb-popover-in`) can stay as an inline template string in the `.tsx` file itself, following the same single-call-site exception as inline `sx`.
+
+```ts
+// Referenced from sx — keep the keyframes() call in the component, not styles.ts
+import { keyframes } from '@mui/material/styles';
+
+const fadeInUp = keyframes({
+  from: { opacity: 0, transform: 'translateY(18px)' },
+  to: { opacity: 1, transform: 'translateY(0)' },
+});
+```
+
+```tsx
+<Box sx={{ animation: `${fadeInUp} 0.5s ease-out both` }}>...</Box>
+```
+
+Respect `prefers-reduced-motion` for animations that loop indefinitely (`OrbitLoader.styles.ts` disables its spin/breathe animations under `@media (prefers-reduced-motion: reduce)`); one-shot entrance transitions like `fadeInUp` don't need this.
+
+## Responsive styles
+
+Breakpoint-driven styling (`theme.breakpoints`, MUI's `sx={{ sm: ..., md: ... }}` shorthand) isn't currently used anywhere in this codebase — layouts are built with flex/grid rather than per-breakpoint overrides. If you need one, prefer `sx`'s responsive object/array syntax over a manual `useMediaQuery` check.

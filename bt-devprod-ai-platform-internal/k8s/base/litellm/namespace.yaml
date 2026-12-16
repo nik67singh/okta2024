@@ -1,0 +1,23 @@
+---
+# =============================================================================
+# Namespace: litellm
+# =============================================================================
+# Hosts the LiteLLM proxy addon (DPE-642). Not a products.yaml product — do
+# not route this through the appset-plugin. Pod Identity for litellm-sa is
+# namespace-scoped; do not rename without SRE.
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: litellm
+  labels:
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/part-of: litellm-addon
+    owner: tdi-architecture
+    istio-injection: enabled
+    agents-platform: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+    argocd.argoproj.io/sync-options: Prune=false
+    # Overlay replaces this; kustomize replacements copy it into SM paths.
+    litellm-env: ENV

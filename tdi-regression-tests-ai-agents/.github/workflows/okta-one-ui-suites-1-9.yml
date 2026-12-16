@@ -1,0 +1,287 @@
+name: Okta One Suite - UI TestSuites 1-9 Including Accessibility (Axe-core®)
+
+# ============================================================================
+# Standalone, single-purpose UI workflow: runs ONLY the 9 Okta One UI suites
+# under bot_tests/okta_one/ui_tests/ (the `all_ui` selection) and publishes TWO
+# CloudFront reports from that one pytest run:
+#   • okta_one_p0_ui_report.html               — the standard _reporting.py card report,
+#     written by ui_tests/conftest.py's pytest_sessionfinish hook.
+#   • okta_one_p0_ui_report_accessibility.html — the Axe-core report, written by
+#     suite_9_accessibility/test_accessibility.py's autouse module fixture
+#     (its tests carry @pytest.mark.ui, so `-m ui` collects them in the same run).
+#
+# Intentionally simple — same shape as okta-one-security-tests.yml /
+# okta-one-integration-tests.yml. No rotation matrix, no merge DAG, no
+# schedule: it does one thing. okta-one-ui-tests.yml is left untouched for the
+# ServiceNow/catalog/HITL rotation.
+#
+# Cookie handling: clears /tmp/okta_one_ui_test_cookies.json for a fresh login,
+# then CI=true lets the run reuse/refresh the session (see auto_login_helper.py).
+# ============================================================================
+
+on:
+  # Manual trigger
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Target environment'
+        required: true
+        default: 'uat'
+        options:
+          - dev
+          - uat
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+
+  # Reusable: callable by okta-one-regression.yml (the orchestrator). Inputs mirror
+  # workflow_dispatch so `inputs.*` resolves for both triggers. Exposes both CloudFront
+  # report URLs + a counts string so the orchestrator can link them in one Slack message.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'uat'
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+    outputs:
+      ui_report_url:
+        description: 'CloudFront signed URL for the standard UI card report (okta_one_p0_ui_report.html)'
+        value: ${{ jobs.ui-suites-1-9-and-accessibility.outputs.ui_report_url }}
+      accessibility_report_url:
+        description: 'CloudFront signed URL for the Axe-core report (okta_one_p0_ui_report_accessibility.html)'
+        value: ${{ jobs.ui-suites-1-9-and-accessibility.outputs.accessibility_report_url }}
+      summary:
+        description: 'Short pass/fail counts string, e.g. "48/50 passed, 2 failed"'
+        value: ${{ jobs.ui-suites-1-9-and-accessibility.outputs.summary }}
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'dev' && 'Okta_One_DEV_Credentials' || 'Okta_One_UAT_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'uat' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PYTHON_VERSION: '3.13'
+  PROJECT_NAME: okta_one
+  # Both reports (UI card + Axe accessibility) publish under the SAME ui_test category;
+  # distinct filenames so they don't collide.
+  TEST_CATEGORY: ui_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: okta_one_p0_ui_report
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  ui-suites-1-9-and-accessibility:
+    name: "Okta One UI Suites 1-9 [${{ inputs.environment || 'uat' }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 90
+    outputs:
+      ui_report_url: ${{ steps.publish_ui.outputs.report_url }}
+      accessibility_report_url: ${{ steps.publish_axe.outputs.report_url }}
+      summary: ${{ steps.counts.outputs.summary }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          environment: ${{ inputs.environment || 'uat' }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          clear-cookies: 'true'
+
+      - name: Set report timestamp
+        run: |
+          TEST_TIMESTAMP="$(python -c "from datetime import datetime, timezone; n = datetime.now(timezone.utc); print(n.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(n.microsecond/1000):03d}Z')")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> "$GITHUB_ENV"
+
+      - name: Run UI suites 1-9 (incl. accessibility)
+        id: run_tests
+        env:
+          CI: "true"  # enables automatic cookie validation/refresh
+          PLAYWRIGHT_HEADLESS: "1"
+          BASE_URL: "https://one.${{ inputs.environment == 'prod' && '' || format('{0}.', inputs.environment || 'uat') }}atko.ai/"
+        shell: bash
+        run: |
+          mkdir -p reports
+          echo "=========================================="
+          echo "Okta One UI Suites 1-9  [${TEST_ENV}]"
+          echo "Base URL: ${BASE_URL}"
+          echo "Path:     bot_tests/okta_one/ui_tests/  (-m ui)"
+          echo "=========================================="
+
+          # --report-name (not an env var) fixes the report filenames: the AWS secret is loaded
+          # into os.environ during the run and would overwrite TEST_REPORT_NAME. The publish and
+          # artifact steps below use the same literal.
+          # One run over all 9 suites. The ui conftest writes okta_one_p0_ui_report.html
+          # on sessionfinish; suite_9's autouse fixture writes
+          # okta_one_p0_ui_report_accessibility.html.
+          # GitHub's bash runs with `-o pipefail`, so the pytest exit code (not tee's)
+          # propagates and is captured here.
+          python -m pytest bot_tests/okta_one/ui_tests/ \
+            -v \
+            --tb=short \
+            -m ui \
+            --report-name=okta_one_p0_ui_report \
+            --junitxml="reports/junit_okta_one_ui_${TEST_ENV}.xml" \
+            2>&1 | tee "reports/okta_one_ui_test_${TEST_ENV}.log" || EXIT_CODE=$?
+
+          exit "${EXIT_CODE:-0}"
+
+      # Two independent uploads → two signed URLs (standard UI card report + Axe report),
+      # via the shared publish composite. Each exposes its CloudFront URL as report_url.
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/okta_one/ui_tests/
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Publish UI report
+        id: publish_ui
+        if: always()
+        uses: ./.github/actions/publish-report
+        with:
+          file: reports/okta_one_p0_ui_report.html
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+          output-json: reports/publish_ui.json
+
+      - name: Publish accessibility (Axe-core) report
+        id: publish_axe
+        if: always()
+        uses: ./.github/actions/publish-report
+        with:
+          file: reports/okta_one_p0_ui_report_accessibility.html
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+          output-json: reports/publish_axe.json
+
+      - name: Emit counts summary
+        id: counts
+        if: always()
+        run: |
+          SUMMARY=$(python3 -c "
+          import glob, xml.etree.ElementTree as ET
+          t=f=s=0
+          for p in glob.glob('reports/junit_okta_one_ui_*.xml'):
+              try:
+                  r=ET.parse(p).getroot(); n=r.find('testsuite') if r.tag=='testsuites' else r
+                  t+=int(n.get('tests',0)); f+=int(n.get('failures',0))+int(n.get('errors',0)); s+=int(n.get('skipped',0))
+              except Exception: pass
+          print((f'{t-f-s}/{t} passed' + (f', {f} failed' if f else '')) if t else 'no results')
+          ")
+          echo "summary=${SUMMARY}" >> "$GITHUB_OUTPUT"
+          echo "Summary: ${SUMMARY}"
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okta-one-ui-suites-1-9-${{ env.TEST_ENV }}
+          path: |
+            reports/okta_one_p0_ui_report.html
+            reports/okta_one_p0_ui_report.json
+            reports/okta_one_p0_ui_report_accessibility.html
+            reports/accessibility/*.json
+            reports/junit_okta_one_ui_${{ env.TEST_ENV }}.xml
+            reports/screenshots/**/*.png
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/okta_one_p0_ui_report.html
+          logs: reports/okta_one_ui_test_${{ env.TEST_ENV }}.log
+          test-files: bot_tests/okta_one/ui_tests/
+          context: "This is the Okta One UI suites 1-9 (all_ui), incl. Axe-core accessibility."
+
+      - name: Job summary
+        if: always()
+        run: |
+          UI_URL="${{ steps.publish_ui.outputs.report_url }}"
+          ACC_URL="${{ steps.publish_axe.outputs.report_url }}"
+          {
+            echo "## 🖥️ Okta One UI Suites 1-9"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Suites | 1-9 (all_ui, incl. accessibility) |"
+            echo "| Result | ${{ steps.run_tests.outcome == 'success' && '✅ Passed' || '❌ Failed' }} — ${{ steps.counts.outputs.summary }} |"
+            echo "| Timestamp | \`${TEST_TIMESTAMP}\` |"
+            if [ -n "${UI_URL}" ]; then
+              echo "| UI Report | [View report](${UI_URL}) |"
+            else
+              echo "| UI Report | _not generated_ |"
+            fi
+            if [ -n "${ACC_URL}" ]; then
+              echo "| Accessibility (Axe-core®) | [View report](${ACC_URL}) |"
+            else
+              echo "| Accessibility (Axe-core®) | _not generated_ |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack
+        # notify_slack is false only when an orchestrator calls this (it Slacks once itself);
+        # true (standalone dispatch) notifies here.
+        if: always() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        continue-on-error: true
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          UI_URL="${{ steps.publish_ui.outputs.report_url }}"
+          ACC_URL="${{ steps.publish_axe.outputs.report_url }}"
+          if [ "${{ steps.run_tests.outcome }}" = "success" ]; then
+            MSG=":white_check_mark: *Okta One UI Suites 1-9 [${TEST_ENV}]* — ${{ steps.counts.outputs.summary }}."
+          else
+            MSG=":x: *Okta One UI Suites 1-9 [${TEST_ENV}]* — ${{ steps.counts.outputs.summary }}."
+          fi
+          [ -n "${UI_URL}" ]  && MSG="${MSG}"$'\n'"<${UI_URL}|View UI report>"
+          [ -n "${ACC_URL}" ] && MSG="${MSG}"$'\n'"<${ACC_URL}|View Accessibility (Axe-core®) report>"
+          if [ "${{ steps.run_tests.outcome }}" != "success" ] && [ -n "${SLACK_TAG}" ]; then
+            MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          fi
+          MSG="${MSG}"$'\n'"<${RUN_URL}|View run>"
+
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MSG}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

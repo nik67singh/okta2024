@@ -1,0 +1,107 @@
+---
+# =============================================================================
+# Argo Events GitHub Webhook Ingress (tooling cluster)
+# =============================================================================
+# Hostnames (SRE origin domains; GitHub App webhook URL must match active origin):
+#   - int-argo-webhooks.origin.external.atko.biz (current)
+#   - origin-int-git-webhooks.external.atko.biz (legacy — remove after cutover stable)
+# Path:     /github  (matches eventsource-github.yaml `webhook.endpoint`)
+#
+# Public traffic flow:
+#   GitHub → SRE's NLB (TLS terminate, public ACM cert)
+#         → this ALB (HTTP:80, internal scheme)
+#         → github-eventsource-svc:12000
+#         → github-eventsource pod (rendered by agents-platform-events chart)
+#
+# Why an ALB AND an NLB:
+#   SRE provisioned the NLB upstream (BTI-1545 follow-up) to keep the public
+#   entry point under their account-side controls; we provide an ALB
+#   downstream so we can do hostname/path filtering at L7 (e.g. only let
+#   `/github` through to the eventsource, anything else 404). One hop in
+#   each layer's "domain": NLB owns the public IP + TLS, ALB owns request
+#   routing.
+#
+# This is a NEW ALB (own `group.name: ai-platform-internal-events`) — NOT
+# shared with the admin-UI ALB (`ai-platform-internal-tooling`, which hosts
+# argocd-{dev,uat,prod} + workflows.tooling.atko.ai). Reasons:
+#   - Different security boundary: webhook traffic comes in from the
+#     internet via NLB; admin UIs are internal-VPC only.
+#   - Different lifecycle: SRE's NLB target group references THIS ALB's
+#     IPs/DNS specifically; sharing would couple unrelated rotations.
+#   - Cleaner ALB access logs / WAF policy attachment if we ever add them.
+#
+# Backend protocol HTTP (NOT HTTPS): the github-eventsource pod listens on
+# TCP:12000 in plaintext. NLB terminates the public TLS; ALB receives plain
+# HTTP from NLB and forwards plain HTTP to the pod. argo-events `insecure:
+# false` in the EventSource refers to webhook signature validation (HMAC
+# from GitHub), NOT transport encryption.
+#
+# Health check: argo-events github eventsource exposes the webhook path on
+# every pod. POST /<endpoint> is what GitHub sends; GET against the same
+# path returns 405. ALB health probes are GETs, so we set
+# `success-codes: 200,400,404,405` to accept any non-5xx. The pod also
+# serves `/metrics` on the same port — using that as a definite-200 path
+# is cleaner; switch if /metrics is exposed in the future.
+#
+# Sync wave 2: must land AFTER the EventSource is rendered (it's the
+# eventsource-controller that creates `github-eventsource-svc`). Until the
+# Service exists, the AWS Load Balancer Controller will leave the listener
+# rule in a degraded state but the ALB itself is provisioned on Ingress
+# admission — which is enough for SRE's NLB target group to attach.
+#
+# GitHub App webhook URL (2026-07-18): https://int-argo-webhooks.origin.external.atko.biz/github
+# The ALB host rule must match the Host header GitHub sends (same as webhook URL host).
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: github-eventsource-ingress
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    alb.ingress.kubernetes.io/group.name: ai-platform-internal-events
+    alb.ingress.kubernetes.io/load-balancer-name: ai-platform-internal-events
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    alb.ingress.kubernetes.io/backend-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-path: /metrics
+    alb.ingress.kubernetes.io/healthcheck-port: traffic-port
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: '30'
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: '5'
+    alb.ingress.kubernetes.io/healthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: '3'
+    # Accept any non-5xx so probe failures don't mask real eventsource
+    # readiness; flip to '200' once /metrics availability is verified.
+    alb.ingress.kubernetes.io/success-codes: '200,400,404,405'
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+    app.kubernetes.io/name: github-eventsource-ingress
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  ingressClassName: alb
+  rules:
+    - host: int-argo-webhooks.origin.external.atko.biz
+      http:
+        paths:
+          - path: /github
+            pathType: Prefix
+            backend:
+              service:
+                name: github-eventsource-svc
+                port:
+                  number: 12000
+    - host: origin-int-git-webhooks.external.atko.biz
+      http:
+        paths:
+          - path: /github
+            pathType: Prefix
+            backend:
+              service:
+                name: github-eventsource-svc
+                port:
+                  number: 12000

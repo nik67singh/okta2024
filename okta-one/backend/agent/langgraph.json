@@ -1,0 +1,30 @@
+{
+  "dependencies": [
+    ".",
+    "../../libs/python/observability/",
+    "../../libs/python/feature-flags/"
+  ],
+  "python_version": "3.12",
+  "api_version": "0.16.9",
+  "graphs": {
+    "okta-one-orchestrator": "./graph.py:compiled_graph"
+  },
+  "image_distro": "wolfi",
+  "dockerfile_lines": [
+    "RUN PYTHONDONTWRITEBYTECODE=1 uv pip install --system --no-cache-dir -c /api/constraints.txt fastembed==0.8.0",
+    "ADD fastembed_cache /root/.cache/fastembed",
+    "ENV FASTEMBED_CACHE_PATH=/root/.cache/fastembed",
+    "ENV HF_HUB_OFFLINE=1",
+    "RUN python -c 'from fastembed import TextEmbedding; TextEmbedding(\"sentence-transformers/all-MiniLM-L6-v2\")'",
+    "ADD spacy_cache /root/.cache/spacy",
+    "ENV SPACY_MODEL_PATH=/root/.cache/spacy/en_core_web_md"
+  ],
+  "env": ".env",
+  "auth": {
+    "path": "./auth.py:auth",
+    "disable_studio_auth": true
+  },
+  "http": {
+    "middleware_order": "auth_first"
+  }
+}

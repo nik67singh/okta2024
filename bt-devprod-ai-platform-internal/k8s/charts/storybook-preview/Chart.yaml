@@ -1,0 +1,18 @@
+apiVersion: v2
+name: storybook-preview
+description: |
+  Per-PR ephemeral Storybook preview. Renders one nginx Deployment,
+  ClusterIP Service, and Istio VirtualService per open PR. All releases
+  land in the shared okta-one-storybook namespace under names like
+  storybook-pr-{N}. Installed/upgraded by the storybook workflow on PR
+  push; uninstalled on PR close. Not ArgoCD-managed — workflow drives
+  direct `helm upgrade --install` / `helm uninstall`.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - storybook
+  - preview
+  - per-pr
+  - ephemeral
+maintainers: []

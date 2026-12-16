@@ -1,0 +1,104 @@
+---
+# =============================================================================
+# KYVERNO POLICY EXCEPTIONS — observability charts
+# =============================================================================
+# Both grafana/k8s-monitoring (Alloy) and splunk-otel-collector helm charts
+# do not support injecting custom pod template labels (owner, environment,
+# etc.). Without these exceptions, Kyverno's `require-owner-label` enforce
+# policy blocks pod creation on internal clusters.
+# =============================================================================
+
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: grafana-k8s-monitoring-owner-label
+  namespace: kyverno
+  labels:
+    app.kubernetes.io/name: k8s-monitoring
+    app.kubernetes.io/component: label-exception
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: '-1'
+spec:
+  exceptions:
+    - policyName: require-owner-label
+      ruleNames:
+        - check-owner-label
+        - autogen-check-owner-label
+  match:
+    any:
+      - resources:
+          kinds:
+            - Pod
+            - Deployment
+            - DaemonSet
+            - StatefulSet
+          namespaces:
+            - monitoring
+          selector:
+            matchLabels:
+              app.kubernetes.io/instance: grafana-k8s-monitoring
+
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: splunk-otel-collector-owner-label
+  namespace: kyverno
+  labels:
+    app.kubernetes.io/name: splunk-otel-collector
+    app.kubernetes.io/component: label-exception
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: '-1'
+spec:
+  exceptions:
+    - policyName: require-owner-label
+      ruleNames:
+        - check-owner-label
+        - autogen-check-owner-label
+  match:
+    any:
+      - resources:
+          kinds:
+            - Pod
+            - Deployment
+            - DaemonSet
+            - StatefulSet
+          namespaces:
+            - monitoring
+          selector:
+            matchLabels:
+              app.kubernetes.io/instance: splunk-otel-collector
+
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: k8s-monitoring-rbac-wildcards
+  namespace: kyverno
+  labels:
+    app.kubernetes.io/name: k8s-monitoring
+    app.kubernetes.io/component: rbac
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: '-1'
+    description: "Exception for Grafana k8s-monitoring (Alloy) ClusterRoles requiring wildcard RBAC"
+spec:
+  exceptions:
+    - policyName: restrict-rbac-wildcards
+      ruleNames:
+        - restrict-wildcard-resources
+        - restrict-wildcard-verbs
+  match:
+    any:
+      - resources:
+          kinds:
+            - ClusterRole
+          names:
+            - grafana-k8s-monitoring-alloy-logs
+            - grafana-k8s-monitoring-alloy-metrics
+            - grafana-k8s-monitoring-alloy-singleton
+            - grafana-k8s-monitoring-alloy-receiver
+            - grafana-k8s-monitoring-alloy-operator

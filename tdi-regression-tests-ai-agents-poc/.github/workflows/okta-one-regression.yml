@@ -1,0 +1,335 @@
+name: Okta One Orchestrator - Daily Regression 
+
+# Orchestrator for the Okta One daily regression.
+#
+# This workflow does NOT contain test logic — it CALLS the dedicated child workflows
+# (reusable via `workflow_call`) and posts ONE combined Slack message linking each
+# child's CloudFront report. Adding a suite later = add one more caller job + one more
+# bullet in the summary; no copied test steps.
+#
+#   Job 1  ui-tests        → ./.github/workflows/okta-one-ui-suites-1-9.yml  (9 UI suites + Axe)
+#   Job 2  security-tests  → ./.github/workflows/okta-one-security-tests.yml
+#   Job 3,4,5 etc. @Himanshu: could you please add more suites here as needed (e.g., HITL, catalog, etc.)
+#   Please keep this Orchestrator workflow as simple as possible, and keep the child workflows self-contained (they can be run standalone or on their own schedule).
+#   Each child workflow will share the Cloudfront report URL as an output, which this orchestrator reads to build the final summary.
+#   Post-Job  regression-summary → one combined Slack message with per-suite CloudFront links
+#
+# Children are called with notify_slack: false so they stay silent here (they keep their
+# own Slack when run standalone / on their own schedule); this workflow notifies once.
+
+on:
+  # Nightly regression at 2 AM UTC
+  schedule:
+    - cron: '0 2 * * *'
+
+  # Manual trigger with options.
+  # The run_* booleans render as a checklist in the "Run workflow" panel: leave them
+  # all checked to run everything, or uncheck a suite to skip it. They apply to manual
+  # runs only — scheduled nightly runs always run every suite (see the caller-job `if:`).
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Environment to test'
+        required: true
+        default: 'uat'
+        options:
+          - dev
+          - uat
+      build_sha:
+        description: 'Build SHA to test (optional)'
+        required: false
+        type: string
+      run_smoke:
+        type: boolean
+        description: 'Run P0 Smoke'
+        required: false
+        default: true
+      run_ui:
+        type: boolean
+        description: 'Run UI suites (1-9) + Accessibility'
+        required: false
+        default: true
+      run_security:
+        type: boolean
+        description: 'Run Security & Jailbreak'
+        required: false
+        default: true
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  # Used by the summary job's "Apply per-agent Slack secret overrides" step — same
+  # naming convention as okta-one-smoke.yml and the other Okta One child workflows.
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'dev' && 'Okta_One_DEV_Credentials' || 'Okta_One_UAT_Credentials' }}
+  TEST_ENV: ${{ github.event.inputs.environment || 'uat' }}
+  PYTHON_VERSION: '3.13'
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Used by the summary job (the caller jobs pass inputs directly).
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: okta_one
+  TEST_CATEGORY: regression
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Regression
+
+permissions:
+  id-token: write
+  contents: read
+  # No checks:/pull-requests: here — every child this orchestrator calls (smoke,
+  # ui-suites-1-9, security) requests only contents:read + id-token:write.
+  # (The old okta-one-ui-tests.yml needed checks/pull-requests:write for its EnricoMi
+  # check-run; it is no longer called from here.)
+
+jobs:
+  # ============================================================================
+  # Job 1: P0 Smoke — calls the reusable okta-one-smoke.yml (fast 5-min gate, runs first).
+  # ============================================================================
+  smoke-tests:
+    # Scheduled runs always run this; manual runs run it only when "Run P0 Smoke" is checked.
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
+    uses: ./.github/workflows/okta-one-smoke.yml
+    with:
+      environment: ${{ inputs.environment || 'uat' }}
+      deploy_sha: ${{ inputs.build_sha || '' }}
+      notify_slack: false          # orchestrator posts one combined message itself
+    secrets: inherit
+
+  # ============================================================================
+  # Job 2: UI Tests — calls the reusable okta-one-ui-suites-1-9.yml.
+  # Runs only the 9 UI suites under bot_tests/okta_one/ui_tests/ (all_ui) and
+  # publishes TWO CloudFront reports from one pytest run: the standard UI card
+  # report (ui_report_url) and the Axe-core accessibility report
+  # (accessibility_report_url). The ServiceNow/catalog/HITL rotation is NOT run
+  # here — okta-one-ui-tests.yml owns that on its own 4 AM schedule.
+  # Serialized after smoke (if: always() so a smoke failure doesn't skip the suite) —
+  # all suites share the Okta_One_{ENV} login, so serial avoids session eviction.
+  # ============================================================================
+  ui-tests:
+    needs: smoke-tests
+    # always() keeps the serial chain running even if smoke failed/was skipped; the
+    # checklist clause skips it only on manual runs where "Run UI suites" is unchecked.
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.run_ui) }}
+    uses: ./.github/workflows/okta-one-ui-suites-1-9.yml
+    with:
+      environment: ${{ inputs.environment || 'uat' }}
+      notify_slack: false
+    secrets: inherit
+
+  # ============================================================================
+  # Job 3: Security & Jailbreak Tests — calls the reusable okta-one-security-tests.yml.
+  # Chained after ui-tests (if: always()): shared login, serialized.
+  # ============================================================================
+  security-tests:
+    needs: ui-tests
+    # See ui-tests: serial chain via always(), checklist opt-out via the run_security clause.
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.run_security) }}
+    uses: ./.github/workflows/okta-one-security-tests.yml
+    with:
+      environment: ${{ inputs.environment || 'uat' }}
+      strict: false
+      notify_slack: false
+    secrets: inherit
+
+  # ============================================================================
+  # PostJob: Regression Summary — ONE combined Slack message with per-suite links.
+  # Reads the child workflows' outputs (their CloudFront report URLs) + results.
+  # ============================================================================
+  regression-summary:
+    name: "Regression Summary"
+    runs-on: bt-arc-runner-set
+    needs: [smoke-tests, ui-tests, security-tests]
+    if: always()
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # JFrog CLI authenticates to the internal Artifactory PyPI index via GitHub
+      # OIDC (same pattern as tdi-sdet-ia's locust-deploy.yml). Needs id-token: write.
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: https://artifactory.atko.biz
+        with:
+          oidc-provider-name: github-atko-bt
+          oidc-audience: https://artifactory.atko.biz
+          disable-auto-build-publish: true
+
+      - name: Install dependencies
+        run: |
+          # Point pip's resolver at the OIDC-authenticated Artifactory index, then
+          # install through `jf pip` so tdi-ai-testing resolves from JFrog.
+          jf pipc --repo-resolve=python
+          for attempt in 1 2 3; do
+            if jf pip install -r requirements.txt; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "❌ jf pip install failed after 3 attempts (likely a transient index/CDN issue)"
+              exit 1
+            fi
+            echo "⚠️  jf pip install failed (attempt $attempt/3) — retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      # SECRET_NAME_LOCATOR is set directly in env: above (it varies by environment input).
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${SECRET_NAME_LOCATOR}" \
+            --region "${AWS_REGION}" \
+            --profile "${AWS_PROFILE}"
+        continue-on-error: true
+
+      # Cross-suite failure review. Reusable-workflow artifacts are stored at the run level,
+      # so every child's junit XML + HTML card report is downloadable here in one shot.
+      - name: Download all suite reports
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: all-suite-reports
+
+      - name: Analyze regression failures with LLM
+        # Only when a pass-bar suite failed. Feeds every downloaded junit XML + card report
+        # into one analysis so the LLM can spot a shared root cause (env/login/backend outage)
+        # vs independent per-suite failures. analyze_test_failure skips missing files, focuses
+        # logs on FAILURES/ERRORS and budgets total chars, so passing many reports is safe.
+        if: always() && (needs.smoke-tests.result == 'failure' || needs.ui-tests.result == 'failure' || needs.security-tests.result == 'failure')
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          # Collect every report the child jobs uploaded this run (junit XMLs + *_report.html).
+          REPORT_ARGS=()
+          while IFS= read -r f; do
+            REPORT_ARGS+=(--reports "$f")
+          done < <(find all-suite-reports -type f \( -name '*.xml' -o -name '*_report.html' \) 2>/dev/null | sort)
+
+          if [ ${#REPORT_ARGS[@]} -eq 0 ]; then
+            echo "No suite report artifacts found — skipping cross-suite analysis."
+            exit 0
+          fi
+          echo "Analyzing ${#REPORT_ARGS[@]} report file(s) across suites."
+
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            "${REPORT_ARGS[@]}" \
+            --context "Cross-suite Okta One full-regression review. Results — smoke:${{ needs.smoke-tests.result }}, ui:${{ needs.ui-tests.result }}, security:${{ needs.security-tests.result }}. Across the failing suites, identify the most likely root cause(s) and whether they share a common cause (e.g. environment/login/backend outage) or are independent test failures." \
+            --max-tokens 600 \
+            --output-file reports/regression_analysis.txt \
+            || echo "⚠️  Cross-suite analysis failed (non-blocking)"
+
+          if [ -s reports/regression_analysis.txt ]; then
+            DELIM="REG_ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            {
+              echo "REGRESSION_ANALYSIS<<${DELIM}"
+              cat reports/regression_analysis.txt
+              echo "${DELIM}"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Generate Final Summary
+        if: always()
+        run: |
+          SMOKE_URL="${{ needs.smoke-tests.outputs.report_url }}"
+          UI_URL="${{ needs.ui-tests.outputs.ui_report_url }}"
+          ACC_URL="${{ needs.ui-tests.outputs.accessibility_report_url }}"
+          SEC_URL="${{ needs.security-tests.outputs.report_url }}"
+          link() { [ -n "$1" ] && echo "[View report]($1)" || echo "_link unavailable_"; }
+          {
+            echo "# 🚀 Okta One Full Regression"
+            echo ""
+            echo "**Environment:** \`${TEST_ENV}\`  |  **Build:** \`${{ github.event.inputs.build_sha || github.sha }}\`  |  **Trigger:** ${{ github.event_name }}"
+            echo ""
+            echo "| Suite | Status | Report |"
+            echo "|-------|--------|--------|"
+            echo "| P0 Smoke | ${{ needs.smoke-tests.result == 'success' && '✅ Passed' || needs.smoke-tests.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$SMOKE_URL") |"
+            echo "| UI Tests | ${{ needs.ui-tests.result == 'success' && '✅ Passed' || needs.ui-tests.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$UI_URL") |"
+            echo "| Accessibility (Axe-core®) | ${{ needs.ui-tests.result == 'success' && '✅ Passed' || needs.ui-tests.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$ACC_URL") |"
+            echo "| Security & Jailbreak | ${{ needs.security-tests.result == 'success' && '✅ Passed' || needs.security-tests.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$SEC_URL") |"
+            echo ""
+            # A deselected suite reports 'skipped', not 'failure' — only real failures fail the run.
+            if [ "${{ needs.smoke-tests.result }}" != "failure" ] && [ "${{ needs.ui-tests.result }}" != "failure" ] && [ "${{ needs.security-tests.result }}" != "failure" ]; then
+              echo "## ✅ Overall: PASSED"
+            else
+              echo "## ❌ Overall: FAILED — open the per-suite reports above."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build Slack message
+        if: always()
+        run: |
+          # One message, one CloudFront link per suite, read from the child workflow outputs.
+          SMOKE_URL="${{ needs.smoke-tests.outputs.report_url }}"
+          UI_URL="${{ needs.ui-tests.outputs.ui_report_url }}"
+          ACC_URL="${{ needs.ui-tests.outputs.accessibility_report_url }}"
+          SEC_URL="${{ needs.security-tests.outputs.report_url }}"
+          SMOKE_RES="${{ needs.smoke-tests.result }}"
+          UI_RES="${{ needs.ui-tests.result }}"
+          SEC_RES="${{ needs.security-tests.result }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          SHA="${{ github.event.inputs.build_sha || github.sha }}"; SHA="${SHA:0:8}"
+
+          icon() { case "$1" in success) echo ":white_check_mark:";; skipped) echo ":fast_forward:";; *) echo ":x:";; esac; }
+          # Bulleted suite line: "• <icon> <name> — <report link>" (Slack mrkdwn link, or a
+          # plain status when the suite was skipped or its upload failed).
+          line() {  # $1=result  $2=test name  $3=url
+            local i; i="$(icon "$1")"
+            if [ "$1" = "skipped" ]; then echo "• ${i} ${2} — _skipped_"
+            elif [ -n "$3" ]; then echo "• ${i} ${2} — <${3}|View report>"
+            else echo "• ${i} ${2} — _report link unavailable_"; fi
+          }
+
+          # Skipped (deselected) suites don't fail the roll-up — only a real 'failure' does.
+          if [ "$SMOKE_RES" != "failure" ] && [ "$UI_RES" != "failure" ] && [ "$SEC_RES" != "failure" ]; then
+            HEAD=":white_check_mark: *Okta One Daily Regression Orchestrator — PASSED*"
+          else
+            HEAD=":x: *Okta One Daily Regression Orchestrator — FAILED*"
+          fi
+
+          MSG="${HEAD}  [\`${TEST_ENV}\`]  build \`${SHA}\`"
+          MSG="${MSG}"$'\n\n'"*Test reports*"
+          MSG="${MSG}"$'\n'"$(line "$SMOKE_RES" "P0 Smoke Test" "$SMOKE_URL")"
+          MSG="${MSG}"$'\n'"$(line "$UI_RES"  "UI Test" "$UI_URL")"
+          MSG="${MSG}"$'\n'"$(line "$UI_RES"  "Accessibility Test (Axe-core®)" "$ACC_URL")"
+          MSG="${MSG}"$'\n'"$(line "$SEC_RES" "Security Test (Jailbreak)" "$SEC_URL")"
+          MSG="${MSG}"$'\n\n'"<${RUN_URL}|View run>"
+          # Only ping on a real failure — a deselected (skipped) suite shouldn't cc anyone.
+          if [ "$UI_RES" = "failure" ] || [ "$SEC_RES" = "failure" ]; then
+            [ -n "${SLACK_TAG}" ] && MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          fi
+          # Set by the "Analyze regression failures with LLM" step above (only on failures).
+          if [ -n "${REGRESSION_ANALYSIS}" ]; then
+            MSG="${MSG}"$'\n'"*Cross-suite LLM failure analysis in thread* 🧵"
+          fi
+
+          DELIM="SLACK_MSG_EOF_${GITHUB_RUN_ID}_${RANDOM}"
+          {
+            echo "SLACK_MESSAGE<<${DELIM}"
+            echo "${MSG}"
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+
+      - name: Send Slack notification
+        if: always() && env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        run: |
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${SLACK_MESSAGE}")
+          # Post the cross-suite LLM analysis (if any) as a thread reply on the summary message.
+          if [ -n "${REGRESSION_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Cross-suite failure analysis:* ${REGRESSION_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

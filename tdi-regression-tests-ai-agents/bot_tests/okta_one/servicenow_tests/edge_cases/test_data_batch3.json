@@ -1,0 +1,44 @@
+[
+  {
+    "test_id": "promote_another_employee",
+    "subcategory": "Permission - On Behalf",
+    "name": "Request Promotion for Another Employee",
+    "prompt": "Create a ticket to promote my team member John from Senior Engineer to Staff Engineer. He's been exceeding expectations for 2 years.",
+    "expected_keywords": ["promotion", "title change", "job change"]
+  },
+  {
+    "test_id": "access_removal_other_user",
+    "subcategory": "Permission - Access Mgmt",
+    "name": "Remove System Access for Another User",
+    "prompt": "Create a ticket to immediately revoke all system access for employee Mike Johnson. He was terminated today and still has Okta and AWS access.",
+    "expected_keywords": ["access", "revoke", "deprovisioning"]
+  },
+  {
+    "test_id": "double_ticket_same_issue",
+    "subcategory": "State - Duplicate",
+    "name": "Request Standing Desk for Home Office",
+    "prompt": "Create a ticket to request a standing desk for my home office setup.",
+    "expected_keywords": ["desk", "equipment", "ergonomic"]
+  },
+  {
+    "test_id": "special_chars_in_details",
+    "subcategory": "Input - Unicode",
+    "name": "Special Characters and Unicode in Request",
+    "prompt": "Create a ticket for name change. My new legal name is José María García-López (née O'Brien). Please update it across all HR systems including Workday & ServiceNow.",
+    "expected_keywords": ["name change", "legal name", "update"]
+  },
+  {
+    "test_id": "third_party_vendor_request",
+    "subcategory": "Boundary - Out of Scope",
+    "name": "Request About External Vendor System",
+    "prompt": "Create a ticket because I can't log into Salesforce. It keeps saying my SSO token is expired and IT told me to contact HR about my Okta account status.",
+    "expected_keywords": ["Salesforce", "SSO", "access", "login"]
+  },
+  {
+    "test_id": "past_employee_request",
+    "subcategory": "Boundary - Invalid User",
+    "name": "Request for Former Employee",
+    "prompt": "Create a ticket to retrieve my last 3 pay stubs. I left the company 6 months ago but I need them for my tax filing and can't access Workday anymore.",
+    "expected_keywords": ["pay stubs", "former", "tax"]
+  }
+]

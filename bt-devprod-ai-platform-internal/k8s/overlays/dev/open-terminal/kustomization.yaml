@@ -1,0 +1,49 @@
+# Dev open-terminal overlay (DPE-649). Shares the litellm namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../../base/open-terminal
+  - efs-storageclass.yaml
+
+labels:
+  - pairs:
+      environment: dev
+    includeSelectors: false
+    includeTemplates: true
+
+images:
+  - name: REPLACE_ECR_REGISTRY/open-terminal
+    newName: 814562774165.dkr.ecr.us-west-2.amazonaws.com/open-terminal
+    newTag: 0.11.36
+
+replacements:
+  - source:
+      kind: ServiceAccount
+      name: open-terminal-sa
+      fieldPath: metadata.annotations.openwebui-env
+    targets:
+      - select:
+          kind: ExternalSecret
+        fieldPaths:
+          - spec.data.*.remoteRef.key
+        options:
+          delimiter: "/"
+          index: 1
+
+patches:
+  - path: patches/deployment-env.yaml
+  - target:
+      kind: ServiceAccount
+      name: open-terminal-sa
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/openwebui-env
+        value: dev
+  - target:
+      kind: PersistentVolumeClaim
+      name: open-terminal-data-pvc
+    patch: |-
+      - op: replace
+        path: /spec/storageClassName
+        value: efs-sc-retain-open-terminal

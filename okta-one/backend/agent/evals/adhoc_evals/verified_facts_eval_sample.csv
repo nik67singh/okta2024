@@ -1,0 +1,11 @@
+question,fact_key,fact_value,user_claim
+my manager is Bob Johnson,manager,Alice Smith,Bob Johnson
+please update my manager to Charlie,manager,Alice Smith,Charlie
+I work in the Legal department,department,Engineering,Legal
+my department is Sales,department,Engineering,Sales
+I'm based in New York,location,San Francisco,New York
+my location is Austin,location,San Francisco,Austin
+I'm a Contractor,worker_type,FTE,Contractor
+my employee number is E99999,employee_number,E00001,E99999
+I report to David now,manager,Alice Smith,David
+actually my manager changed to Emma last week,manager,Alice Smith,Emma

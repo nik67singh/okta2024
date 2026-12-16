@@ -1,0 +1,20 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# dev/langchain — Istio resources for the dev workload cluster
+# =============================================================================
+# Synced into platform-pipeline-eks-cluster-dev by langchain-istio-dev
+# ArgoCD Application (manages-dev/langchain-istio-app.yaml).
+# Also owns the langchain Namespace (sync-wave 2, before secrets at wave 3).
+# ExternalSecrets are in secrets/ — deployed by langchain-secrets-dev app.
+# clickhouse-background-config is consumed by langsmith Helm chart (volumeMount).
+# Mirrors external: k8s/overlays/dev/langchain/
+# =============================================================================
+resources:
+  - ../../../base/langchain
+  - clickhouse-background-config.yaml
+  - clickhouse-system-log-config.yaml
+  - langsmith-destinationrule.yaml
+  - langsmith-virtualservice.yaml

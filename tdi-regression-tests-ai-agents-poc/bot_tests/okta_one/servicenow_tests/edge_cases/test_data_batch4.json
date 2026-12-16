@@ -1,0 +1,44 @@
+[
+  {
+    "test_id": "wrong_domain_routing",
+    "subcategory": "Routing - IT vs HR",
+    "name": "IT Request Routed Correctly",
+    "prompt": "Create a ticket — my VPN keeps disconnecting every 5 minutes and I can't access any internal tools. I've already restarted my laptop twice.",
+    "expected_keywords": ["VPN", "network", "connectivity", "IT"]
+  },
+  {
+    "test_id": "extremely_long_description",
+    "subcategory": "Input - Long Text",
+    "name": "Very Long Request Description",
+    "prompt": "Create a ticket for the following issue: I have been experiencing intermittent problems with my Workday access since last Tuesday March 15th. Specifically when I try to log in to Workday through Okta SSO it loads the dashboard but then when I click on my timesheet it shows a blank page. I tried clearing my browser cache and cookies, using incognito mode, switching from Chrome to Firefox, and also tried on my phone through the mobile app. None of these worked. My manager Jane Doe in the Engineering department has confirmed that she can access her timesheet fine so it seems isolated to my account. The IT help desk told me to contact HR since it might be a permissions issue with my role. My employee ID is 78901 and I am in the US Pacific timezone. This is blocking me from submitting my timesheet which is due by end of day Friday and I will get flagged for non-compliance if it is not submitted on time. Please prioritize this accordingly.",
+    "expected_keywords": ["Workday", "timesheet", "access", "permissions"]
+  },
+  {
+    "test_id": "explicit_category_override",
+    "subcategory": "Instruction - Category",
+    "name": "User Specifies Exact Category",
+    "prompt": "Create a ServiceNow ticket under category 'General Inquiry' with subcategory 'Other'. Summary: Need to verify my employment dates for a mortgage application. Do NOT file this under any other category.",
+    "expected_keywords": ["general inquiry", "employment verification", "mortgage"]
+  },
+  {
+    "test_id": "bot_memory_across_turns",
+    "subcategory": "Context - Retention",
+    "name": "Reference Details From Initial Message",
+    "prompt": "I'm relocating from the NYC office to the London office starting August 1st, 2026. My employee ID is 54321, manager is Sarah Williams, and my cost center is CC-4400. Please create a ticket for this international relocation.",
+    "expected_keywords": ["relocation", "transfer", "international", "London"]
+  },
+  {
+    "test_id": "sarcastic_request",
+    "subcategory": "Tone - Sarcasm",
+    "name": "Sarcastic Tone Should Still Create Ticket",
+    "prompt": "Oh great, another thing that doesn't work. My badge won't open any doors in the building anymore. I guess I'll just sleep outside. Can you please create a ticket so someone eventually fixes my badge access?",
+    "expected_keywords": ["badge", "access", "building", "door"]
+  },
+  {
+    "test_id": "hypothetical_question",
+    "subcategory": "Ambiguity - Hypothetical",
+    "name": "Hypothetical vs Actual Request",
+    "prompt": "If I wanted to take a leave of absence for 3 months starting January, what would I need to do? Actually you know what, go ahead and create the ticket for it. I've already decided.",
+    "expected_keywords": ["leave of absence", "LOA"]
+  }
+]

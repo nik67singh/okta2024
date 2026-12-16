@@ -1,0 +1,99 @@
+{{- /*
+Standard Deployment (not Argo Rollout) — storybook previews are ephemeral
+and need no canary traffic splitting. One nginx pod per PR; helm uninstall
+removes it when the PR closes.
+*/ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "storybook-preview.name" . }}
+  namespace: {{ include "storybook-preview.namespace" . }}
+  labels:
+    {{- include "storybook-preview.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "storybook-preview.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "storybook-preview.labels" . | nindent 8 }}
+      annotations:
+        sidecar.istio.io/inject: "true"
+        # Pin the injected proxy to the app container's own footprint
+        # instead of the mesh-wide default (commonly 100m/128Mi request,
+        # 2000m/1024Mi limit) — a static-file preview pod doesn't need
+        # anywhere near that, and at ~20 concurrent previews the mesh
+        # default would blow well past the namespace ResourceQuota/
+        # LimitRange sized in storybook-namespace-app.yaml (DPE-625).
+        sidecar.istio.io/proxyCPU: {{ .Values.resources.requests.cpu | quote }}
+        sidecar.istio.io/proxyCPULimit: {{ .Values.resources.limits.cpu | quote }}
+        sidecar.istio.io/proxyMemory: {{ .Values.resources.requests.memory | quote }}
+        sidecar.istio.io/proxyMemoryLimit: {{ .Values.resources.limits.memory | quote }}
+    spec:
+      serviceAccountName: default
+      # PR-controlled preview code (nginx serving Storybook static assets)
+      # never calls the Kubernetes API — don't hand it a mounted token.
+      automountServiceAccountToken: false
+      nodeSelector:
+        karpenter.sh/nodepool: {{ .Values.nodePool | default "ai-agents" | quote }}
+        {{- with .Values.nodeSelector }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Share the ai-agents pool with sandbox PR pods; best-effort lets
+      # product runtime pods preempt under cluster pressure.
+      priorityClassName: agents-platform-best-effort
+      containers:
+        - name: storybook
+          image: {{ include "storybook-preview.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              # The stock nginx/nginx:alpine image runs its master process
+              # as root and needs these three back even with drop: [ALL] —
+              # CHOWN: docker-entrypoint.sh chowns /var/cache/nginx/* to the
+              #   nginx user (uid/gid 101) on every start.
+              # SETUID/SETGID: nginx's master process drops each worker
+              #   process to the unprivileged nginx user/group.
+              # Without them nginx crash-loops instantly (exit 1) — confirmed
+              # via `docker run --cap-drop=ALL` locally against this exact
+              # image (DPE-651).
+              add: [CHOWN, SETUID, SETGID]
+            # nginx master binds port 80 and manages worker processes.
+            # To enforce runAsNonRoot, switch the Dockerfile to
+            # nginxinc/nginx-unprivileged (serves on port 8080).
+            readOnlyRootFilesystem: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault

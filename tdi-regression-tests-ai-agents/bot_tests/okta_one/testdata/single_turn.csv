@@ -1,0 +1,40 @@
+id,question,expected_keywords,expected_skill,category,description
+st_exp_01,How do I submit an expense report?,"workday,expense,submit",Expensepert,expense,Expense report submission flow
+st_exp_02,What is the per diem rate for domestic travel?,"per diem,rate,travel,meal",Expensepert,expense,Per diem rate lookup
+st_exp_03,Can I expense a home office monitor?,"home office,monitor,expense,policy,reimburse",Expensepert,expense,Home office equipment policy
+st_it_01,How do I reset my Okta password?,"password,reset,sign-in,account",Kota,it_support,Password reset steps
+st_it_02,My VPN is not connecting after I changed my password,"vpn,connect,password,network",Kota,it_support,VPN troubleshooting
+st_it_03,How do I request access to the AWS console?,"access,request,aws,admin",Kota,it_support,AWS access request
+st_hr_01,How many PTO days do I get as a new hire?,"pto,time off,days,leave,vacation",People Team Knowledge,hr,PTO policy for new hires
+st_hr_02,What is the parental leave policy?,"parental,leave,maternity,paternity,weeks",People Team Knowledge,hr,Parental leave details
+st_hr_03,How do I enroll in benefits?,"benefits,enroll,workday,open enrollment",People Team Knowledge,hr,Benefits enrollment process
+st_hr_04,Does a life event qualify me to switch health insurance outside of open enrollment?,"life event,health insurance,open enrollment,30 days,qualifying",People Team Knowledge,hr,Life event health insurance switch eligibility
+st_hr_05,How much is the 401k match at Okta?,"401k,match,quarter,year",People Team Knowledge,hr,401k employer match details
+st_hr_06,How do I request an employment verification letter?,"employment verification,letter,people portal,workday",People Team Knowledge,hr,Employment verification letter request
+st_hr_07,When is the wellness week?,"wellbeing week,december",People Team Knowledge,hr,Wellness/wellbeing week dates
+st_hr_08,What is the sick leave policy in India?,"sick leave,12 days,medical certificate",People Team Knowledge,hr,India sick leave policy
+st_hr_09,How do I enroll in the Employee Stock Purchase Plan?,"espp,e*trade,morgan stanley,stock",People Team Knowledge,hr,ESPP enrollment process
+st_hr_10,What expenses are eligible for OktaWell reimbursement?,"oktawell,wellbeing,reimbursement,eligible",People Team Knowledge,hr,OktaWell eligible expenses
+st_hr_11,When will I receive my bonus payment?,"bonus,payment,actively employed",People Team Knowledge,hr,Bonus payment timing
+st_hr_12,When is Delta Dental coverage effective?,"delta dental,2026",People Team Knowledge,hr,Delta Dental effective date
+st_hr_13,How do I change my preferred name in Workday?,"preferred name,workday",People Team Workday,hr,Preferred name change process
+st_hr_14,Can I keep my remote work profile if I change roles internally?,"remote,work profile,dynamic work,internal",People Team Knowledge,hr,Remote work profile retention on internal role change
+st_hr_15,How do I request a business travel letter?,"business travel,letter,mobility,pops",People Team Knowledge,hr,Business travel letter request
+st_hr_16,What is Okta's on-call pay policy?,"on-call,pay,shift",People Team Knowledge,hr,On-call pay policy
+st_hr_17,Can contractors receive Oktappreciate points?,"contractor,not eligible,points,oktappreciate",People Team Knowledge,hr,Contractor recognition eligibility
+st_hr_18,How do I submit a promotion nomination?,"promotion,nomination,people business partner",People Team Knowledge,hr,Promotion nomination process
+st_hr_19,Can my manager reopen my OARs self-review in Workday?,"oars,self-review,workday,manager",People Team Knowledge,hr,Reopening OARs self-review
+st_hr_20,How do I request a home location change?,"home location,change,people portal,approval",People Team Knowledge,hr,Home location change process
+st_hr_21,How does the I-9 reverification process work?,"i-9,reverification,authorized representative",People Team Knowledge,hr,I-9 reverification process
+st_hr_22,How do I withdraw from a training on the Okta Learning Portal?,"withdraw,learning portal,training",People Team Knowledge,hr,Training withdrawal process
+st_hr_23,Can I retake the Okta Voice survey after submitting it?,"survey,confidential,retake",People Team Knowledge,hr,Okta Voice survey retake policy
+st_hr_24,What is the fitness reimbursement benefit at Okta?,"oktawell,fitness,reimbursement,wellbeing",People Team Knowledge,hr,Fitness reimbursement via OktaWell
+st_hr_25,Can a compliance training deadline be extended if an employee is out sick?,"training,deadline,extension,30 days,return",People Team Knowledge,hr,Compliance training deadline extension for sick leave
+st_hr_26,What is the background check process for new hires at Okta?,"background check,senior director",People Team Knowledge,hr,Background check process
+st_hr_27,How do I update my government ID in Workday?,"government id,workday,mobility",People Team Knowledge,hr,Government ID change in Workday
+st_hr_28,Am I eligible for local holiday pay if traveling internationally on that holiday?,"holiday,pay,premium",People Team Knowledge,hr,Holiday pay eligibility during international travel
+st_hr_29,How do I reroute a new hire's onboarding tasks to a different manager?,"onboarding,reroute,reassign,people portal,pops",People Team Knowledge,hr,Rerouting onboarding tasks to alternate manager
+st_hr_30,Do I need an ESTA to travel from Ireland to the US for a work event?,"esta,visa waiver,personal capacity",People Team Knowledge,hr,ESTA requirement for Irish employees traveling to US
+st_hr_31,How do I change my Behavioral Interview Training registration to a different date?,"withdraw,learning portal,register,workshop",People Team Knowledge,hr,Changing training registration date
+st_hr_32,What is the process for requesting a one-time Oktappreciate point award?,"oktappreciate,one time,point request,servicenow,cost center",People Team Knowledge,hr,One-time Oktappreciate point request process
+st_hr_33,What health insurance subsidy does Okta provide for employees in Australia?,"health insurance,subsidy,medibank,australia",People Team Knowledge,hr,Australia health insurance subsidy details

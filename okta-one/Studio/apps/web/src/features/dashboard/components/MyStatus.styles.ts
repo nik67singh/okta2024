@@ -1,0 +1,162 @@
+import type { SxProps, Theme } from "@mui/material";
+import {
+  BorderColorDisplay,
+  HueNeutralWhite,
+  Spacing2,
+  Spacing3,
+  Spacing4,
+  Spacing5,
+  Spacing7,
+  Spacing9,
+} from "@okta/odyssey-design-tokens";
+
+export const myStatusStyles = {
+  card: {
+    backgroundColor: HueNeutralWhite,
+    border: 0,
+    borderRadius: "16px",
+    overflow: "hidden",
+  },
+  cards: {
+    display: "grid",
+    gridTemplateColumns: {
+      xs: "1fr",
+      md: "repeat(2, 1fr)",
+      lg: "repeat(4, 1fr)",
+    },
+  },
+  chart: {
+    alignSelf: "start",
+    blockSize: "5.875rem",
+    inlineSize: "5.875rem",
+    justifySelf: "center",
+    marginBlockStart: Spacing7,
+    overflow: "hidden",
+  },
+  chartLink: {
+    color: "inherit",
+    display: "block",
+    textDecoration: "none",
+  },
+  content: {
+    alignItems: "start",
+    display: "grid",
+    columnGap: {
+      xs: Spacing4,
+      xl: `clamp(${Spacing4}, calc(100cqi - 17.9375rem), calc(${Spacing9} + ${Spacing3}))`,
+    },
+    gridTemplateColumns: "5.875rem minmax(0, 1fr)",
+    minBlockSize: "9rem",
+    padding: {
+      xs: `${Spacing4} 0 0`,
+      xl: `0 0 0 ${Spacing7}`,
+    },
+  },
+  fillCard: {
+    blockSize: "100%",
+    display: "flex",
+    flexDirection: "column",
+  },
+  header: {
+    borderBottom: `1px solid ${BorderColorDisplay}`,
+    padding: Spacing5,
+    "& > *": { margin: 0 },
+    "& h3": { fontSize: "1.25rem", lineHeight: "1.5rem" },
+  },
+  myStatusHeader: {
+    paddingBlock: "11px",
+    "& h3": {
+      color: "#1A1D23",
+      fontFamily: "Inter, sans-serif",
+      fontSize: "20px",
+      fontWeight: 400,
+      letterSpacing: "-0.15px",
+      lineHeight: "28px",
+    },
+  },
+  panel: {
+    borderBottom: { xs: `1px solid ${BorderColorDisplay}`, lg: 0 },
+    borderRight: { xs: 0, md: `1px solid ${BorderColorDisplay}` },
+    minWidth: 0,
+    padding: {
+      xs: Spacing4,
+      xl: `${Spacing4} ${Spacing5}`,
+    },
+    containerType: "inline-size",
+    "&:nth-of-type(2n)": {
+      borderRight: { md: 0, lg: `1px solid ${BorderColorDisplay}` },
+    },
+    "&:last-child": { borderBottom: 0, borderRight: 0 },
+  },
+  panelHeading: {
+    margin: 0,
+    "& h4": {
+      color: "#1A1D23",
+      fontFamily: "Inter, sans-serif",
+      fontSize: "16px",
+      fontWeight: 700,
+      letterSpacing: "-0.15px",
+      lineHeight: "19px",
+    },
+  },
+  shimmerLegend: {
+    display: "flex",
+    flexDirection: "column",
+    gap: Spacing3,
+  },
+  shimmerDonut: {
+    blockSize: "5rem",
+    borderRadius: "50%",
+    inlineSize: "5rem",
+    justifySelf: "center",
+    overflow: "hidden",
+    "& > *": { borderRadius: "50%" },
+  },
+  state: {
+    alignItems: "center",
+    display: "flex",
+    flexDirection: "column",
+    gap: Spacing3,
+    justifyContent: "center",
+    minBlockSize: "12rem",
+  },
+  statusList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: Spacing3,
+    inlineSize: "100%",
+    minWidth: 0,
+    "& p": {
+      lineHeight: 1.25,
+      marginBlock: 0,
+    },
+  },
+  statusLink: {
+    alignItems: "center",
+    color: "inherit",
+    display: "grid",
+    gap: Spacing2,
+    gridTemplateColumns: "0.6rem minmax(0, 1fr) auto",
+    minWidth: 0,
+    textDecoration: "none",
+    width: "100%",
+  },
+  statusRow: {
+    alignItems: "center",
+    display: "grid",
+    gap: Spacing2,
+    gridTemplateColumns: "0.6rem minmax(0, 1fr) auto",
+    minWidth: 0,
+    width: "100%",
+  },
+  statusValue: {
+    color: "#1A1D23",
+    fontSize: "1rem",
+    fontWeight: 700,
+    inlineSize: "2.5rem",
+    justifySelf: "center",
+    lineHeight: 1.25,
+    paddingInlineStart: Spacing2,
+    textAlign: "center",
+  },
+} satisfies Record<string, SxProps<Theme>>;

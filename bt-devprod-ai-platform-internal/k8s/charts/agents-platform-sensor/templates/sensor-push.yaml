@@ -1,0 +1,750 @@
+{{- /*
+Per-product push Sensor. Loops over .Values.products (loaded from products.yaml)
+and emits one Sensor per product whose `sensor.enabled` is not explicitly
+false.
+
+Tag patterns (plain semver — matches agents-pipeline-deploy.detect-environment):
+  refs/tags/v<MAJOR>.<MINOR>.<PATCH>-rc<N>   → uat
+  refs/tags/v<MAJOR>.<MINOR>.<PATCH>         → prod  (no -rc)
+
+Repo filter (body.repository.full_name) prevents cross-product tag collisions
+when multiple products share the same v<sem> pattern.
+
+Keep github-webhook-redeliver-config repos[] in sync when adding a product
+(or additionalRepos / tagPrefix / componentTags).
+*/ -}}
+{{- /*
+$repoCounts: number of enabled, NON-multi-repo products per GitHub repo. A repo
+with 2+ such products is "shared" (e.g. okta-one + okta-one-studio on
+atko-bt/okta-one). On a shared repo, push handling splits by ref type:
+  - TAG pushes (uat/prod releases): each product's own <slug>-push Sensor (below)
+    matches its tagPrefix and submits its deploy DIRECTLY — unchanged from before
+    the router existed (tags are already unambiguous, so no net-diff is needed).
+  - BRANCH (dev) pushes: ONE repo-level <rootSlug>-branch-push Sensor +
+    agents-pipeline-push-router (net-diff fan-out) decides which product(s) to
+    deploy. This is the only path with multi-product ambiguity.
+Mirrors the $repoCounts gate in sensor-pr.yaml. Multi-repo products
+(additionalRepos set) push-trigger on their image repos, not the chart repo, so
+they're excluded from the count and always keep their own Sensor.
+*/ -}}
+{{- $repoCounts := dict -}}
+{{- range $product := .Values.products -}}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) -}}
+{{- $isMR := gt (len ($product.additionalRepos | default list)) 0 -}}
+{{- if and (eq $enabled "true") (not $isMR) -}}
+{{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo -}}
+{{- $count := index $repoCounts $repo | default 0 | int -}}
+{{- $_ := set $repoCounts $repo (add $count 1) -}}
+{{- end -}}
+{{- end -}}
+{{- range $product := .Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) }}
+{{- if eq $enabled "true" }}
+{{- $primaryBranch := include "agents-platform-sensor.primaryBranch" (dict "Values" $.Values "product" $product) }}
+{{- $workflowTemplate := include "agents-platform-sensor.workflowTemplate" (dict "Values" $.Values "product" $product) }}
+{{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo }}
+{{- /*
+$tagPrefix is empty for products with sole ownership of a repo (plain semver
+tags `v<sem>` / `v<sem>-rc<n>`). Set per-product in products.yaml when two
+products share a repo (e.g. okta-one-studio's `tagPrefix: studio-`). The
+prefix is interpolated literally into both the body.ref filter regex AND the
+env-detection dataTemplates — keep prefix values regex-safe (alphanumerics
+plus `-` and `_`; no `.` `*` `+` etc).
+*/ -}}
+{{- $tagPrefix := include "agents-platform-sensor.tagPrefix" $product }}
+{{- /*
+$additionalRepos: image-producing repos for multi-repo products (e.g. UDP RAG).
+When set, the primary `repo` is treated as a chart-only repo and does NOT get
+a CI trigger — ArgoCD syncs it directly via manually authored Applications.
+Each additional repo gets its own dependency + trigger so pushes to any image
+repo independently trigger a kaniko build.
+*/ -}}
+{{- $additionalRepos := $product.additionalRepos | default list -}}
+{{- $isMultiRepo := gt (len $additionalRepos) 0 -}}
+{{- /*
+$isShared: this product shares its GitHub repo with another enabled product
+(e.g. okta-one + okta-one-studio on atko-bt/okta-one).
+
+Push routing by ref type:
+  - TAGS (uat/prod releases): handled HERE by this per-product Sensor, exactly
+    as before the router existed. Tag patterns are tagPrefix-scoped and mutually
+    exclusive across products (v* → okta-one, studio-v* → studio), so each tag
+    fires exactly one product's Sensor → submits that product's deploy DIRECTLY
+    (no router, no GitHub-token dependency). This preserves the battle-tested
+    uat/prod tag-deploy path untouched.
+  - BRANCH (dev push) on a SHARED repo: NOT handled here — the branch ref is
+    omitted from this Sensor's body.ref when $isShared. Branch pushes route
+    through the repo-level <rootSlug>-branch-push Sensor + agents-pipeline-push-
+    router at the bottom of this file, which computes the authoritative net diff
+    (Compare API before...after) and fans out only to touched products. This is
+    the only path that needed fixing (the multi-product dev-deploy ambiguity).
+
+Standalone repos (count 1) and multi-repo products are NOT shared, so their
+single per-product Sensor keeps handling BOTH branch and tags directly.
+*/ -}}
+{{- $isShared := and (not $isMultiRepo) (ge (index $repoCounts $repo | int) 2) -}}
+{{- /*
+DPE-567: reject two componentTags prefixes that normalize to the same scope id
+(e.g. `ui-`, `ui_`, `UI-` all → `ui`). They would emit duplicate dependency /
+trigger names and `conditions:` could not uniquely select a scope — a silent
+bad render. Fail at render instead. (componentScopeId also validates each
+prefix's charset.) Runs once per product; no-op when componentTags is unset.
+*/ -}}
+{{- $seen := dict -}}
+{{- range $ct := ($product.componentTags | default list) -}}
+{{- $sid := include "agents-platform-sensor.componentScopeId" $ct.prefix -}}
+{{- if hasKey $seen $sid }}{{ fail (printf "componentTags prefixes %q and %q both normalize to scope id %q" (index $seen $sid) $ct.prefix $sid) }}{{- end -}}
+{{- $_ := set $seen $sid $ct.prefix -}}
+{{- end -}}
+
+{{ "\n" }}---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $product.slug }}-push
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    {{- include "agents-platform-sensor.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+spec:
+  eventBusName: default
+
+  dependencies:
+    {{- if $isMultiRepo }}
+    {{- /*
+    Multi-repo product (e.g. UDP RAG): one dependency per image-producing repo.
+    The primary `repo` is the chart-only repo and is intentionally excluded from
+    CI triggers — ArgoCD syncs it directly via manually authored Applications.
+    Image repos in `additionalRepos` each get their own dependency so a push to
+    any one of them independently triggers a kaniko build for that repo only.
+    No path filter needed — each additionalRepo has exactly one product.
+    */ -}}
+    {{- range $watchRepo := $additionalRepos }}
+    - name: {{ $product.slug }}-{{ $watchRepo | base }}-push
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - push
+          - path: body.ref
+            type: string
+            value:
+              - {{ printf "^refs/heads/%s$" $primaryBranch | quote }}
+              - {{ printf "^refs/tags/%sv[0-9]+\\.[0-9]+\\.[0-9]+-rc[0-9]+$" $tagPrefix | quote }}
+              - {{ printf "^refs/tags/%sv[0-9]+\\.[0-9]+\\.[0-9]+$" $tagPrefix | quote }}
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $watchRepo | quote }}
+    {{- end }}
+    {{- else }}
+    {{- /* Standard single-repo product — unchanged behavior */}}
+    - name: {{ $product.slug }}-push
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - push
+          - path: body.ref
+            type: string
+            value:
+              # Anchored with ^...$ — Argo Events evaluates type:string as
+              # regex, so without anchors `refs/heads/main` substring-matches
+              # any branch starting with "main" (e.g. `main-pull-akash`),
+              # firing CD on feature branches and routing them to prod via
+              # the env-detection template's else-default below. Mirrors the
+              # external chart's pattern.
+              {{- if not $isShared }}
+              # Branch (dev) push — only for non-shared repos. On SHARED repos the
+              # branch push is handled by the <rootSlug>-branch-push router Sensor
+              # below; this per-product Sensor stays tag-only so it never fires a
+              # dev deploy for the wrong product.
+              - {{ printf "^refs/heads/%s$" $primaryBranch | quote }}
+              {{- end }}
+              # Tag releases (uat/prod) — tagPrefix-scoped, mutually exclusive
+              # across products sharing a repo. Always direct-deploy (no router).
+              - {{ printf "^refs/tags/%sv[0-9]+\\.[0-9]+\\.[0-9]+-rc[0-9]+$" $tagPrefix | quote }}
+              - {{ printf "^refs/tags/%sv[0-9]+\\.[0-9]+\\.[0-9]+$" $tagPrefix | quote }}
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+        {{- /*
+        No path-filter `exprs` here anymore. It was only ever non-empty for
+        shared-repo products to disambiguate a BRANCH push between a root and a
+        sub-product. That decision now lives in the agents-pipeline-push-router
+        (authoritative net diff), and this per-product Sensor is TAG-ONLY on
+        shared repos — tags bypass path filtering by definition. Standalone /
+        multi-repo products never had a sibling to disambiguate against, so they
+        never rendered an exprs block either.
+        */}}
+    {{- /*
+    Per-service release-tag scopes (products.yaml `componentTags`, DPE-567). One
+    tag-only dependency per scope, matching `<prefix>v<sem>` / `<prefix>v<sem>-rc<n>`.
+    Its trigger (below) submits a deploy scoped to the entry's `services:` via the
+    `services-scope` parameter. Additive — the base `<slug>-push` dependency above
+    still matches bare `v*` tags and deploys ALL services. Prefixes are disjoint
+    from the bare pattern by anchoring (`^refs/tags/<prefix>v` vs `^refs/tags/v`),
+    so a `ui-v*` tag fires ONLY this dependency, never the base one.
+    */ -}}
+    {{- range $ct := ($product.componentTags | default list) }}
+    {{- $scopeId := include "agents-platform-sensor.componentScopeId" $ct.prefix }}
+    - name: {{ $product.slug }}-push-{{ $scopeId }}
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - push
+          - path: body.ref
+            type: string
+            value:
+              - {{ printf "^refs/tags/%sv[0-9]+\\.[0-9]+\\.[0-9]+-rc[0-9]+$" $ct.prefix | quote }}
+              - {{ printf "^refs/tags/%sv[0-9]+\\.[0-9]+\\.[0-9]+$" $ct.prefix | quote }}
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+    {{- end }}
+    {{- end }}
+
+  triggers:
+    {{- if $isMultiRepo }}
+    {{- /*
+    Multi-repo triggers: one trigger per image repo, each with `conditions:`
+    set to its own dependency name. Without `conditions:`, Argo Events would
+    require ALL dependencies to fire before triggering — we need each repo to
+    trigger independently.
+    */ -}}
+    {{- range $watchRepo := $additionalRepos }}
+    {{- $depName := printf "%s-%s-push" $product.slug ($watchRepo | base) }}
+    - template:
+        name: {{ $product.slug }}-{{ $watchRepo | base }}-cd-push
+        conditions: {{ $depName }}
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $product.slug }}-cd-
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: {{ $workflowTemplate }}
+                  product: {{ $product.slug }}
+                  repository: {{ $product.slug }}
+                  trigger: push
+                  environment: ""
+                annotations:
+                  commit-timestamp: ""
+              spec:
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: {{ $workflowTemplate }}
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: event-type        # parameters[0]
+                      value: push
+                    - name: pr-number         # parameters[1]
+                      value: ""
+                    - name: revision          # parameters[2]
+                      value: ""
+                    - name: branch            # parameters[3]
+                      value: ""
+                    - name: repo-url          # parameters[4]
+                      value: {{ printf "https://github.com/%s.git" $watchRepo | quote }}
+                    - name: before-revision   # parameters[5]
+                      value: ""
+                    - name: actor             # parameters[6]
+                      value: ""
+                    - name: product           # parameters[7]
+                      value: {{ $product.slug | quote }}
+                    - name: repo              # parameters[8]
+                      value: {{ $watchRepo | quote }}
+                    - name: ci-path           # parameters[9]
+                      value: ""
+                    - name: env               # parameters[10]
+                      value: ""
+                    - name: slack-webhook-slug  # parameters[11]
+                      value: {{ include "agents-platform-sensor.slackWebhookSlug" $product | quote }}
+          parameters:
+            - src:
+                dependencyName: {{ $depName }}
+                dataKey: body.after
+              dest: spec.arguments.parameters.2.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataKey: body.ref
+              dest: spec.arguments.parameters.3.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataKey: body.before
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.author .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.pusher.name {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.6.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}{{ $product.slug }}-cd-dev-{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}{{ $product.slug }}-cd-uat-{{ "{{" }} else if hasPrefix "refs/tags/{{ $tagPrefix }}v" .Input.body.ref {{ "}}" }}{{ $product.slug }}-cd-prod-{{ "{{" }} else {{ "}}" }}{{ $product.slug }}-cd-unknown-{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.generateName
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}dev{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}uat{{ "{{" }} else if hasPrefix "refs/tags/{{ $tagPrefix }}v" .Input.body.ref {{ "}}" }}prod{{ "{{" }} else {{ "}}" }}unknown{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.labels.environment
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}dev{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}uat{{ "{{" }} else if hasPrefix "refs/tags/{{ $tagPrefix }}v" .Input.body.ref {{ "}}" }}prod{{ "{{" }} else {{ "}}" }}unknown{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.10.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.timestamp {{ "}}" }}{{ "{{" }} (toDate "2006-01-02T15:04:05Z07:00" .Input.body.head_commit.timestamp).Unix | toString {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.repository.pushed_at | toString {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.annotations.commit-timestamp
+    {{- end }}
+    {{- else }}
+    {{- /* Standard single-repo product — unchanged behavior */}}
+    - template:
+        name: {{ $product.slug }}-cd-push
+        {{- /*
+        With componentTags (DPE-567) this Sensor has 2+ dependencies. Argo Events
+        fires a trigger only when ALL its dependencies are satisfied unless
+        `conditions:` scopes it to one — so pin the base trigger to its own
+        dependency, else a bare `v*` push (which never satisfies the `ui-` dep)
+        would never fire. No-op when there are no componentTags (single dep).
+        */}}
+        {{- if ($product.componentTags | default list) }}
+        conditions: {{ $product.slug }}-push
+        {{- end }}
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $product.slug }}-cd-      # Overridden below with env suffix
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: {{ $workflowTemplate }}
+                  product: {{ $product.slug }}
+                  repository: {{ $product.slug }}
+                  trigger: push
+                  environment: ""                          # Overridden below
+                annotations:
+                  commit-timestamp: ""                     # Overridden below
+              spec:
+                # Entrypoint MUST match the deploy template's `entrypoint: main`.
+                # `deploy` was a stale value from an earlier draft and caused
+                # `template reference agents-pipeline-deploy.deploy not found`
+                # at workflow submit time.
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: {{ $workflowTemplate }}
+                  clusterScope: true
+                arguments:
+                  # Parameter list MUST match agents-pipeline-deploy.yaml's
+                  # `arguments.parameters` order — Argo Workflows merges by
+                  # name but the positional `parameters[N].value` injections
+                  # below depend on this exact order. `event-type` and `repo`
+                  # have no defaults in the template and MUST be set here or
+                  # the workflow submit fails with `InvalidArgument`. Mirrors
+                  # external's litellm-infra-external/k8s/base/apps/
+                  # agents-platform-sensor/templates/sensor-push.yaml.
+                  parameters:
+                    - name: event-type        # parameters[0]
+                      value: push
+                    - name: pr-number         # parameters[1]
+                      value: ""
+                    - name: revision          # parameters[2]  ← body.after (commit SHA)
+                      value: ""
+                    - name: branch            # parameters[3]  ← body.ref (refs/heads/<name>)
+                      value: ""
+                    - name: repo-url          # parameters[4]
+                      value: {{ printf "https://github.com/%s.git" $repo | quote }}
+                    - name: before-revision   # parameters[5]  ← body.before (prev SHA)
+                      value: ""
+                    - name: actor             # parameters[6]  ← author email / pusher name
+                      value: ""
+                    - name: product           # parameters[7]
+                      value: {{ $product.slug | quote }}
+                    - name: repo              # parameters[8]
+                      value: {{ $repo | quote }}
+                    # ci-path: subdir of the repo holding this product's
+                    # cicd/ci.yaml + sources. Empty for repo-root products
+                    # (most). Set by products.yaml `path:` field for
+                    # sub-products that share a repo with their parent
+                    # (e.g. okta-one-studio at `Studio` inside okta-one).
+                    - name: ci-path           # parameters[9]
+                      value: {{ $product.path | default "" | quote }}
+                    # env: dev | uat | prod | unknown. Computed below from
+                    # body.ref using the same branch/tag → env mapping the
+                    # setup task does at runtime. Required by the deploy
+                    # template's workflow-level mutex
+                    # `<product>-cd-<env>` which serializes back-to-back
+                    # deploys to the same env (Image Updater race fix —
+                    # see comment in agents-pipeline-deploy.yaml).
+                    - name: env               # parameters[10]
+                      value: ""
+                    # slack-webhook-slug: SM/K8s Secret suffix for the deploy
+                    # notification webhook. Defaults to the product slug;
+                    # sub-products sharing okta-one's channel override via
+                    # products.yaml `slack.webhookSlug`.
+                    - name: slack-webhook-slug  # parameters[11]
+                      value: {{ include "agents-platform-sensor.slackWebhookSlug" $product | quote }}
+          parameters:
+            # revision: workflow parameters[2]
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataKey: body.after
+              dest: spec.arguments.parameters.2.value
+            # branch: workflow parameters[3]
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataKey: body.ref
+              dest: spec.arguments.parameters.3.value
+            # before-revision: workflow parameters[5]
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataKey: body.before
+              dest: spec.arguments.parameters.5.value
+            # actor: workflow parameters[6]. Prefer the head_commit author
+            # email (deterministic, same value GH writes to git log); fall
+            # back to pusher.name when missing (e.g. force-pushes that drop
+            # head_commit). Used by setup for bot detection.
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.author .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.pusher.name {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.6.value
+            # generateName: env-suffixed for UI visibility. Detection:
+            #   refs/heads/<primaryBranch>           → dev
+            #   ref contains "-rc"                   → uat
+            #   refs/tags/<tagPrefix>v...            → prod
+            #   anything else                        → unknown (fails loud
+            #                                          rather than silently
+            #                                          defaulting to prod)
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}{{ $product.slug }}-cd-dev-{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}{{ $product.slug }}-cd-uat-{{ "{{" }} else if hasPrefix "refs/tags/{{ $tagPrefix }}v" .Input.body.ref {{ "}}" }}{{ $product.slug }}-cd-prod-{{ "{{" }} else {{ "}}" }}{{ $product.slug }}-cd-unknown-{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.generateName
+            # environment label — unknown is a sentinel that fails loud
+            # downstream rather than silently treating an unrecognized ref
+            # as prod (which the previous else-default did).
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}dev{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}uat{{ "{{" }} else if hasPrefix "refs/tags/{{ $tagPrefix }}v" .Input.body.ref {{ "}}" }}prod{{ "{{" }} else {{ "}}" }}unknown{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.labels.environment
+            # env workflow parameter — same dataTemplate as the label above,
+            # piped into spec.arguments.parameters[10] so the deploy
+            # template's workflow-level mutex `<product>-cd-<env>` can
+            # reference it at submission time. (Argo Events parameters[]
+            # entries support only one `dest:` each, so we duplicate the
+            # template rather than fan out from a single source.)
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}dev{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}uat{{ "{{" }} else if hasPrefix "refs/tags/{{ $tagPrefix }}v" .Input.body.ref {{ "}}" }}prod{{ "{{" }} else {{ "}}" }}unknown{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.10.value
+            # commit-timestamp: RFC3339 → Unix epoch (kube-state-metrics CRSM
+            # parses as float; toString avoids strconv.ParseFloat errors).
+            - src:
+                dependencyName: {{ $product.slug }}-push
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.timestamp {{ "}}" }}{{ "{{" }} (toDate "2006-01-02T15:04:05Z07:00" .Input.body.head_commit.timestamp).Unix | toString {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.repository.pushed_at | toString {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.annotations.commit-timestamp
+    {{- /*
+    Per-service scope triggers (products.yaml `componentTags`, DPE-567). One CD
+    trigger per scope, `conditions:`-pinned to its own <slug>-push-<id> dependency
+    (tag-only) so it fires solely on that scope's `<prefix>v*` tags. Identical to
+    the base trigger except: (a) the workflow carries a static `services-scope`
+    parameter (comma-joined `services:`) so the deploy pipeline builds/deploys
+    ONLY those services; (b) env/generateName dataTemplates key off `$ct.prefix`
+    (e.g. `refs/tags/ui-v…`) instead of the product `$tagPrefix`. rc → uat, plain
+    → prod, same as the base. Mirrors the multi-repo per-image-repo trigger loop.
+    */ -}}
+    {{- range $ct := ($product.componentTags | default list) }}
+    {{- $scopeId := include "agents-platform-sensor.componentScopeId" $ct.prefix }}
+    {{- $depName := printf "%s-push-%s" $product.slug $scopeId }}
+    {{- /* Fail closed: an empty/missing `services:` would `join` to "", which the
+    deploy pipeline reads as a FULL-product release — the opposite of a scoped tag.
+    Require at least one ci.yaml service name at render time. */ -}}
+    {{- $svcs := $ct.services | default list }}
+    {{- if not $svcs }}{{- fail (printf "componentTags scope %q must list at least one ci.yaml service name" $ct.prefix) }}{{- end }}
+    - template:
+        name: {{ $product.slug }}-cd-push-{{ $scopeId }}
+        conditions: {{ $depName }}
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $product.slug }}-cd-      # Overridden below with env+scope suffix
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: {{ $workflowTemplate }}
+                  product: {{ $product.slug }}
+                  repository: {{ $product.slug }}
+                  trigger: push
+                  environment: ""                          # Overridden below
+                  services-scope: {{ $scopeId | quote }}   # UI/observability marker
+                annotations:
+                  commit-timestamp: ""                     # Overridden below
+              spec:
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: {{ $workflowTemplate }}
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: event-type        # parameters[0]
+                      value: push
+                    - name: pr-number         # parameters[1]
+                      value: ""
+                    - name: revision          # parameters[2]  ← body.after (commit SHA)
+                      value: ""
+                    - name: branch            # parameters[3]  ← body.ref (refs/tags/<prefix>v…)
+                      value: ""
+                    - name: repo-url          # parameters[4]
+                      value: {{ printf "https://github.com/%s.git" $repo | quote }}
+                    - name: before-revision   # parameters[5]  ← body.before (prev SHA)
+                      value: ""
+                    - name: actor             # parameters[6]  ← author email / pusher name
+                      value: ""
+                    - name: product           # parameters[7]
+                      value: {{ $product.slug | quote }}
+                    - name: repo              # parameters[8]
+                      value: {{ $repo | quote }}
+                    - name: ci-path           # parameters[9]
+                      value: {{ $product.path | default "" | quote }}
+                    - name: env               # parameters[10]
+                      value: ""
+                    - name: slack-webhook-slug  # parameters[11]
+                      value: {{ include "agents-platform-sensor.slackWebhookSlug" $product | quote }}
+                    # services-scope: parameters[12]. Comma-joined ci.yaml service
+                    # names this tag deploys (e.g. "frontend"). STATIC (known at
+                    # render time from the componentTags entry) — the deploy
+                    # setup step filters the ci.yaml services list to this subset.
+                    - name: services-scope    # parameters[12]
+                      value: {{ join "," $svcs | quote }}
+          parameters:
+            - src:
+                dependencyName: {{ $depName }}
+                dataKey: body.after
+              dest: spec.arguments.parameters.2.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataKey: body.ref
+              dest: spec.arguments.parameters.3.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataKey: body.before
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.author .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.pusher.name {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.6.value
+            # generateName — env+scope-suffixed. A component tag is never the
+            # primary branch, so the dev arm is unreachable but kept for parity.
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}{{ $product.slug }}-cd-dev-{{ $scopeId }}-{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}{{ $product.slug }}-cd-uat-{{ $scopeId }}-{{ "{{" }} else if hasPrefix "refs/tags/{{ $ct.prefix }}v" .Input.body.ref {{ "}}" }}{{ $product.slug }}-cd-prod-{{ $scopeId }}-{{ "{{" }} else {{ "}}" }}{{ $product.slug }}-cd-unknown-{{ $scopeId }}-{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.generateName
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}dev{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}uat{{ "{{" }} else if hasPrefix "refs/tags/{{ $ct.prefix }}v" .Input.body.ref {{ "}}" }}prod{{ "{{" }} else {{ "}}" }}unknown{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.labels.environment
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if eq .Input.body.ref "refs/heads/{{ $primaryBranch }}" {{ "}}" }}dev{{ "{{" }} else if contains "-rc" .Input.body.ref {{ "}}" }}uat{{ "{{" }} else if hasPrefix "refs/tags/{{ $ct.prefix }}v" .Input.body.ref {{ "}}" }}prod{{ "{{" }} else {{ "}}" }}unknown{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.10.value
+            - src:
+                dependencyName: {{ $depName }}
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.timestamp {{ "}}" }}{{ "{{" }} (toDate "2006-01-02T15:04:05Z07:00" .Input.body.head_commit.timestamp).Unix | toString {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.repository.pushed_at | toString {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: metadata.annotations.commit-timestamp
+    {{- end }}
+    {{- end }}
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}
+
+{{- /* ===========================================================================
+Shared-repo BRANCH PUSH Sensor — one per repo with 2+ enabled (non-multi-repo)
+products. Handles ONLY the primary-branch (dev) push; tag releases are handled
+directly by the per-product <slug>-push Sensors above (unchanged uat/prod path).
+Fires agents-pipeline-push-router, which computes the authoritative net diff
+(GitHub Compare API before...after) and submits ONLY the touched products'
+agents-pipeline-deploy workflows — eliminating the multi-product dev-deploy
+ambiguity with no merge-strategy caveats. Mirrors the shared-repo PR Sensor in
+sensor-pr.yaml.
+=========================================================================== */ -}}
+{{- range $repo, $count := $repoCounts }}
+{{- if ge ($count | int) 2 }}
+{{- $rootSlug := include "agents-platform-sensor.repoRootProductSlug" (dict "Values" $.Values "repo" $repo) }}
+{{- /*
+Branch set only — this Sensor fires exclusively on primary-branch (dev) pushes.
+Tag releases are matched by the per-product <slug>-push Sensors above, so they
+are intentionally absent from this filter.
+*/ -}}
+{{- $branchSet := dict }}
+{{- range $product := $.Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) }}
+{{- $isMR := gt (len ($product.additionalRepos | default list)) 0 }}
+{{- if and (eq $product.repo $repo) (eq $enabled "true") (not $isMR) }}
+{{- $branch := include "agents-platform-sensor.primaryBranch" (dict "Values" $.Values "product" $product) }}
+{{- $_ := set $branchSet $branch true }}
+{{- end }}
+{{- end }}
+
+{{ "\n" }}---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $rootSlug }}-branch-push
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    product: {{ $rootSlug | quote }}
+    repository: {{ $rootSlug | quote }}
+    {{- range $k, $v := $.Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  eventBusName: default
+
+  dependencies:
+    - name: {{ $rootSlug }}-branch-push
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - push
+          - path: body.ref
+            type: string
+            value:
+              {{- /* Branch (dev) refs only — tags handled by per-product Sensors. */}}
+              {{- range $branch, $_ := $branchSet }}
+              - {{ printf "^refs/heads/%s$" $branch | quote }}
+              {{- end }}
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+
+  triggers:
+    - template:
+        name: {{ $rootSlug }}-branch-push-dispatch
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $rootSlug }}-cd-dispatch-
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: agents-pipeline-push-router
+                  product: {{ $rootSlug }}
+                  repository: {{ $rootSlug }}
+                  trigger: push
+              spec:
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: agents-pipeline-push-router
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: event-type          # parameters[0]
+                      value: push
+                    - name: repo                # parameters[1]
+                      value: {{ $repo | quote }}
+                    - name: repo-url            # parameters[2]
+                      value: {{ printf "https://github.com/%s.git" $repo | quote }}
+                    - name: products-json       # parameters[3]
+                      value: {{ include "agents-platform-sensor.repoProductsPushJson" (dict "Values" $.Values "repo" $repo) | quote }}
+                    - name: revision            # parameters[4]  ← body.after
+                      value: ""
+                    - name: branch              # parameters[5]  ← body.ref
+                      value: ""
+                    - name: before-revision     # parameters[6]  ← body.before
+                      value: ""
+                    - name: actor               # parameters[7]  ← author email / pusher.name
+                      value: ""
+                    - name: commit-timestamp    # parameters[8]  ← head_commit ts → epoch
+                      value: ""
+          parameters:
+            - src:
+                dependencyName: {{ $rootSlug }}-branch-push
+                dataKey: body.after
+              dest: spec.arguments.parameters.4.value
+            - src:
+                dependencyName: {{ $rootSlug }}-branch-push
+                dataKey: body.ref
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: {{ $rootSlug }}-branch-push
+                dataKey: body.before
+              dest: spec.arguments.parameters.6.value
+            - src:
+                dependencyName: {{ $rootSlug }}-branch-push
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.author .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.pusher.name {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.7.value
+            - src:
+                dependencyName: {{ $rootSlug }}-branch-push
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.timestamp {{ "}}" }}{{ "{{" }} (toDate "2006-01-02T15:04:05Z07:00" .Input.body.head_commit.timestamp).Unix | toString {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.repository.pushed_at | toString {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.8.value
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}

@@ -1,0 +1,116 @@
+# Default values for worker (generic headless worker chart).
+# Values are overridden by the products-driven services AppSet. Never hardcode
+# product-specific values here — the chart is shared across all products.
+#
+# Required: name (app identifier; used for namespace default, labels, resource names).
+
+# App identity (set by appset-plugin per service)
+name: ""              # e.g. "udp-rag-permission-worker"
+namespace: ""         # defaults to name; appset-plugin sets to product slug
+nameOverride: ""
+fullnameOverride: ""
+
+# Product slug (from products.yaml). Set explicitly by the appset-plugin so
+# every chart resource carries a `product: <slug>` label.
+product: ""
+
+# Image. ECR registry patched per overlay.
+image:
+  repository: REPLACE_ECR_REGISTRY/worker
+  # tag: set by Argo CD Image Updater (helm parameter image.tag)
+  pullPolicy: Always
+
+# serviceAccount.annotations: extra annotations on the ServiceAccount.
+# Typical use: custom labels, future IRSA role ARN if Pod Identity is not used.
+serviceAccount:
+  annotations: {}
+
+# Entrypoint override. Required for images that have no default CMD/ENTRYPOINT
+# (e.g. multi-service images like rag-connectors where the worker command must
+# be supplied explicitly — otherwise the container exits immediately).
+command: []    # e.g. [python, -m, permission_sync.worker]
+args: []       # e.g. [--config, /etc/config.yaml]
+
+# Replicas. Workers are typically single-replica unless explicitly scaled out.
+replicas: 1
+
+# Resources
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+# Secrets configuration.
+# secrets.envFromSm: true → ExternalSecret uses dataFrom.extract on .Values.secretKey,
+# bulk-loading every JSON property of the SM blob as env vars via envFrom.
+# extraSecretKeys → individually mapped SM properties injected as named env vars.
+# At least one must be set for an ExternalSecret to be rendered.
+secrets:
+  envFromSm: false
+
+# AWS Secrets Manager key for ExternalSecret.
+# AppSet injects: ai-platform-internal/<env>/<product>/<service-name>
+secretKey: ""
+
+# Extra secrets from AWS Secrets Manager injected as named env vars.
+# Each entry: envVar (env var name), secretKey (k8s secret key), smKey (SM secret name), smProperty (SM key property).
+extraSecretKeys: []
+
+# AWS Secrets Manager store reference.
+secretStoreRef:
+  name: aws-secrets-manager
+  # Defaults to the shared cluster-wide store. The services AppSet overrides
+  # this to `SecretStore` per env for products migrated to a namespace-scoped
+  # store (DPE-493); unset renders stay on ClusterSecretStore (backward compat).
+  kind: ClusterSecretStore
+
+# App env vars (key-value pairs passed as plain env vars).
+env: {}
+
+# Extra envFrom sources (configmaps, additional secretRefs, downward API, etc.)
+extraEnvFrom: []
+
+# Extra annotations added to the pod template.
+podAnnotations: {}
+
+# Istio sidecar injection. Workers participate in mTLS for outbound mesh calls.
+# Set to 'false' if the worker makes no mesh-internal calls and injection overhead
+# is undesirable.
+istio:
+  inject: "true"
+
+# Common labels
+labels:
+  owner: tdi-devprod
+  environment: prod
+
+# nodePool: which Karpenter NodePool the pod targets. Set by AppSet from products.yaml.
+nodePool: agents-platform
+
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+  - key: agents-platform
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+
+# PriorityClass. Empty = omit field.
+priorityClassName: ""
+
+# Pod Disruption Budget. Disabled by default for single-replica workers.
+pdb:
+  enabled: false
+  maxUnavailable: 1
+
+# AppConfig agent sidecar (DPE-447). Set enabled: true once DPE-447 chart is merged.
+appconfig:
+  enabled: false

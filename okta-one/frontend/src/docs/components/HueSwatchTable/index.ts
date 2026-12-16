@@ -1,0 +1,1 @@
+export { HueSwatchTable } from './HueSwatchTable';

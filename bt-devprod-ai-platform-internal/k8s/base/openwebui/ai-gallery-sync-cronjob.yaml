@@ -1,0 +1,429 @@
+---
+# NOTE: /gallery-* commands in Open WebUI are reserved for this sync job.
+# Do not manually create /gallery-* prompts in Open WebUI — they will be deleted on next sync.
+#
+# sync.sh: fetches public prompts from gallery.atko.ai/api/marketplace/prompts,
+# upserts them as /gallery-<slug> commands in Open WebUI, and deletes any stale
+# /gallery-* commands that are no longer present in AI Gallery.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openwebui-gallery-sync-script
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: gallery-sync
+data:
+  sync.sh: |
+    set -euo pipefail
+    trap 'curl -sf -o /dev/null -X POST http://127.0.0.1:15020/quitquitquit || true' EXIT
+
+    # Wait for Open WebUI to be ready
+    for attempt in {1..30}; do
+      if curl -fsS "${OPENWEBUI_URL}/health" >/dev/null; then
+        break
+      fi
+      if [[ "$attempt" -eq 30 ]]; then
+        echo "Open WebUI health endpoint did not become ready in time" >&2
+        exit 1
+      fi
+      sleep 5
+    done
+
+    # Fetch all prompts from AI Gallery via pagination (no auth required).
+    # Paginate to completion before doing any stale deletion so the desired
+    # set is always complete and no live prompts are incorrectly removed.
+    echo "Fetching prompts from AI Gallery..."
+    PAGE_SIZE=100
+    page=1
+    echo '[]' > /tmp/gallery_prompts.json
+    while :; do
+      echo "Fetching AI Gallery page ${page} (limit=${PAGE_SIZE})..."
+      curl -fsS "${GALLERY_API_URL}/api/marketplace/prompts?limit=${PAGE_SIZE}&page=${page}" \
+        | jq '.data.prompts // []' > /tmp/page_prompts.json
+      page_count="$(jq 'length' /tmp/page_prompts.json)"
+      if [[ "${page_count}" -eq 0 ]]; then
+        break
+      fi
+      jq -s 'add' /tmp/gallery_prompts.json /tmp/page_prompts.json > /tmp/gallery_prompts_new.json
+      mv /tmp/gallery_prompts_new.json /tmp/gallery_prompts.json
+      if [[ "${page_count}" -lt "${PAGE_SIZE}" ]]; then
+        break
+      fi
+      page=$((page + 1))
+    done
+    gallery_count="$(jq 'length' /tmp/gallery_prompts.json)"
+    echo "Found ${gallery_count} prompts in AI Gallery (across ${page} page(s))"
+
+    # Fetch current Open WebUI prompts
+    echo "Fetching current Open WebUI prompts..."
+    owui_prompts="$(
+      curl -fsS \
+        -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+        "${OPENWEBUI_URL}/api/v1/prompts/"
+    )"
+
+    # Build set of current gallery-* commands and a command→uuid map.
+    # UUID is required for the update (POST /id/{uuid}/update) and
+    # delete (DELETE /id/{uuid}/delete) endpoints.
+    # Note: OWUI stores commands WITHOUT a leading "/" (e.g. "gallery-foo").
+    current_gallery_commands="$(
+      echo "${owui_prompts}" | jq '[.[] | select(.command | startswith("gallery-")) | .command]'
+    )"
+    owui_command_map="$(
+      echo "${owui_prompts}" | jq '[.[] | select(.command | startswith("gallery-")) | {key: .command, value: .id}] | from_entries'
+    )"
+    echo "Current gallery-* command count: $(echo "${current_gallery_commands}" | jq 'length')"
+
+    # Prepare gallery prompts with computed command slugs and OWUI-compatible body.
+    # Slug: lowercase, replace non-alphanumeric with -, collapse/strip leading/trailing dashes.
+    # Fields: command (no "/" prefix), name (display title), content.
+    # unique_by would keep the first duplicate title; group_by/last keeps the
+    # last gallery row so a later page can replace an earlier same-slug prompt.
+    # OWUI rejects a second POST /prompts/create for the same command (400).
+    prepared_prompts="$(
+      jq '[.[] |
+        select((.title // "") | length > 0) |
+        . as $p |
+        ("gallery-" + ($p.title | ascii_downcase | gsub("[^a-z0-9]+"; "-") | gsub("^-+"; "") | gsub("-+$"; ""))) as $slug |
+        select($slug | length > 8) |
+        {
+          command: $slug,
+          name: $p.title,
+          content: ($p.content // ""),
+          access_control: null,
+          author_email: ($p.authorEmail // "")
+        }
+      ] | group_by(.command) | map(.[-1])' /tmp/gallery_prompts.json
+    )"
+
+    # Build desired commands set for stale cleanup
+    desired_commands="$(echo "${prepared_prompts}" | jq '[.[].command]')"
+
+    # Public visibility grant — applied after every create/update via /access/update
+    PUBLIC_GRANT='{"access_grants":[{"principal_type":"user","principal_id":"*","permission":"read"}]}'
+
+    # Upsert each gallery prompt into Open WebUI
+    echo "Upserting prompts..."
+    echo "${prepared_prompts}" | jq -c '.[]' | while IFS= read -r prompt; do
+      command="$(echo "${prompt}" | jq -r '.command')"
+      # Strip author_email before sending to OWUI API (not a valid PromptForm field)
+      api_payload="$(echo "${prompt}" | jq 'del(.author_email)')"
+      if echo "${current_gallery_commands}" | jq -e --arg cmd "${command}" 'index($cmd) != null' >/dev/null; then
+        # Update: resolve UUID from map, POST /id/{uuid}/update
+        uuid="$(echo "${owui_command_map}" | jq -r --arg cmd "${command}" '.[$cmd]')"
+        echo "Updating: ${command} (${uuid})"
+        curl -fsS \
+          -X POST \
+          -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+          -H "Content-Type: application/json" \
+          -d "${api_payload}" \
+          "${OPENWEBUI_URL}/api/v1/prompts/id/${uuid}/update" >/dev/null
+      else
+        echo "Creating: ${command}"
+        uuid="$(
+          curl -fsS \
+            -X POST \
+            -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${api_payload}" \
+            "${OPENWEBUI_URL}/api/v1/prompts/create" | jq -r '.id'
+        )"
+      fi
+      # Set public visibility — required in v0.8+ where access_control: null alone
+      # does not grant read access; a wildcard access_grant must be created explicitly
+      curl -fsS \
+        -X POST \
+        -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -d "${PUBLIC_GRANT}" \
+        "${OPENWEBUI_URL}/api/v1/prompts/id/${uuid}/access/update" >/dev/null
+      # Track (command, authorEmail) for ownership assignment
+      author_email="$(echo "${prompt}" | jq -r '.author_email // ""')"
+      if [[ -n "${author_email}" ]]; then
+        printf '%s\t%s\n' "${command}" "${author_email}" >> /tmp/ownership_map.tsv
+      fi
+    done
+
+    # Assign prompt ownership to gallery authors where they have an OpenWebUI account
+    if [[ -s /tmp/ownership_map.tsv ]]; then
+      echo "Updating prompt ownership in database..."
+      {
+        echo "BEGIN;"
+        while IFS=$'\t' read -r cmd email; do
+          printf "UPDATE prompt SET user_id = (SELECT id FROM \"user\" WHERE email = '%s') WHERE command = '%s' AND EXISTS (SELECT 1 FROM \"user\" WHERE email = '%s');\n" \
+            "${email//\'/\'\'}" "${cmd//\'/\'\'}" "${email//\'/\'\'}"
+        done < /tmp/ownership_map.tsv
+        echo "COMMIT;"
+      } > /tmp/ownership.sql
+      psql "${DATABASE_URL}" -f /tmp/ownership.sql -v ON_ERROR_STOP=1
+      echo "Prompt ownership update complete"
+    fi
+
+    # Delete stale gallery-* commands no longer in AI Gallery.
+    # Resolve UUID from map, DELETE /id/{uuid}/delete.
+    echo "Checking for stale gallery-* commands to delete..."
+    echo "${current_gallery_commands}" | jq -r '.[]' | while IFS= read -r cmd; do
+      if ! echo "${desired_commands}" | jq -e --arg c "${cmd}" 'index($c) != null' >/dev/null; then
+        uuid="$(echo "${owui_command_map}" | jq -r --arg cmd "${cmd}" '.[$cmd]')"
+        echo "Deleting stale: ${cmd} (${uuid})"
+        curl -fsS \
+          -X DELETE \
+          -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+          "${OPENWEBUI_URL}/api/v1/prompts/id/${uuid}/delete" >/dev/null
+      fi
+    done
+    echo "AI Gallery → Open WebUI prompt sync complete"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openwebui-gallery-sync
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: gallery-sync
+spec:
+  # Prod/base cadence. Dest-dev overlay patches/cronjobs.yaml is weekly.
+  schedule: '*/15 * * * *'
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 300
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            owner: tdi-architecture
+            app.kubernetes.io/name: openwebui
+            app.kubernetes.io/component: gallery-sync
+          annotations:
+            # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+            # Scripts POST 15020/quitquitquit on EXIT so the Job can Complete.
+            proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+        spec:
+          restartPolicy: Never
+          serviceAccountName: openwebui-sa
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          nodeSelector:
+            kubernetes.io/arch: arm64
+            karpenter.sh/nodepool: litellm
+          tolerations:
+            - key: litellm
+              operator: Equal
+              value: "true"
+              effect: NoSchedule
+          containers:
+            - name: sync
+              image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: OPENWEBUI_URL
+                  value: http://openwebui.litellm.svc.cluster.local:8000
+                - name: GALLERY_API_URL
+                  value: https://gallery.atko.ai
+                - name: OPENWEBUI_ADMIN_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: openwebui_admin_token
+                - name: AWS_REGION
+                  value: us-west-2
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_host
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_port
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_user
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_name
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  # shellcheck source=/dev/null
+                  source /opt/iam/iam-db-url.sh
+                  exec /bin/bash /scripts/sync.sh
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                  ephemeral-storage: 500Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: iam-db-url
+                  mountPath: /opt/iam
+                  readOnly: true
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: openwebui-gallery-sync-script
+            - name: iam-db-url
+              configMap:
+                name: openwebui-iam-db-url
+                defaultMode: 0755
+---
+# PostSync Job: runs sync.sh immediately after each ArgoCD deploy,
+# ensuring /gallery-* prompts are available without waiting up to 15 minutes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-gallery-sync-bootstrap
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: gallery-sync
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: openwebui
+        app.kubernetes.io/component: gallery-sync
+      annotations:
+        # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+        # Scripts POST 15020/quitquitquit on EXIT so the Job can Complete.
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+    spec:
+      restartPolicy: Never
+      serviceAccountName: openwebui-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: sync
+          image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: OPENWEBUI_URL
+              value: http://openwebui.litellm.svc.cluster.local:8000
+            - name: GALLERY_API_URL
+              value: https://gallery.atko.ai
+            - name: OPENWEBUI_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: openwebui_admin_token
+            - name: AWS_REGION
+              value: us-west-2
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_name
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              # shellcheck source=/dev/null
+              source /opt/iam/iam-db-url.sh
+              exec /bin/bash /scripts/sync.sh
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 100Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 500Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: iam-db-url
+              mountPath: /opt/iam
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: openwebui-gallery-sync-script
+        - name: iam-db-url
+          configMap:
+            name: openwebui-iam-db-url
+            defaultMode: 0755

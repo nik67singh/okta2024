@@ -1,0 +1,127 @@
+# =============================================================================
+# oktaone-mcp-server — ArgoCD Applications (PROD workload cluster)
+# =============================================================================
+# Mirror of manages-uat/oktaone-mcp-apps.yaml scoped to PROD.
+# Differences vs uat:
+#   - argocd namespace: argocd-prod
+#   - destination cluster: platform-pipeline-eks-cluster-prod
+#   - image registry account: 334360387253 (prod's own ECR)
+#   - SM secret path prefix: ai-platform-internal/prod/udp-rag/<service>
+#   - environment label: prod
+#   - OKTA_ISSUER / OKTA_AUDIENCE / MCP_DEFAULT_DAILY_LIMIT — no longer set in
+#     this file; sourced from the ai-platform-internal/prod/udp-rag/mcp-retrieval
+#     SM secret (envFrom). Prod values must be present there before unparking.
+#
+# Active services:
+#   udp-rag-retrieval  ← mirrors uat (DPE-452, July 22 scope)
+#
+# Unparked 2026-10-12: Rohith confirmed the prod SM secret
+# (ai-platform-internal/prod/udp-rag/mcp-retrieval) is fully populated, and
+# MCP_DEFAULT_DAILY_LIMIT / OKTA_ISSUER / OKTA_AUDIENCE were verified present.
+# Runs on chart defaults (2 replicas, HPA min 2) — same as uat. The earlier
+# replicas:0 park (2026-08-15) was for CreateContainerConfigError on an
+# unpopulated secret.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# oktaone-mcp-retrieval — ACTIVE (mirrors uat; DPE-452)
+# Source: atko-bt/oktaone-mcp-server services/retrieval → ECR udp-rag/retrieval
+# Port 8080, path prefix /udp/rag. SA = udp-rag-retrieval-sa (created by chart).
+# Pod Identity on udp-rag-retrieval-sa confirmed live in prod (DPE-522).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-retrieval
+  namespace: argocd-prod
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: prod
+    product: udp-rag
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: mcp-server
+    targetRevision: "1.0.3"
+    helm:
+      # Bootstrap pin — Image Updater (SSA) takes ownership after first write.
+      # Same digest as UAT's bootstrap tag — image was pushed to both ECR accounts.
+      parameters:
+        - name: image.tag
+          value: "560e83eb080529792ce251ad6c7a6e278498d99c"
+          forceString: true
+      releaseName: udp-rag-retrieval
+      values: |
+        name: udp-rag-retrieval
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: prod
+        image:
+          repository: 334360387253.dkr.ecr.us-west-2.amazonaws.com/udp-rag/retrieval
+        service:
+          port: 8080
+        ingress:
+          enabled: false
+          pathPrefix: "/udp/rag"
+        additionalAllowedNamespaces:
+          - okta-one-studio
+          - okta-one
+        # MCP_DEFAULT_DAILY_LIMIT / OKTA_ISSUER / OKTA_AUDIENCE are deliberately NOT
+        # set here — they come from the SM secret below via envFrom. The chart renders
+        # `env:` before `envFrom:`, so a value set here would silently override SM.
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: "1"
+            memory: 1536Mi
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/prod/udp-rag/mcp-retrieval'
+        # analysis.enabled: false baked in from day one — see note in
+        # manages-prod/udp-rag-apps.yaml's udp-rag-webhook Application.
+        rollout:
+          steps:
+            - setWeight: 100
+          analysis:
+            enabled: false
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.path: "/stats/prometheus"
+          k8s.grafana.com/metrics.portNumber: "15020"
+  destination:
+    name: platform-pipeline-eks-cluster-prod
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

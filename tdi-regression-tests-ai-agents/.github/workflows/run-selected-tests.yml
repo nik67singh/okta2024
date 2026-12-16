@@ -1,0 +1,319 @@
+name: Run Selected Tests
+
+# Runs any selection of this repo's tests: what the TDI portal's Run tests tab
+# starts (atko-bt/tdi-test-automation-portal). Someone picks tests from the
+# portal's test index (portal-test-index.yml), an environment and options; the
+# portal dispatches this workflow with them and follows the run.
+#
+# The selection is checked twice: by the portal before dispatching, and here
+# (Validate selection), so a dispatch from anywhere else is held to the same
+# rules:
+#   • every path is a pytest node id under bot_tests/<project>/, no shell syntax;
+#   • the -m expression uses only and/or/not, brackets and registered markers;
+#   • the project has a credentials secret for the environment (PROD exists for
+#     External CS only), and on PROD tests marked changes_data are deselected.
+# Inputs reach the shell through env:, never inlined with ${{ }}.
+#
+# Live progress: scripts/portal/progress_plugin.py writes each result to
+# s3://tdi-ai-regression-tests/_portal/runs/<run id>/progress.json while the
+# tests run, since GitHub only serves a job's log after it finishes.
+# scripts/portal/browser_capture.py adds, when asked, a Playwright trace and
+# video of each failed UI test (record_video) and a screenshot of the browser
+# every ~2 s (live_view), under the same _portal/runs/<run id>/ folder.
+#
+# Reports publish under PROJECT/ENV/portal_run/TIMESTAMP, so they show on the
+# Dashboard as "Portal run" next to the project's other suites.
+
+run-name: "Portal run · ${{ inputs.project }} · ${{ inputs.environment }} · ${{ inputs.requested_by || github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        type: choice
+        description: 'Project the tests belong to'
+        required: true
+        options:
+          - okta_one
+          - okta_one_studio
+          - okta_one_udp
+          - external_cs
+      environment:
+        type: choice
+        description: 'Environment to test'
+        required: true
+        default: 'dev'
+        options:
+          - dev
+          - uat
+          - prod
+      tests:
+        description: 'pytest node ids or paths, space-separated (bot_tests/<project>/…)'
+        required: true
+        type: string
+      markers:
+        description: 'Optional -m expression, e.g. "smoke and not slow"'
+        required: false
+        type: string
+        default: ''
+      workers:
+        type: choice
+        description: 'Parallel workers (pytest-xdist); 0 = one at a time'
+        required: false
+        default: '0'
+        options: ['0', '4', '8']
+      rerun_failed:
+        type: boolean
+        description: 'Run the failed tests once more before reporting'
+        required: false
+        default: false
+      record_video:
+        type: boolean
+        description: 'Keep a Playwright trace + video of each failed UI test (opened from the portal)'
+        required: false
+        default: false
+      live_view:
+        type: boolean
+        description: 'Upload a screenshot of the browser every ~2 s, for the portal live view'
+        required: false
+        default: false
+      publish_report:
+        type: boolean
+        description: 'Publish the report to the Dashboard'
+        required: false
+        default: true
+      ai_analysis:
+        type: boolean
+        description: 'LLM failure analysis when something fails'
+        required: false
+        default: true
+      notify_slack:
+        type: boolean
+        description: "Post the result to the project's Slack channel"
+        required: false
+        default: false
+      requested_by:
+        description: 'Who asked for the run (the portal fills this in)'
+        required: false
+        type: string
+        default: ''
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  # Empty when the project has no secret for the environment; Validate selection
+  # then stops the run.
+  SECRET_NAME_LOCATOR: ${{ fromJSON('{"okta_one":{"dev":"Okta_One_DEV_Credentials","uat":"Okta_One_UAT_Credentials"},"okta_one_studio":{"dev":"Okta_One_Studio_DEV_Credentials","uat":"Okta_One_Studio_UAT_Credentials"},"okta_one_udp":{"dev":"Okta_One_UDP_DEV_Credentials","uat":"Okta_One_UDP_UAT_Credentials"},"external_cs":{"dev":"External_CS_DEV_Credentials","uat":"External_CS_UAT_Credentials","prod":"External_CS_PROD_Credentials"}}')[inputs.project][inputs.environment] }}
+  TARGET_URL: ${{ fromJSON('{"okta_one":{"dev":"https://one.dev.atko.ai/","uat":"https://one.uat.atko.ai/"},"okta_one_studio":{"dev":"https://studio.one.dev.atko.ai","uat":"https://studio.one.uat.atko.ai"},"okta_one_udp":{"dev":"https://studio.one.dev.atko.ai","uat":"https://studio.one.uat.atko.ai"},"external_cs":{"dev":"https://support.clouditude.com","uat":"https://support.trexcloud.com","prod":"https://support.okta.com"}}')[inputs.project][inputs.environment] }}
+  TEST_ENV: ${{ inputs.environment }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PYTHON_VERSION: '3.13'
+  PROJECT_NAME: ${{ inputs.project }}
+  TEST_CATEGORY: portal_run
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: portal_run_report
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  run:
+    name: "Selected tests [${{ inputs.project }} · ${{ inputs.environment }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 90
+    outputs:
+      report_url: ${{ steps.publish_report.outputs.report_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Validate selection
+        env:
+          TESTS: ${{ inputs.tests }}
+          MARKERS: ${{ inputs.markers }}
+        run: python3 scripts/portal/check_selection.py
+
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          environment: ${{ inputs.environment }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+
+      - name: Set dynamic report variables
+        run: |
+          mkdir -p reports
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        id: run_tests
+        env:
+          WORKERS: ${{ inputs.workers }}
+          RERUN: ${{ inputs.rerun_failed }}
+          PORTAL_TRACE: ${{ inputs.record_video && '1' || '' }}
+          PORTAL_LIVE: ${{ inputs.live_view && '1' || '' }}
+          # Suites that upload their own reports skip it when the run's report isn't published.
+          PORTAL_NO_PUBLISH: ${{ !inputs.publish_report && '1' || '' }}
+          PYTHONPATH: scripts/portal
+        run: |
+          set +e
+          # Each suite reads its target from a different variable.
+          export BASE_URL="${TARGET_URL}" STUDIO_BASE_URL="${TARGET_URL}" SMOKE_TEST_BASE_URL="${TARGET_URL}"
+          read -r -a PATHS <<< "${SELECTED_TESTS}"
+          ARGS=(-p progress_plugin -p browser_capture --tb=short -v --junitxml=reports/junit_portal_run.xml
+                --html="reports/${TEST_REPORT_NAME}.html" --self-contained-html)
+          [ -n "${MARKER_EXPR}" ] && ARGS+=(-m "${MARKER_EXPR}")
+          [ "${WORKERS}" != "0" ] && ARGS+=(-n "${WORKERS}")
+
+          echo "Project: ${PROJECT_NAME} · Environment: ${TEST_ENV} · Target: ${TARGET_URL}"
+          echo "Tests: ${#PATHS[@]} path(s)${MARKER_EXPR:+ · -m \"${MARKER_EXPR}\"}"
+          python -m pytest "${PATHS[@]}" "${ARGS[@]}" 2>&1 | tee reports/portal_run.log
+          EXIT_CODE=${PIPESTATUS[0]}
+
+          # 1 = some tests failed. Not 2+ (interrupted, usage or collection error):
+          # those have nothing worth re-running.
+          if [ "${EXIT_CODE}" = "1" ] && [ "${RERUN}" = "true" ]; then
+            echo "::group::Re-running the failed tests once"
+            # The first pass's reports show what failed and are the ones
+            # published. The rerun gets its own JUnit and pytest-html (later
+            # options win), but the suites' card reports (okta_one_report.html
+            # …) have fixed names their conftests rewrite at session end: keep
+            # the first pass's copies aside and put them back afterwards.
+            mkdir -p reports/_first_pass
+            find reports -maxdepth 1 -name '*.html' -exec cp {} reports/_first_pass/ \;
+            PORTAL_PROGRESS_ATTEMPT=2 python -m pytest "${PATHS[@]}" "${ARGS[@]}" --last-failed \
+              --junitxml=reports/junit_portal_rerun.xml --html="reports/${TEST_REPORT_NAME}_rerun.html" \
+              2>&1 | tee -a reports/portal_run.log
+            EXIT_CODE=${PIPESTATUS[0]}
+            for f in reports/_first_pass/*.html; do
+              [ -e "$f" ] || continue
+              name="$(basename "$f")"
+              if cmp -s "$f" "reports/${name}"; then rm "$f"; continue; fi   # the rerun didn't rewrite it
+              # The rerun rewrote this card report: keep its copy beside the first pass's.
+              mv "reports/${name}" "reports/${name%.html}_rerun.html"
+              mv "$f" "reports/${name}"
+            done
+            rmdir reports/_first_pass 2>/dev/null || true
+            echo "::endgroup::"
+          fi
+          echo "PYTEST_EXIT_CODE=${EXIT_CODE}" >> "$GITHUB_ENV"
+          exit "${EXIT_CODE}"
+
+      - name: Select report to publish
+        id: select_report
+        if: always()
+        run: |
+          # The project's own card report (written by its conftest) when there is
+          # one, else the pytest-html report, which is always written.
+          for f in reports/okta_one_report.html reports/okta_one_studio_ui_report.html \
+                   reports/okta_one_udp_smoke_report.html "reports/${TEST_REPORT_NAME}.html"; do
+            if [ -f "$f" ]; then echo "file=$f" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "file=" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test code for the portal's AI analysis
+        if: always() && inputs.publish_report
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: ${{ env.SELECTED_FILES }}
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Publish report to S3 (CloudFront URL)
+        id: publish_report
+        if: always() && inputs.publish_report
+        uses: ./.github/actions/publish-report
+        with:
+          file: ${{ steps.select_report.outputs.file }}
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-run-${{ inputs.project }}-${{ inputs.environment }}
+          path: |
+            reports/junit_portal_*.xml
+            reports/portal_run.log
+            reports/portal_progress.json
+            reports/*.html
+            reports/portal_capture/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Analyze test failure with LLM
+        if: always() && inputs.ai_analysis && env.PYTEST_EXIT_CODE == '1'
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/${{ env.TEST_REPORT_NAME }}.html
+          logs: reports/portal_run.log
+          test-files: ${{ env.SELECTED_FILES }}
+          context: "A selection of ${{ inputs.project }} tests started from the TDI portal's Run tests tab, on ${{ inputs.environment }}."
+
+      - name: Job summary
+        if: always()
+        env:
+          REPORT_URL: ${{ steps.publish_report.outputs.report_url }}
+          REQUESTED_BY: ${{ inputs.requested_by }}
+        run: |
+          {
+            echo "## ▶️ Portal run · ${PROJECT_NAME} · ${TEST_ENV}"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Requested by | ${REQUESTED_BY:-${GITHUB_ACTOR}} |"
+            echo "| Tests | \`${SELECTED_TESTS//|/\\|}\` |"
+            [ -n "${MARKER_EXPR}" ] && echo "| Markers | \`${MARKER_EXPR//|/\\|}\` |"
+            case "${PYTEST_EXIT_CODE:-}" in
+              0) echo "| Result | ✅ Passed |" ;;
+              1) echo "| Result | ❌ Some tests failed |" ;;
+              5) echo "| Result | ⚠️ No tests matched the selection |" ;;
+              *) echo "| Result | ⚠️ pytest stopped (exit ${PYTEST_EXIT_CODE:-?}) |" ;;
+            esac
+            if [ -n "${REPORT_URL}" ]; then echo "| Report | [View report](${REPORT_URL}) |"; fi
+            if [ -n "${FAILURE_ANALYSIS}" ]; then echo ""; echo "**Possible cause:** ${FAILURE_ANALYSIS}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack
+        if: always() && inputs.notify_slack && env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        env:
+          REPORT_URL: ${{ steps.publish_report.outputs.report_url }}
+          REQUESTED_BY: ${{ inputs.requested_by }}
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "${PYTEST_EXIT_CODE:-1}" = "0" ]; then
+            MESSAGE=":white_check_mark: Portal run (${PROJECT_NAME} · ${TEST_ENV}) passed."
+          else
+            MESSAGE=":x: Portal run (${PROJECT_NAME} · ${TEST_ENV}) had failures."
+          fi
+          [ -n "${REQUESTED_BY}" ] && MESSAGE="${MESSAGE} Started by ${REQUESTED_BY}."
+          [ -n "${REPORT_URL}" ] && MESSAGE="${MESSAGE} <${REPORT_URL}|View report>"
+          MESSAGE="${MESSAGE} | ${RUN_URL}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" --thread-ts "${TS}"
+          fi

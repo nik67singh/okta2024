@@ -1,0 +1,211 @@
+---
+# =============================================================================
+# NetworkPolicy — argocd-uat namespace
+# =============================================================================
+# Default deny + targeted allows. Required by the cluster's Kyverno
+# require-network-policy admission policy (every namespace must have at least
+# one NetworkPolicy before pods can be created).
+#
+# ArgoCD sub-instance components in this namespace:
+#   - argocd-uat-application-controller (talks to UAT EKS API via Pod Identity)
+#   - argocd-uat-server (UI; via port-forward initially, ingress later)
+#   - argocd-uat-repo-server (clones git repos; pulls OCI Helm from ECR)
+#   - argocd-uat-applicationset-controller
+#   - argocd-uat-redis (cache; intra-namespace only)
+# =============================================================================
+
+# 1. Default deny all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# 2. Allow intra-namespace traffic (controller ↔ server ↔ repo-server ↔ redis).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argocd-uat
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argocd-uat
+
+---
+# 3. Allow ingress from Istio IngressGateway (for ArgoCD UI when fronted by mesh).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-istio
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+
+---
+# 4. Allow ingress from monitoring (Grafana Cloud agent scrapes /metrics).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-monitoring
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+
+---
+# 5. Allow ingress from node CIDR for kubelet liveness/readiness probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet-probes
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+
+---
+# 6. Egress: DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# 7. Egress: Kubernetes API (controller watches Application/AppSet CRDs locally;
+#    application-controller talks to UAT EKS API for sync).
+#    172.27.0.0/16 = node/endpoint CIDR; 10.96.0.0/12 = service CIDR.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-k8s-api
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+        - ipBlock:
+            cidr: 10.96.0.0/12
+      ports:
+        - port: 443
+          protocol: TCP
+
+---
+# 8. Egress: HTTPS (GitHub clone, ECR Helm OCI, AWS APIs, remote EKS API).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+
+---
+# 9. Egress: EKS Pod Identity Agent (169.254.170.23:80) — AWS credential fetch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-pod-identity
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - port: 80
+          protocol: TCP
+
+---
+# Allow egress to appset-plugin Service. Required by argocd-applicationset-controller
+# to call the Plugin generator at appset-plugin.appset-plugin.svc.cluster.local:8080.
+# Without this rule the AppSet controller's Post call to /api/v1/getparams.execute
+# times out (default-deny-all denies the egress; allow-egress-https is :443 only).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-appset-plugin
+  namespace: argocd-uat
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: appset-plugin
+      ports:
+        - port: 8080
+          protocol: TCP

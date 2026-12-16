@@ -1,0 +1,10 @@
+# ServiceAccount for udp-rag Alembic migrations (migration-job chart, DPE-466).
+# migration-job chart does not create the SA — it expects it to be pre-provisioned
+# alongside the EKS Pod Identity Association (PIA) that grants rds-db:connect.
+# PIA provisioned by Quinton (DPE-469 Ask 1) for dev/uat/prod.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: udp-rag-migrations-sa
+  namespace: udp-rag
+automountServiceAccountToken: false

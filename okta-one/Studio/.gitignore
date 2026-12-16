@@ -1,0 +1,90 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+**/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+.yarn/cache
+
+# testing
+/coverage
+.nyc_output/
+*.lcov
+coverage.json
+.coverage
+.pytest_cache/
+htmlcov/
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+/dist
+**/dist
+.turbo/
+
+# vendored repo-root shared libs, staged at build time by the platform
+# pipeline's stage-shared-libs step (driven by Studio/cicd/ci.yaml `stageLibs`).
+# Single source of truth stays in repo-root libs/; staged copies are never
+# committed. The .gitkeep keeps the dir present so the Dockerfile's
+# `COPY vendor ./vendor` succeeds even on a vanilla build (empty vendor/)
+# before staging runs.
+/vendor/*
+!/vendor/.gitkeep
+# Studio api uses the same stageLibs → vendor/ pattern (context = apps/api).
+/apps/api/vendor/*
+!/apps/api/vendor/.gitkeep
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env*.local
+.env
+
+# local docker-compose overrides (may contain hardcoded secrets/credentials)
+docker-compose.dev.yml
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+apps/web/src/lib/generated/studio/
+
+credentials.json
+
+# LangGraph API
+.langgraph_api
+
+**/.claude/settings.local.json
+logs/*.log
+logs/
+
+# Python compiled files
+*.pyc
+__pycache__/
+
+# IntelliJ IDEA project files
+.idea/
+.env
+.venv/
+.github/
+.claude/
+venv/
+documentation/*
+
+# storybook
+storybook-static/
+**/storybook-static/

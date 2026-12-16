@@ -1,0 +1,6 @@
+id,question,banned_in_steps,description
+f4_01,How do I submit an expense report?,"invoke_model,api_call,function_call,httpx,endpoint,status_code",F4: Streaming steps should be plain English — no API jargon
+f4_02,How do I reset my Okta password?,"invoke_model,api_call,function_call,httpx,endpoint,status_code",F4: IT query streaming steps — no technical jargon
+f4_03,How do I request an employment verification letter?,"invoke_model,api_call,function_call,httpx,endpoint,status_code",F4: HR query streaming steps — no technical jargon
+f4_04,What is the 401k match at Okta?,"invoke_model,api_call,function_call,httpx,endpoint,status_code",F4: Benefits query streaming steps — no technical jargon
+f4_05,How does the I-9 reverification process work?,"invoke_model,api_call,function_call,httpx,endpoint,status_code",F4: Work authorization query streaming steps — no technical jargon

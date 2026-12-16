@@ -1,0 +1,93 @@
+# =============================================================================
+# Migration Job Helm Chart Values
+# =============================================================================
+# Renders ONE Alembic migration Job per logical database in `databases`
+# below (each an ArgoCD PreSync hook). Every Job pod's IAM init container
+# generates a fresh RDS IAM auth token on every run and writes
+# `postgresql://<user>:<token>@<host>:5432/<db>?sslmode=require` to a shared
+# emptyDir volume; the alembic container reads it and exports DATABASE_URL
+# before invoking alembic. No static DB credentials anywhere.
+#
+# One Application per product (`<slug>-db-migrations`), N Jobs — one per
+# entry in `databases`. This lets a product migrate multiple logical DBs
+# (e.g. okta-one's `agent` + `middleware`, or separate clusters) from a
+# single ArgoCD Application + single image, without per-DB Application
+# duplication.
+#
+# Per-DB SA: each Job runs under its own ServiceAccount (typically the
+# product's `{slug}-agent-sa`, whose Pod Identity binding grants
+# `rds-db:connect` on the relevant DB user). A product whose additional DB
+# user is covered by a different PIA sets a per-DB serviceAccountName.
+#
+# ApplicationSet (manages-{env}/migrations-appset.yaml) injects:
+#   image.repository / image.tag   via Image Updater
+#   databases[]                    serialized per-product list from the
+#                                  appset-plugin /migrations endpoint
+#                                  (host/user/name/section/SA per DB,
+#                                  resolved from products.yaml).
+#
+# Mirrors litellm-infra-external/k8s/charts/migrations/.
+# =============================================================================
+name: ""           # ArgoCD app name / release name (e.g. okta-one-db-migrations)
+namespace: ""      # K8s namespace (same as the product's service namespace)
+product: ""        # Product slug (e.g. okta-one)
+
+image:
+  repository: ""   # Set by ApplicationSet / Image Updater
+  tag: ""   # Set by Argo CD Image Updater (helm parameter image.tag)
+  pullPolicy: IfNotPresent
+
+# AWS region for the RDS IAM auth token generation (rds:GenerateDbAuthToken).
+awsRegion: us-west-2
+
+# Logical databases to migrate — the chart renders ONE Job per element.
+# Populated by the appset-plugin /migrations endpoint (serialized into the
+# ApplicationSet's helm values block). Each element:
+#   suffix              Job-name suffix + uniqueness (e.g. "agent",
+#                       "middleware"). Job name = <release>-<suffix>.
+#   rdsHost             RDS/Aurora endpoint for this DB.
+#   rdsDbUser           RDS IAM auth user.
+#   rdsDbName           Logical DB name.
+#   alembicSection      alembic.ini section. Empty ("") runs plain
+#                       `alembic upgrade head` (the [alembic] default
+#                       section). Non-empty runs `alembic --name <section>
+#                       upgrade head` (single-ini multi-section pattern:
+#                       https://learningtotest.com/2021/06/17/managing-alembic-migrations-with-a-single-alembic-ini-env-py/).
+#   serviceAccountName  ServiceAccount whose Pod Identity grants
+#                       `rds-db:connect` on rdsDbUser. Convention
+#                       {slug}-agent-sa.
+databases: []
+
+labels:
+  owner: tdi-devprod
+  environment: ""
+
+# Timeouts / retry
+backoffLimit: 3
+# Raised from 600s so cold fastembed model download + large utterance
+# embedding backfills (okta-one 202607310000) can finish within the Job.
+activeDeadlineSeconds: 900
+
+# Alembic container resources. Sized for DML migrations that load ONNX
+# embedding models in-process (fastembed ~90MB weights + working set).
+# The previous 256Mi limit OOMKilled okta-one's utterance backfill on dev.
+resources:
+  requests:
+    cpu: 100m
+    memory: 1Gi
+  limits:
+    cpu: "1"
+    memory: 2Gi
+
+# Node scheduling — defaults to the shared agents-platform pool. Override
+# per product via the AppSet template if a product has a dedicated NodePool.
+nodePool: agents-platform
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+
+# Workload isolation PriorityClass (cluster-scoped; see k8s/base/scheduling/).
+# Empty = omit field. AppSet sets agents-platform-standard for migrations.
+priorityClassName: ""

@@ -1,0 +1,9 @@
+include requirements.txt
+include pytest.ini
+include config/.env.example
+
+recursive-include bot_tests *.csv *.json
+
+exclude config/.env
+exclude config/.env.*
+exclude reports/*

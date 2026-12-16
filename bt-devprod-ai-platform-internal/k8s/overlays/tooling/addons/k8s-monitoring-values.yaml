@@ -1,0 +1,226 @@
+# =============================================================================
+# K8S-MONITORING OVERLAY VALUES — TOOLING
+# =============================================================================
+# Cluster: platform-pipeline-eks-cluster-tooling
+#
+# All grafana-k8s-monitoring workloads here are pinned to the platform
+# NodePool: a toleration for the platform=true:NoSchedule taint + a
+# workload-type: platform nodeSelector. Without this they schedule only on the
+# untainted general pool; tainting that pool (BTI-1751) would leave them
+# Pending. Applies to alloy-operator, kube-state-metrics, the alloy
+# instances (alloy-metrics / alloy-singleton / alloy-receiver), and the
+# waitForAlloyRemoval Helm hook Jobs (add-finalizer / remove-alloy-and-finalizer).
+# alloy-receiver is a DaemonSet, so it then runs one pod per platform node.
+# node-exporter is intentionally NOT pinned — it must stay a cluster-wide
+# DaemonSet for per-node metrics.
+# =============================================================================
+
+cluster:
+  name: platform-pipeline-eks-cluster-tooling
+
+global:
+  podLabels:
+    environment: tooling
+
+clusterMetrics:
+  enabled: true
+  collector: alloy-metrics
+  kube-state-metrics:
+    # Platform-pool pin (see file header).
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+    metricsTuning:
+      useDefaultAllowList: true
+      includeMetrics:
+        - argo_workflow_.*
+    rbac:
+      extraRules:
+        - apiGroups: ["argoproj.io"]
+          resources: ["workflows"]
+          verbs: ["list", "watch"]
+    customResourceState:
+      enabled: true
+      config:
+        spec:
+          resources:
+            - groupVersionKind:
+                group: argoproj.io
+                version: v1alpha1
+                kind: Workflow
+              namespaceSelector:
+                matchNames:
+                  - argo-workflows
+              metricNamePrefix: argo
+              labelsFromPath:
+                workflow_name: [metadata, name]
+                namespace: [metadata, namespace]
+                workflow_template: [metadata, labels, "workflows.argoproj.io/cluster-workflow-template"]
+              metrics:
+                - name: workflow_start_time_seconds
+                  help: "Unix timestamp when the workflow started"
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [status, startedAt]
+                      nilIsZero: true
+                - name: workflow_completion_time_seconds
+                  help: "Unix timestamp when the workflow completed (0 = not yet complete)"
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [status, finishedAt]
+                      nilIsZero: true
+                - name: workflow_commit_timestamp_seconds
+                  help: "Unix timestamp of the git commit that triggered this workflow"
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [metadata, annotations, "commit-timestamp"]
+                      nilIsZero: true
+
+alloy-metrics:
+  alloy:
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "2Gi"
+      limits:
+        cpu: "1000m"
+        memory: "3Gi"
+    extraEnv:
+      - name: GCLOUD_RW_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: alloy-metrics-remote-cfg-grafana-k8s-monitoring
+            key: password
+      - name: CLUSTER_NAME
+        value: platform-pipeline-eks-cluster-tooling
+      - name: NAMESPACE
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.namespace
+      - name: POD_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.name
+      - name: GCLOUD_FM_COLLECTOR_ID
+        value: grafana-k8s-monitoring-$(CLUSTER_NAME)-$(NAMESPACE)-$(POD_NAME)
+  controller:
+    # Platform-pool pin (see file header).
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    priorityClassName: system-cluster-critical
+
+alloy-singleton:
+  alloy:
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "512Mi"
+      limits:
+        cpu: "1000m"
+        memory: "1Gi"
+    extraEnv:
+      - name: GCLOUD_RW_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: alloy-singleton-remote-cfg-grafana-k8s-monitoring
+            key: password
+      - name: CLUSTER_NAME
+        value: platform-pipeline-eks-cluster-tooling
+      - name: NAMESPACE
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.namespace
+      - name: POD_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.name
+      - name: GCLOUD_FM_COLLECTOR_ID
+        value: grafana-k8s-monitoring-$(CLUSTER_NAME)-$(NAMESPACE)-$(POD_NAME)
+  controller:
+    # Platform-pool pin (see file header).
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
+    priorityClassName: system-cluster-critical
+
+alloy-receiver:
+  kubelet:
+    enabled: true
+  metricsTuning:
+    includeMetrics:
+      - "^kubelet_volume_stats_.*"
+      - "^kube_persistentvolumeclaim_.*"
+  alloy:
+    extraEnv:
+      - name: GCLOUD_RW_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: alloy-receiver-remote-cfg-grafana-k8s-monitoring
+            key: password
+      - name: CLUSTER_NAME
+        value: platform-pipeline-eks-cluster-tooling
+      - name: NAMESPACE
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.namespace
+      - name: POD_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.name
+      - name: NODE_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+      - name: GCLOUD_FM_COLLECTOR_ID
+        value: grafana-k8s-monitoring-$(CLUSTER_NAME)-$(NAMESPACE)-alloy-receiver-$(NODE_NAME)
+  controller:
+    # Platform-pool pin (see file header). DaemonSet → one pod per platform node.
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+    priorityClassName: system-node-critical
+
+# alloy-operator subchart — manages the Alloy CRs above. Platform-pool pin
+# (see file header); top-level nodeSelector/tolerations per the alloy-operator
+# chart schema (not under a controller: block like the alloy instances).
+alloy-operator:
+  nodeSelector:
+    workload-type: platform
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+  # Helm hook Jobs (add-finalizer post-install/upgrade + remove-alloy-and-finalizer
+  # pre-delete) use waitForAlloyRemoval scheduling — not the top-level keys above.
+  waitForAlloyRemoval:
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+    podLabels:
+      owner: tdi-devprod
+      environment: tooling

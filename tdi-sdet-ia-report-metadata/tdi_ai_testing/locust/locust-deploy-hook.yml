@@ -1,0 +1,78 @@
+name: Deploy Locust to ECS
+
+# Hook template.
+#
+#
+# ── Using this hook in a new repo ──────────────────────────────────
+# 1. Provide the 'agent' this repo owns (e.g. "okta_one") when dispatching
+#    the workflow — it is a required input.
+# 2. Pin 'uses:' to a branch, commit SHA, or tag (e.g. @v0.0.2). Tags are
+#    preferred to avoid picking up unreviewed changes when branches update.
+#    To view possible tags, run:
+#          gh api repos/atko-bt/tdi-sdet-ia/tags
+# 3. Make sure secrets referenced by the reusable workflow (aws_config_data)
+#    exist in the new repo.
+# 4. If this repo does not keep its agent configs under bot_tests/<agent>/locust,
+#    set 'locust_base_dir' when dispatching (it is forwarded as i_LOCUST_BASE_DIR).
+# 5. Optional native portal controls: persist LOCUST_PORTAL_SECRET_ARNS (JSON
+#    project -> ARN map) and LOCUST_PORTAL_TASK_SECURITY_GROUP_ID in this calling
+#    repo's Actions variables. Values are references, never bearer tokens.
+#    Deploy only while the master is idle; its replacement is stop-first.
+#
+# Every key under 'with:' must be declared as a workflow_call input by the reusable
+# workflow — GitHub fails the call on an unknown input, so keep the two in sync.
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: 'The agent this repo owns (e.g. external_cs, okta_one)'
+        required: true
+        default: 'my_agent'
+        type: string
+      new_agent:
+        description: 'Agent is being deployed for the first time'
+        required: true
+        default: false
+        type: boolean
+      skip_infra:
+        description: 'Skip Terraform apply (only build + ECS redeploy)'
+        required: false
+        default: false
+        type: boolean
+      send_slack_notifications:
+        description: 'Send Slack notification after a deployment'
+        required: false
+        default: true
+        type: boolean
+      slack_channel_id:
+        description: 'ID of channel to send notifications to'
+        required: false
+        default: C0AAVB1PG03
+        type: string
+      locust_base_dir:
+        description: >-
+          Directory holding this agent's load_profile.yml, query_methods.py and testdata/,
+          relative to the repo root. Leave blank to auto-discover bot_tests/<agent>/locust;
+          set it when the configs live elsewhere (e.g. _locust_udp).
+        required: false
+        default: ''
+        type: string
+
+
+jobs:
+  deploy:
+    name: Deploy Locust to ECS
+    # See "Using this hook" above for what this line should be.
+    uses: atko-bt/tdi-sdet-ia/.github/workflows/locust-deploy.yml@master
+    with:
+      agent: ${{ inputs.agent }}
+      package_version: ''
+      skip_infra: ${{ inputs.skip_infra || false }}
+      image_tag: latest
+      first_deploy: ${{ inputs.new_agent || false }}
+      i_LOCUST_BASE_DIR: ${{ inputs.locust_base_dir || '' }}
+      i_SECRET_NAME_LOCATOR: ''
+      i_SLACK_CHANNEL_ID: ${{ inputs.slack_channel_id || '' }}
+      i_SEND_SLACK_NOTIFICATIONS: ${{ toJSON(inputs.send_slack_notifications) == '""' && true || inputs.send_slack_notifications }}
+    secrets: inherit

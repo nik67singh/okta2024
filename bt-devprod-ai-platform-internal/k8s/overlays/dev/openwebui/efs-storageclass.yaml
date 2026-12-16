@@ -1,0 +1,31 @@
+# Dest-dev OpenWebUI EFS StorageClass. Filesystem is catalog-owned
+# (fs-0bdfa6a5bbe4f4f2a). Pipeline stays generic (CSI + node Client*).
+# No basePath: CSI access points are created at /<pvc-uid> on the FS root.
+# Nested /openwebui on an empty FS caused nfs4 access denied.
+# mountOptions iam+tls: the FS resource policy denies non-TLS Client*, so EFS
+# requires IAM on NFS. CSI v3.2 does not copy a parameters.iam key onto the PV
+# (volumeAttributes are immutable after provision).
+# Parameters are immutable: Replace=true,Force=true deletes+recreates the SC;
+# existing PVs/PVCs are untouched (delete Bound PVC to reprovision).
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: efs-sc-retain-openwebui
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+provisioner: efs.csi.aws.com
+parameters:
+  provisioningMode: efs-ap
+  fileSystemId: fs-0bdfa6a5bbe4f4f2a
+  directoryPerms: '0755'
+  uid: '1000'
+  gid: '1000'
+mountOptions:
+  - tls
+  - iam
+reclaimPolicy: Retain
+volumeBindingMode: Immediate

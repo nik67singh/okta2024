@@ -1,0 +1,9 @@
+# Private package index (internal JFrog Artifactory).
+# Requires auth — https://oktainc.atlassian.net/wiki/spaces/~712020568f4bb943304ee19c5a123ae40922f8/pages/1037075137/Pulling+tdi-ai-testing+from+TDI+Artifactory+JFrog+Local+Setup
+--extra-index-url https://artifactory.atko.biz/artifactory/api/pypi/pypi/simple
+
+# Internal package (from Artifactory above)
+tdi_ai_testing
+tdi-ai-testing[locust]
+
+# Open source packages

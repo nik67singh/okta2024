@@ -1,0 +1,5 @@
+# Compose injects local configuration through env_file; never bake secrets into images.
+.env
+.env.*
+**/.env
+**/.env.*

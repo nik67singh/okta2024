@@ -1,0 +1,99 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Response should match snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-1i26h12"
+  >
+    <div
+      class="MuiBox-root css-18b9nc6"
+    >
+      <div
+        class="MuiBox-root css-qvqbg5"
+      >
+        <div
+          data-testid="markdown"
+        >
+          It is sunny and 72°F today.
+        </div>
+      </div>
+    </div>
+  </div>
+</DocumentFragment>
+`;
+
+exports[`Response should render markdown table as single block 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-1i26h12"
+  >
+    <div
+      class="MuiBox-root css-18b9nc6"
+    >
+      <div
+        class="MuiBox-root css-qvqbg5"
+      >
+        <div
+          data-testid="markdown"
+        >
+          | Name | Age |
+|------|-----|
+| Alice | 30 |
+| Bob | 25 |
+        </div>
+      </div>
+    </div>
+  </div>
+</DocumentFragment>
+`;
+
+exports[`Response should render table with adjacent text as separate blocks 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-1i26h12"
+  >
+    <div
+      class="MuiBox-root css-18b9nc6"
+    >
+      <div
+        class="MuiBox-root css-qvqbg5"
+      >
+        <div
+          data-testid="markdown"
+        >
+          Here is the data:
+        </div>
+      </div>
+    </div>
+    <div
+      class="MuiBox-root css-18b9nc6"
+    >
+      <div
+        class="MuiBox-root css-qvqbg5"
+      >
+        <div
+          data-testid="markdown"
+        >
+          | Field | Value |
+|-------|-------|
+| **Name** | John |
+| **Email** | john@example.com |
+        </div>
+      </div>
+    </div>
+    <div
+      class="MuiBox-root css-18b9nc6"
+    >
+      <div
+        class="MuiBox-root css-qvqbg5"
+      >
+        <div
+          data-testid="markdown"
+        >
+          Let me know if you need more info.
+        </div>
+      </div>
+    </div>
+  </div>
+</DocumentFragment>
+`;

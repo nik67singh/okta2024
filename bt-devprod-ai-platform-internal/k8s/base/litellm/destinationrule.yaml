@@ -1,0 +1,37 @@
+---
+# Connection pooling and circuit breaker. Persistent-session affinity lives on
+# the Service label (istio.io/persistent-session); do not add a sticky cookie
+# here — that would fight the Service filter.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: litellm
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/part-of: litellm-addon
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  host: litellm.litellm.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 2000
+      http:
+        # Close idle pooled connections before Gunicorn's 75s keep-alive
+        # (patch_gunicorn_drain.py). Istio applies this to inbound and
+        # outbound clusters; active streams are not idle connections.
+        # Pair from genai litellm-infra#700.
+        idleTimeout: 60s
+        http1MaxPendingRequests: 1000
+        maxRequestsPerConnection: 0
+        http2MaxRequests: 5000
+    outlierDetection:
+      consecutive5xxErrors: 3
+      consecutiveGatewayErrors: 3
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+      minHealthPercent: 50

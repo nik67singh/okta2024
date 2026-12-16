@@ -1,0 +1,34 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openwebui
+  namespace: litellm
+  labels:
+    # 1.1: Asset Management - Required metadata tags
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: service
+  annotations:
+    # Strategy 3: Sync wave 1 - Service created after deployment
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: web-interface
+  ports:
+    # External traffic goes directly to OpenWebUI (Istio handles security headers)
+    - name: http
+      port: 80
+      targetPort: http  # openwebui port 8000
+      protocol: TCP
+    # Internal service discovery uses direct port
+    - name: app
+      port: 8000
+      targetPort: http  # openwebui port 8000
+      protocol: TCP
+  # Session affinity is intentionally disabled: OpenWebUI auth sessions and
+  # websocket fanout are Redis-backed, and load-balancer stickiness can trap a
+  # browser on a single unhealthy pod.
+  sessionAffinity: None

@@ -1,0 +1,41 @@
+{
+  "name": "okta-one",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "private": true,
+  "workspaces": [
+    "api",
+    "frontend",
+    "npm_libs/*"
+  ],
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "concurrently -n api,web -c cyan,magenta -k \"make -C api start\" \"npm run dev -w frontend\"",
+    "dev:local": "bash scripts/dev-local.sh",
+    "dev:local:stop": "bash scripts/stop-local.sh",
+    "dev:local:restart": "npm run dev:local:stop && npm run dev:local",
+    "storybook": "npm run storybook -w frontend",
+    "storybook:studio": "cd Studio && yarn storybook",
+    "prepare": "husky"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@commitlint/cli": "^20.4.2",
+    "@commitlint/config-conventional": "^20.4.2",
+    "@commitlint/rules": "^20.5.3",
+    "concurrently": "^9.2.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0"
+  },
+  "lint-staged": {
+    "frontend/**/*.{js,jsx,ts,tsx,mjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "frontend/**/*.{json,css,scss,md}": [
+      "prettier --write"
+    ]
+  }
+}

@@ -1,0 +1,68 @@
+# ── LangGraph / LangChain ─────────────────────────────
+# langgraph-api, langgraph-cli, langgraph-checkpoint, langgraph-sdk,
+# langchain-core and langsmith are provided by the production base image
+# (langchain/langgraph-api:*-wolfi, see ../Dockerfile). Do NOT pin them here.
+# /api/constraints.txt in the base image governs their versions.
+#
+# One deliberate exception: langgraph itself. Every published langgraph-api
+# image (through 0.16.9 and 0.17.0rc8) bundles langgraph 1.2.6, which predates
+# the resume fixes in 1.2.15/1.2.16 (#9265, #9314, #9315, #9322). RFC 0008
+# PR 0b requires >=1.2.15. The base constraints allow it (langgraph>=0.4.10,<2)
+# and pip moves only langgraph; langgraph-api, checkpoint, sdk and
+# langchain-core stay at the image's versions. Drop this pin once the base
+# image itself ships langgraph>=1.2.15.
+langgraph>=1.2.18,<1.3
+
+# Only provider/extension packages NOT in the base image are listed below.
+# Imported directly by agent_core/core/llm.py for the LiteLLM proxy path.
+langchain-anthropic==1.5.3
+langchain-aws==1.4.3
+langchain-mcp-adapters==0.2.2
+langchain-openai==1.1.12
+langmem==0.0.30
+
+# ── A2A ───────────────────────────────────────────────
+a2a-sdk==1.1.2
+# opentelemetry-api / -sdk are required (a2a-sdk imports them; >=1.33) but are
+# pinned by the base image's /api/constraints.txt (1.45.1 in langgraph-api
+# 0.16.9). Pinning them here conflicts with the base, so list them unpinned.
+opentelemetry-sdk
+opentelemetry-api
+
+# ── Database ──────────────────────────────────────────
+psycopg[binary,pool]==3.2.8
+alembic==1.18.4
+sqlalchemy==2.0.49
+pgvector==0.4.2
+
+# ── Observability (shared package) ────────────────────
+# observability is installed separately in the Dockerfile (COPY + pip install)
+# to avoid file: path resolution issues inside the container.
+# structlog is a transitive dependency of observability — no need to pin here.
+# ── Auth ───────────────────────────────────────────────
+PyJWT[crypto]==2.13.0
+
+# ── Testing ───────────────────────────────────────────
+pytest>=8.0
+pytest-asyncio>=0.25
+
+# ── PII Detection ────────────────────────────────────
+# Presidio for local PII detection and anonymization
+presidio-analyzer==2.2.357
+presidio-anonymizer==2.2.357
+# spaCy NLP engine for Presidio (model loaded from cache, not installed here)
+spacy>=3.8.0
+# Presidio/spaCy numeric dependency
+numpy==2.2.6
+
+# ── Utilities ─────────────────────────────────────────
+python-dotenv==1.2.2
+pydantic==2.12.5
+mcp==1.27.0
+boto3==1.42.84
+# fastembed uses ONNX runtime natively — zero torch dependency (~30MB vs ~1.5GB for sentence-transformers+torch)
+fastembed==0.8.0
+aiohttp==3.13.5
+httpx==0.28.1
+# boto3, mcp, pydantic, httpx, aiohttp, PyYAML are transitive deps
+# of the pinned langchain-* packages above — versions resolved automatically

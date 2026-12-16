@@ -1,0 +1,89 @@
+---
+# =============================================================================
+# Application: product-namespace-dev
+# =============================================================================
+# Synced by the dev sub-instance (argocd-dev on the tooling cluster) to the
+# dev workload cluster. Renders the product-namespace Helm chart with
+# products.yaml as values + env=dev → emits Namespace + LimitRange +
+# ResourceQuota for every product onboarded in products.yaml.
+#
+# Multi-source spec: ref `values` makes products.yaml available at
+# $values/products.yaml; the chart source receives that file via
+# helm.valueFiles.
+#
+# Adding a new product → only edit products.yaml. This Application is
+# generic: it picks up the new entry on the next sync.
+#
+# Destination: dev EKS workload cluster. Cluster registration with the
+# argocd-dev sub-instance is wired under BTDSO-164058. Until that lands the
+# Application will be created but not Sync (destination unresolved).
+#
+# Branch pin: feature/okta-one-bootstrap per CLAUDE.md ArgoCD branch
+# convention. Switch to main on bootstrap-branch merge.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: product-namespace-dev
+  namespace: argocd-dev
+  labels:
+    owner: tdi-architecture
+    environment: dev
+    app.kubernetes.io/name: product-namespace
+    app.kubernetes.io/part-of: ai-platform-internal
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  sources:
+    # Source 1: ref handle so the chart source can read files from the repo
+    # root (specifically products.yaml).
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+    # Source 2: the chart itself.
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      path: k8s/charts/product-namespace
+      helm:
+        valueFiles:
+          - $values/products.yaml
+        valuesObject:
+          env: dev
+          # Dev Karpenter/EKS node subnet CIDRs — used by the
+          # kubelet-probes NetworkPolicy this chart renders into every
+          # product's namespace (not the whole VPC /22).
+          networkPolicy:
+            nodeCIDRs:
+              - "172.27.141.0/24"
+              - "172.27.142.0/24"
+              - "172.27.143.0/24"
+  destination:
+    # Cluster registered with argocd-dev sub-instance under BTDSO-164058.
+    name: platform-pipeline-eks-cluster-dev
+    # No namespace specified — chart creates per-product namespaces itself.
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # Chart creates namespaces; don't have ArgoCD also try to.
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+  ignoreDifferences:
+    # ESO admission webhook injects defaults onto spec.dataFrom[*].extract;
+    # silence resulting drift under ServerSideApply. Applies once
+    # grafanaCloudPrometheusAuth.enabled is flipped on (currently false).
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.dataFrom[].extract.conversionStrategy
+        - .spec.dataFrom[].extract.decodingStrategy
+        - .spec.dataFrom[].extract.metadataPolicy

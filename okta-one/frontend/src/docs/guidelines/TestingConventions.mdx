@@ -1,0 +1,125 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Testing Conventions" />
+
+# Testing Conventions
+
+There are three layers of testing in `frontend/`, each with a distinct job:
+
+1. **Jest unit/component tests** — logic, rendering output, and interaction for
+   individual components and hooks, run in jsdom.
+2. **Storybook stories with `play` functions** — interaction tests against a
+   real rendered story, run via the Vitest Storybook addon.
+3. **Playwright E2E specs** — full app flows against a running Next.js server
+   and an in-repo mock API, covering things no unit test can (streaming,
+   routing, cross-component wiring).
+
+Prefer the lowest layer that can prove the behavior. Pure logic and rendering
+→ Jest. A component's documented states/interactions that designers/PMs should
+see in Storybook → a `play` function on the story. Multi-component flows,
+navigation, or anything that depends on the real Next.js server → Playwright.
+
+## Jest unit tests
+
+- Tests use Jest (`jest.config.mjs`, ESM via `ts-jest`) + `@testing-library/react`.
+  Test files live alongside the thing they test, e.g. `ComponentName.test.tsx`
+  or `useSomeHook.test.ts`.
+- Run with `npm run test` (plain `jest`). CI runs
+  `npx jest --passWithNoTests --runInBand`.
+- `testEnvironment: 'jsdom'`, `testTimeout: 20000`.
+- The `@/*` import alias maps to `src/*` via `moduleNameMapper`, matching the
+  app's own alias — mocks and imports in tests can use `@/lib/...` etc.
+- `.svg` imports are transformed by `jest-transformer-svg`; image imports
+  (`png`/`jpe?g`/`gif`/`webp`/`avif`) resolve to a stub via
+  `__mocks__/fileMock.ts`.
+- `coveragePathIgnorePatterns` excludes `*.mock.ts` files from coverage — no
+  other coverage threshold is currently enforced.
+- `jest.setup.ts` (`setupFilesAfterEnv`) provides shared polyfills and mocks
+  applied to every test file automatically — you don't need to repeat these:
+  - `TextEncoder`/`TextDecoder`/`ReadableStream` polyfills for jsdom (needed by
+    the SSE stream parser).
+  - `next/image` is mocked to a plain `<img>`.
+  - `react-markdown` is mocked to a passthrough `<div data-testid="markdown">`
+    — tests assert on the wrapped content, not real markdown rendering.
+  - `scrollIntoView`, `ResizeObserver`, `IntersectionObserver`, and
+    `window.matchMedia` are stubbed since jsdom doesn't implement them.
+  - `console.error` is silenced by default in every test (`beforeEach` spies
+    on it) since app code logs expected errors for observability. If a test
+    needs to assert on `console.error`, add its own
+    `jest.spyOn(console, 'error')` — that call takes precedence over the
+    global one.
+  - `jest.restoreAllMocks()` runs in `afterEach`, so mocks/spies don't leak
+    between tests.
+
+### Common patterns
+
+- **Snapshot tests** (`render(...).asFragment()` + `toMatchSnapshot()`) are
+  used for presentational components with little logic (e.g. `DexLogo`,
+  `Notification`, `Response`). Snapshots live in `__snapshots__/` inside the
+  component directory (e.g.
+  `src/components/DexLogo/__snapshots__/DexLogo.test.tsx.snap`). Update
+  intentionally-changed snapshots with `jest --updateSnapshot` (or
+  `jest -u`) and review the diff before committing.
+- **Interaction tests** use `render`, `screen`, and `fireEvent` from
+  `@testing-library/react` to simulate user input (see
+  `UserInput.behavior.test.tsx`) — this codebase does not currently pull in
+  `@testing-library/user-event`, so stick to `fireEvent`.
+- **Hook tests** use `renderHook`/`waitFor` from `@testing-library/react`
+  directly — no custom hook-testing wrapper (see
+  `useServiceNowTickets.test.ts`).
+- **Mocking dependencies**: `jest.mock('@/path/to/module', factory)` at the
+  top of the file is the standard approach for hooks, contexts, and child
+  components a test wants to isolate (see `MyTickets.test.tsx` mocking
+  `useServiceNowTickets` and `TicketsTable`, or `Chat.test.tsx` mocking
+  `@/lib/agentStream`). There's no MSW setup — network calls are mocked by
+  stubbing `global.fetch` directly (`global.fetch = jest.fn().mockResolvedValue(...)`),
+  as in `useServiceNowTickets.test.ts`.
+- **MUI/Odyssey-dependent components** that need a theme context wrap `render`
+  in a local helper providing `CacheProvider` (`@emotion/react` +
+  `@emotion/cache`) and MUI's `ThemeProvider` — see
+  `HitlActionBar.test.tsx`'s `renderWithProviders`. This is defined per test
+  file as needed; there's no shared `src/test-utils` helper in the repo today.
+- Table-driven cases use `it.each` for near-identical assertions across input
+  variants (see the list-marker cases in `Response.test.tsx`).
+
+## `data.mock.ts` fixtures
+
+Mock data for both Jest tests and Storybook stories lives in `data.mock.ts`
+inside the component directory, and is excluded from coverage. There's no
+single required shape — pick whichever fits the component:
+
+- Named exports of typed fixture objects/arrays, e.g.
+  `export const askUserFormNew: HitlForm = {...}` in
+  `HitlFormCard/data.mock.ts`, or `export const MOCK_TICKETS = [...]`.
+- A `SHARED_PROPS` object bundling all the props a story/test commonly needs
+  (`Navigation/data.mock.ts`), often alongside a larger dataset it references
+  (`RECENTS`).
+
+Add a short comment above a fixture only when it encodes a non-obvious
+constraint (see `HitlFormCard/data.mock.ts`'s note on why `date_picker` is
+excluded from `allFieldTypesForm` but present in the browser-only variant).
+
+## Storybook interaction tests (`play` functions)
+
+For components documented as stories, encode key interactions directly in the
+story using `play` functions from `storybook/test` (`expect`, `userEvent`,
+`within`) rather than duplicating the same assertion in a Jest test — see
+`LoginForm.stories.ts`'s `LoggingIn` and `ErrorSuppressedWhileLoggingIn`
+stories. These run through the Vitest Storybook addon
+(`@storybook/addon-vitest`, configured in `vitest.config.ts`, setup file
+`.storybook/vitest.setup.ts`), which also wires in `@storybook/addon-a11y` for
+automated accessibility checks against each story.
+
+## Playwright E2E tests
+
+- Specs live under `tests/e2e/specs/*.spec.ts`; shared fixtures/helpers under
+  `tests/e2e/support/`. Config is `playwright.config.ts`.
+- Run with `npm run test:e2e` (headed: `npm run test:e2e:headed`). CI installs
+  Chromium and runs the same `test:e2e` script.
+- Playwright's `webServer` config boots two processes automatically: the
+  in-repo mock API (`tests/e2e/support/mock-api-server.mjs`, an Express server
+  simulating chat/HITL behavior) and the Next.js app itself
+  (`npm run dev`), pointed at each other via `API_INTERNAL_URL`. You don't
+  need to start these manually before running `test:e2e`.
+- Jest explicitly ignores `tests/e2e/` (`testPathIgnorePatterns`) so these
+  specs never run under `jest`.

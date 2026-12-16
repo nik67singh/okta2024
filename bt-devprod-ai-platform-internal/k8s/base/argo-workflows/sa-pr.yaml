@@ -1,0 +1,15 @@
+# ServiceAccount for Argo Workflows PR-check pods (I-000278).
+# Dedicated identity so unreviewed product HEAD does not run as
+# argo-workflows-sa (prod ECR write / argocd-prod Application patch).
+# SRE attaches PIA ai-platform-internal-argo-workflows-pr-tooling to this
+# SA before PR sensors are retargeted (see docs/tickets/DPE-XXX-pr-pipeline-prod-mutation-iam.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-workflows-pr-sa
+  namespace: argo-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal

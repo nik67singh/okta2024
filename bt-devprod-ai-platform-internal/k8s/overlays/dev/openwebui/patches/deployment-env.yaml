@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openwebui
+  namespace: litellm
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: openwebui
+          env:
+            - name: ENV
+              value: dev
+            - name: CORS_ALLOW_ORIGIN
+              value: https://chat.dev.atko.ai
+            - name: USER_AGENT
+              value: OpenWebUI (chat.dev.atko.ai)
+            - name: WEBUI_URL
+              value: https://chat.dev.atko.ai
+            - name: CUSTOM_NAME
+              value: chat.dev.atko.ai
+            - name: WEBUI_NAME
+              value: chat.dev.atko.ai
+            - name: GOOGLE_REDIRECT_URI
+              value: https://chat.dev.atko.ai
+            - name: OAUTH_REDIRECT_URI
+              value: https://chat.dev.atko.ai/oauth/oidc/callback
+            # Okta post_logout_redirect_uris on the dest-dev OIDC app is the
+            # origin. Unset, OWUI's UI injects /auth and Okta returns 400.
+            - name: WEBUI_AUTH_SIGNOUT_REDIRECT_URL
+              value: https://chat.dev.atko.ai

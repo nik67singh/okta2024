@@ -1,0 +1,46 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`LoginError should match missing_params snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-12p1tu8"
+  >
+    <p
+      class="MuiTypography-root MuiTypography-body1 css-1nkhxq8-MuiTypography-root"
+      tabindex="-1"
+    >
+      Oops! Something went wrong during login. Please try starting over.
+    </p>
+  </div>
+</DocumentFragment>
+`;
+
+exports[`LoginError should match server_error snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-12p1tu8"
+  >
+    <p
+      class="MuiTypography-root MuiTypography-body1 css-1nkhxq8-MuiTypography-root"
+      tabindex="-1"
+    >
+      We're having a little trouble on our end. Mind giving it another shot?
+    </p>
+  </div>
+</DocumentFragment>
+`;
+
+exports[`LoginError should match unknown error snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-12p1tu8"
+  >
+    <p
+      class="MuiTypography-root MuiTypography-body1 css-1nkhxq8-MuiTypography-root"
+      tabindex="-1"
+    >
+      We hit an unexpected snag. Please try again or contact support if it keeps happening.
+    </p>
+  </div>
+</DocumentFragment>
+`;

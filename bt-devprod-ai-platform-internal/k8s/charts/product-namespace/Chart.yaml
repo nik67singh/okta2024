@@ -1,0 +1,23 @@
+apiVersion: v2
+name: product-namespace
+description: |
+  Generic, products-driven chart that renders the platform-level resources
+  (Namespace, LimitRange, ResourceQuota) for every product onboarded in
+  products.yaml. One chart instance per environment renders ALL products'
+  platform resources for that env.
+
+  Adding a new product → only edit products.yaml. The chart's templates
+  loop over .Values.products and emit one set of resources per entry.
+
+type: application
+version: 0.1.1
+appVersion: "1.0.0"
+icon: https://argo-cd.readthedocs.io/en/stable/assets/logo.png
+keywords:
+  - platform
+  - products-driven
+  - namespace
+  - resource-quota
+  - limit-range
+maintainers:
+  - name: TDI DevProd

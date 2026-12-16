@@ -1,0 +1,101 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Odyssey Design System" />
+
+# Odyssey Design System
+
+This project uses [Okta Odyssey](https://odyssey-storybook.okta.design/) as its UI foundation.
+
+## Components — `@okta/odyssey-react-mui`
+
+Always use Odyssey components instead of raw HTML elements or plain MUI components.
+
+```tsx
+// ✅ Correct
+import { Box, Button, Paragraph } from '@okta/odyssey-react-mui';
+import { SideNav, PageTemplate, DataView } from '@okta/odyssey-react-mui/labs';
+import { AddIcon, ChatIcon } from '@okta/odyssey-react-mui/icons';
+
+// ❌ Wrong — do not use plain HTML div/span/p or import from @mui/material directly
+import { Box } from '@mui/material';
+<div className="container">...</div>
+<p>Some text</p>
+```
+
+**`Box` is the layout primitive.** Use it wherever you would reach for a `<div>`. It accepts the `sx` prop for styling.
+
+```tsx
+// ✅ Correct
+<Box sx={styles.root}>
+  <Box sx={styles.footer}>...</Box>
+</Box>
+
+// ❌ Wrong
+<div style={{ display: 'flex' }}>...</div>
+```
+
+Common Odyssey components used in this project:
+
+- Layout: `Box`
+- Typography: `Heading1`–`Heading6`, `Paragraph`, `Subordinate`, `Support`, `Typography`
+- Actions: `Button` (variants: `"primary"`, `"secondary"`, `"danger"`)
+- Feedback: `Banner`, `Callout`, `Status`
+- Forms: `Form`, `TextField`, `Select`, `Checkbox`, `Switch`, `Autocomplete`, `DatePicker`, `FileUploader`
+- Data: `DataView`, `DataTableColumn`, `DataFilter` (from `/labs`)
+- Navigation: `SideNav`, `PageTemplate` (from `/labs`)
+- Icons (from `/icons`): `AddIcon`, `ChatIcon`, `CheckIcon`, `CloseIcon`, `DeleteIcon`, `ExternalLinkIcon`, `LinkIcon`, `SendIcon`, `UserIcon`, etc.
+
+### Provider setup
+
+`OdysseyProvider` (from the core package) must wrap the app. It's loaded via `next/dynamic` with `ssr: false` in `components/OdysseyWrapper/OdysseyWrapper.tsx`, since Odyssey's theme relies on browser APIs.
+
+### Known exceptions — importing from `@mui/material` directly
+
+A few components still import from `@mui/material` because Odyssey doesn't offer an equivalent, or Odyssey's version doesn't support something the design needs:
+
+- `Dialog` — the shared `Modal` component (used via `Modal.Welcome` and `Modal.DexOnSlack`) uses MUI's `Dialog` directly (with an inline comment explaining why) because Odyssey's `Dialog` doesn't support a custom width or a gradient background in those specific designs. Odyssey **does** export a `Dialog`, so default to that one and only fall back to MUI's when you hit a concrete limitation — and leave a comment saying why, like the existing usage does.
+- `Stack` — used in `HitlFormCard` and `HitlActionBar` for flex layout shorthand. Odyssey's core package also exports a `Stack`; prefer that one in new code.
+- `IconButton`, `Collapse` — used in `UserInput` and `ThinkingSteps` respectively; Odyssey has no direct equivalent for either.
+- `SxProps`, `Theme` (type-only imports) and `keyframes` (from `@mui/material/styles`) — these are fine everywhere since they're typing/animation utilities, not components.
+
+Treat any _new_ `@mui/material` component import as a smell — check whether Odyssey already has it (see the exports list for [`@okta/odyssey-react-mui`](https://odyssey-storybook.okta.design/) and its `/labs` subpath) before reaching for MUI.
+
+## Design Tokens — `@okta/odyssey-design-tokens`
+
+**Never use hex color values or hardcoded spacing.** Always use tokens. [Design/Colors](/?path=/docs/design-colors--docs) is the single source of truth for color tokens — Hue primitives, semantic Palette aliases, and which components use which token — so this doc doesn't duplicate that mapping.
+
+```tsx
+// ✅ Correct
+import {
+  HueBlue50,
+  HueBlue100,
+  HueRed50,
+  HueRed700,
+  Spacing2,
+  Spacing3,
+  Spacing5,
+  Spacing8,
+  BorderStyleMain,
+  BorderWidthMain,
+  BorderRadiusMain,
+  BorderColorDisplay,
+  BorderColorPrimaryControl,
+} from '@okta/odyssey-design-tokens';
+
+// ❌ Wrong
+backgroundColor: '#eff6ff';
+padding: '8px';
+borderRadius: '4px';
+```
+
+App-level tokens that don't have an Odyssey equivalent live in `@/tokens` (`frontend/src/tokens.ts`). Currently: `ConversationMaxWidth`, `OktaOnePurple`, `OktaOnePurpleLight`.
+
+```tsx
+import { ConversationMaxWidth, OktaOnePurple } from '@/tokens';
+```
+
+Keep this file small — only add to it when Odyssey genuinely has no matching token (as with the app's brand purple accent). Prefer an Odyssey token first.
+
+## Package version
+
+This project pins `@okta/odyssey-react-mui` and `@okta/odyssey-design-tokens` to the same version (currently `^1.64.0` — see `package.json`). Keep both packages on the same version when upgrading; they're released together and version-skew between them is unsupported.

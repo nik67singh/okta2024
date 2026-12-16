@@ -1,0 +1,380 @@
+# =============================================================================
+# CI/CD Service Manifest — okta-one-studio (sub-product of okta-one repo)
+# =============================================================================
+# Sub-product slug `okta-one-studio` lives at `Studio/` inside the okta-one
+# repo. Wired via products.yaml `path: Studio` in
+# bt-devprod-ai-platform-internal/products.yaml — the appset-plugin reads
+# this file at `Studio/cicd/ci.yaml` instead of repo root.
+#
+# Studio is a turbo monorepo (Studio/apps/web + Studio/apps/api) — paths
+# below are relative to the Studio/ root. The platform pipeline prefixes
+# them with `Studio/` for change detection + kaniko build context.
+#
+# Differences vs okta-one's root cicd/ci.yaml:
+#   - Public web ingress is at `studio.one.<env>.atko.ai` (vs `one.<env>.atko.ai`).
+#     Set per-product in products.yaml via `publicSubdomain: studio.one`.
+#   - Public api ingress is at `studio-api.one.<env>.atko.ai` (vs `api.one.<env>.atko.ai`),
+#     same all-env pattern as okta-one api (`ingress: true` + passthrough).
+#   - studio-api shares okta-one's Aurora cluster + agent IAM user/db (per
+#     SRE confirmation). Uses `connections: [db]` (NOT `[langgraph]`) so
+#     the chart wires pgbouncer + IAM DATABASE_URI without pulling in
+#     LangSmith/LangGraph-runtime SM keys the api blob doesn't contain.
+#     products.yaml supplies langgraphRdsHost/User/Name → agent/agent.
+#   - studio-api connects to self-hosted OpenFGA in-cluster (vs SaaS
+#     api.us1.fga.dev that the legacy stopgap deploy uses) — env var
+#     FGA_API_URL points at openfga's K8s service.
+#   - No migrations service — Studio shares okta-one's `agent` schema and
+#     doesn't own its own migrations (skill_router/skill_config tables are
+#     already created by okta-one's db/ migrations).
+#     DPE-759: the platform's products.yaml sets `schemaFrom: okta-one` for
+#     Studio, so every uat/prod studio-v* release is checked against
+#     okta-one's migrations first. Keep `connections: [db]` on `api`
+#     accurate: it's what makes the check apply (the `agent` DB). Ship an
+#     okta-one `db-v*` before a studio-v* that needs a new migration.
+#
+# See parent repo's cicd/ci.yaml for the full schema documentation; only
+# Studio-specific fields/values are explained inline below.
+# =============================================================================
+# Optional PR steps. When present, the platform runs these instead of
+# `make ci`. Omit `image` for the platform CI image. api stays a docker
+# build. web is `make ci-web` on the Node image apps/web ships.
+tests:
+  - name: api
+    command: make ci-api
+  - name: web
+    image: public.ecr.aws/docker/library/node:22.23.4-alpine
+    command: make ci-web
+
+# When PR image builds start, relative to `tests`.
+#   after-ci — wait until every test step succeeds (platform default)
+#   parallel — start as soon as shared libs are staged, alongside tests
+# Studio's web image build is the long pole, and apps/web/Dockerfile is
+# the only `next build`. A failing test still fails the check. An image
+# build that has already started is not cancelled.
+imageValidate: parallel
+
+services:
+  # ---------------------------------------------------------------------------
+  # api — FastAPI backend (Python 3.11)
+  # ---------------------------------------------------------------------------
+  # Reachable two ways (mirrors okta-one api):
+  #   1. Public hostname `studio-api.one.<env>.atko.ai` (prod: studio-api.one.atko.ai)
+  #      — Swagger (/docs), OpenAPI, and laptop/VPN clients. Driven by
+  #      `ingress: true` + `subdomain: studio-api.one` + `ingressPassthrough: true`.
+  #      Edge path also needs DevProd ALB host rules + SRE DNS (UAT/Prod);
+  #      Dev already resolves via *.dev.atko.ai wildcards.
+  #   2. In-cluster from studio-web via FASTAPI_BASE_URL
+  #      (okta-one-studio-api.okta-one-studio.svc.cluster.local) — keep mesh;
+  #      do not point deployed web at the public hostname.
+  # Service names omit the `studio-` prefix — the platform's chart naming
+  # convention is `<slug>-<service-name>` so K8s objects already get the
+  # `okta-one-studio-` prefix from the slug. (`name: studio-api` would
+  # produce the awkward `okta-one-studio-studio-api` everywhere.)
+  - name: api
+    type: service
+    path: apps/api
+    # stageLibs dest is relative to the kaniko context root. Platform setup
+    # fails closed unless that context is explicit via `context: dir` or
+    # `buildContextPath` (web uses the latter). For api, context is the
+    # service directory so staging lands under Studio/apps/api/<dest>.
+    context: dir
+    helmChart: ai-agent
+    port: 8000
+    # SHARED-LIB STAGING: api consumes repo-root libs/python/feature-flags and
+    # libs/python/observability. With context: dir, pipeline stage-shared-libs
+    # copies src → Studio/apps/api/<dest> before kaniko; Dockerfile pip-installs
+    # vendor/feature-flags and vendor/observability. Manual local build:
+    #   mkdir -p Studio/apps/api/vendor && cp -R libs/python/feature-flags \
+    #     Studio/apps/api/vendor/feature-flags
+    #   cp -R libs/python/observability Studio/apps/api/vendor/observability
+    stageLibs:
+      - src: libs/python/feature-flags
+        dest: vendor/feature-flags
+      - src: libs/python/observability
+        dest: vendor/observability
+    # Studio reads config via os.getenv (it does NOT self-load AWS_SECRET_NAME
+    # like okta-one). Platform chart bulk-loads SM JSON → envFrom — see
+    # secretsEnvFromSm in parent cicd/ci.yaml schema (bt-devprod-ai-platform-internal
+    # appset-plugin + ai-agent chart).
+    secretsEnvFromSm: true
+    # AWS AppConfig feature-flag sidecar (DPE-437; Studio is the pilot,
+    # DPE-461). `appconfig` is an appset-plugin service field (not yet in
+    # the root ci.yaml schema doc). STAGED-DISABLED: the plugin reads ONLY
+    # `enabled` here — the Application/Configuration names come from the
+    # `okta-one-studio` `appconfig` block in the platform products.yaml
+    # (application: okta-one-studio, configuration: okta-one-studio-flags).
+    # enabled:false → the shared appconfig-agent library renders NO sidecar
+    # (identical to today). Flip to `true` (dev-first) to go live once the
+    # SRE AppConfig app + studio-api's AppConfig-read grant on the shared
+    # okta-one-AgentApp role are in place; then review the okta-one-studio
+    # ResourceQuota in products.yaml for the extra sidecar container.
+    appconfig:
+      enabled: true
+    # Public API hostname (all envs) — parity with okta-one api.one.
+    # ingressPassthrough: catch-all VS, no /api/ rewrite (Swagger + /healthz).
+    ingress: true
+    subdomain: studio-api.one
+    ingressPassthrough: true
+    #
+    # `connections: [db]` activates the chart's pgbouncer sidecar + IAM
+    # DATABASE_URI against the okta-one Aurora cluster (user=agent, db=agent
+    # via products.yaml langgraphRds* fields). config.py prefers DATABASE_URI.
+    #
+    # Do NOT use `[langgraph]` here — that enables LangSmith tracing +
+    # LangGraph-runtime ExternalSecret keys (LANGSMITH_API_KEY) the api SM
+    # blob doesn't have; studio-api is a plain FastAPI app, not a LangGraph
+    # runtime pod.
+    connections: [db]
+    # Required with `connections: [db]` — chart wraps main container with
+    # wait-for-pgbouncer + `exec ${serverCommand}`. Mirror Dockerfile CMD
+    # minus --reload (not for k8s).
+    serverCommand: "uvicorn main:app --host 0.0.0.0 --port 8000"
+    env:
+      LOG_LEVEL: INFO
+      SERVICE_NAME: okta-one-studio-api
+      API_HOST: "0.0.0.0"
+      API_PORT: "8000"
+      # Non-sensitive defaults — env-set values win over SM blob (K8s rule).
+      # Sensitive equivalents (LANGCHAIN_API_KEY, OKTA_*, OPENSEARCH_PASS,
+      # LANGGRAPH_DEPLOYMENTS, LANGGRAPH_EVAL_*, etc.) live in the SM blob.
+      LANGGRAPH_EVAL_GRAPH_ID: "okta-one-orchestrator"
+      BEDROCK_PROMPT_MODEL_ID: "us.anthropic.claude-haiku-5-5"
+      BEDROCK_SKILLS_MODEL_ID: "us.anthropic.claude-haiku-5-5"
+
+      UDP_RAG_TEST_GROUP: "udp-rag-test-users"
+      UDP_RAG_ADMIN_GROUP: "udp-rag-test-admins"
+      UDP_RAG_REQUIRE_GROUP: "false"
+      # Okta Users Directory lookup (okta_directory_client.py, GET /api/users/search). A
+      # DEDICATED client_credentials service app — separate from the OKTA_CLIENT_ID/SECRET
+      # OIDC login app above — needs the Users API scope granted (Okta-admin action). Its Org
+      # Authorization Server refuses client_secret auth for client_credentials grants, so this
+      # app authenticates with private_key_jwt (RFC 7523) instead: OKTA_DIRECTORY_CLIENT_ID
+      # and OKTA_DIRECTORY_PRIVATE_KEY_JWK (the signing key, as a JWK JSON string) MUST be
+      # added to each env's SM blob, never here (this file is git-tracked) — same convention
+      # as OKTA_CLIENT_SECRET above.
+      #
+      # This manifest and ai-platform-internal/<env>/okta-one-studio/api are the authoritative
+      # deployment configuration path. Authentication values such as OKTA_ISSUER and
+      # OKTA_AUDIENCE belong in that environment's Secret Manager blob. No legacy Helm values
+      # path is active.
+      OKTA_DIRECTORY_SCOPE: "okta.users.read"
+    envOverrides:
+      # ENVIRONMENT: dev / uat / prod — the three Studio deploy tiers.
+      #
+      # CORS_ORIGINS is parsed via `.split(",")` in
+      # Studio/apps/api/config.py:103 — must be a comma-separated string,
+      # NOT a JSON array. (Different from okta-one's api which uses
+      # pydantic-settings JSON-array parsing.)
+      dev:
+        ENVIRONMENT: dev
+        DEBUG: "false"
+        AWS_SECRET_NAME: "ai-platform-internal/dev/okta-one-studio/api"
+        # CORS — allow studio-web's hostname AND localhost (for dev tooling).
+        CORS_ORIGINS: "https://studio.one.dev.atko.ai,http://localhost:3000"
+        # OpenFGA: in-cluster service URL. SRE-provisioned OpenFGA helm
+        # release lives in `openfga` ns; ClusterIP service `openfga` exposes
+        # the HTTP gRPC-gateway on 8080 (config defaults).
+        FGA_ENABLED: "true"
+        FGA_API_URL: "http://openfga.openfga.svc.cluster.local:8080"
+        FGA_VERIFY_SSL: "false"   # in-cluster mTLS handles encryption
+        # Self-hosted LangSmith ingress per env (not the public hub).
+        LANGSMITH_ENDPOINT: "https://langsmith.dev.atko.ai/api/v1"
+        # Used by RAG review-queue Slack messages to deep-link back to the UI.
+        STUDIO_BASE_URL: "https://studio.one.dev.atko.ai"
+        # Org root for the Users Directory lookup (okta_directory_client.py). Non-secret —
+        # same org as OKTA_ISSUER below, spelled out explicitly rather than relying on
+        # config.py's OKTA_ISSUER-origin fallback, since OKTA_ISSUER itself lives in the SM
+        # blob and isn't visible from this file.
+        OKTA_ORG_URL: "https://ooo-ai.oktapreview.com"
+        # SSRF guard / MCP healthcheck allowlist (ssrf_guard.py). Mirrors the agent service's
+        # value for this env in the repo-root cicd/ci.yaml. Setting it REPLACES the default in
+        # config.py.
+        SSRF_ALLOWLISTED_HOST_PORTS: "internal-enhanced-kendra-mcp-alb-245729311.us-west-2.elb.amazonaws.com:80,udp-rag-retrieval.udp-rag.svc.cluster.local:8080"
+        # Eval runs on the queue (BTGAI-3366; queue, bucket and role grant from BTI-2131, per env).
+        # The queue is used only when EVAL_SESSION_KEY (AES-256, base64; in the SM blob, never here)
+        # is also set and the eval_jobs migration has run; otherwise runs stay in-process as before.
+        # uat and prod below use the same settings with their own queue and bucket.
+        EVAL_QUEUE_ENABLED: "true"
+        EVAL_BUCKET: "okta-one-studio-dev-814562774165"
+        EVAL_QUEUE_URL: "https://sqs.us-west-2.amazonaws.com/814562774165/okta-one-studio-dev-queue"
+      uat:
+        ENVIRONMENT: uat
+        DEBUG: "false"
+        AWS_SECRET_NAME: "ai-platform-internal/uat/okta-one-studio/api"
+        CORS_ORIGINS: "https://studio.one.uat.atko.ai"
+        FGA_ENABLED: "true"
+        FGA_API_URL: "http://openfga.openfga.svc.cluster.local:8080"
+        FGA_VERIFY_SSL: "false"
+        LANGSMITH_ENDPOINT: "https://langsmith.uat.atko.ai/api/v1"
+        STUDIO_BASE_URL: "https://studio.one.uat.atko.ai"
+        OKTA_ORG_URL: "https://ooo-ai.oktapreview.com"
+        # SSRF guard / MCP healthcheck allowlist; see dev above.
+        SSRF_ALLOWLISTED_HOST_PORTS: "mcp.okta-one-dev.atko.ai:80,udp-rag-retrieval.udp-rag.svc.cluster.local:8080,internal-dev-rag-eks-alb-2058113783.us-west-2.elb.amazonaws.com:80"
+        # Eval queue (BTGAI-3366); see dev above.
+        EVAL_QUEUE_ENABLED: "true"
+        EVAL_BUCKET: "okta-one-studio-uat-814562774165"
+        EVAL_QUEUE_URL: "https://sqs.us-west-2.amazonaws.com/814562774165/okta-one-studio-uat-queue"
+      prod:
+        ENVIRONMENT: prod
+        DEBUG: "false"
+        AWS_SECRET_NAME: "ai-platform-internal/prod/okta-one-studio/api"
+        CORS_ORIGINS: "https://studio.one.atko.ai"
+        FGA_ENABLED: "true"
+        FGA_API_URL: "http://openfga.openfga.svc.cluster.local:8080"
+        FGA_VERIFY_SSL: "false"
+        LANGSMITH_ENDPOINT: "https://langsmith.atko.ai/api/v1"
+        STUDIO_BASE_URL: "https://studio.one.atko.ai"
+        # Org root for the Users Directory lookup (BTGAI-3864): the real prod org, not the
+        # oktapreview.com preview org dev/uat above correctly use.
+        OKTA_ORG_URL: "https://okta.okta.com"
+        # SSRF guard / MCP healthcheck allowlist; see dev above.
+        SSRF_ALLOWLISTED_HOST_PORTS: "internal-okta-mcp-alb-prod-868138830.us-west-2.elb.amazonaws.com:80,udp-rag-retrieval.udp-rag.svc.cluster.local:8080"
+        # Eval queue (BTGAI-3366); see dev above. The prod account is 334360387253.
+        EVAL_QUEUE_ENABLED: "true"
+        EVAL_BUCKET: "okta-one-studio-prod-334360387253"
+        EVAL_QUEUE_URL: "https://sqs.us-west-2.amazonaws.com/334360387253/okta-one-studio-prod-queue"
+    # Floor at 2 replicas in every env so Argo Rollouts canary has a stable
+    # pod separate from the canary, and the chart PDB can permit rolling updates.
+    compute:
+      minReplicas: 2
+      maxReplicas: 5
+      overrides:
+        prod:
+          maxReplicas: 15
+
+  # ---------------------------------------------------------------------------
+  # studio-web — Next.js 15 frontend (Node 22)
+  # ---------------------------------------------------------------------------
+  # Public ingress at studio.one.<env>.atko.ai. Server-side renders Okta
+  # auth callbacks; API routes proxy to studio-api in-cluster.
+  - name: web
+    type: service
+    path: apps/web
+    # Dockerfile build context is the Studio/ yarn workspace root (yarn.lock,
+    # turbo.json live here), not apps/web/. path stays nested for change
+    # detection; buildContextPath: . sets kaniko context to Studio/ — NOT
+    # context: repo (that would be okta-one root). See buildContextPath in
+    # parent cicd/ci.yaml schema; rendered by bt-devprod-ai-platform-internal
+    # agents-pipeline-deploy.yaml setup.
+    buildContextPath: .
+    # SHARED-LIB STAGING: web consumes repo-root shared TS libs via
+    # @okta-one/* tsconfig path aliases + transpilePackages. buildContextPath
+    # pins the kaniko context to Studio/, so repo-root libs/ and npm_libs/ are
+    # unreachable. The platform pipeline's `stage-shared-libs` step
+    # (agents-pipeline-{deploy,pr}.yaml) copies each `src` (repo-root-relative)
+    # into <context>/<dest> before kaniko — here Studio/vendor/feature-flags
+    # and Studio/vendor/conversation — and the Dockerfile does
+    # `COPY vendor ./vendor`. Local `yarn dev`/tsc resolve the tsconfig
+    # alias's repo-root libs/npm_libs fallback (no staging needed). This list
+    # is the single source of truth; nothing is hardcoded platform-side.
+    # No-op until a web component imports the lib.
+    stageLibs:
+      - src: libs/typescript/feature-flags
+        dest: vendor/feature-flags
+      - src: npm_libs/conversation
+        dest: vendor/conversation
+    helmChart: next-app
+    port: 3000
+    ingress: true
+    # Studio web reads process.env directly — bulk-load the SM blob into env
+    # vars via secretsEnvFromSm (see parent cicd/ci.yaml schema + next-app chart).
+    # NEXT_PUBLIC_* values are baked at build time via kaniko --build-arg flags
+    # (see buildArgs: blocks below) — those do NOT come from SM. SM holds
+    # runtime server-side secrets only: NEXTAUTH_SECRET, OKTA_CLIENT_SECRET,
+    # LANGSMITH_API_KEY, MCP_TOKENS, etc.
+    secretsEnvFromSm: true
+    # AppConfig feature-flag sidecar (DPE-461 pilot). STAGED-DISABLED — see
+    # the api service's `appconfig` note above for the full contract. Studio
+    # web (Next.js) must evaluate flags server-side only: do NOT surface flag
+    # values via NEXT_PUBLIC_* build args (those are baked into the client
+    # bundle — the NEXT_PUBLIC_BASE_URL below is fine; flag values are not).
+    # Flip to `true` (dev-first) at go-live alongside api.
+    appconfig:
+      enabled: true
+    # subdomain defaults to products.yaml publicSubdomain[0] = "studio.one"
+    # → final hostnames: studio.one.dev.atko.ai, studio.one.uat.atko.ai, studio.one.atko.ai
+    env:
+      NODE_ENV: production
+      # Auth.js v5 behind ALB + Istio: trust the forwarded Host header.
+      AUTH_TRUST_HOST: "true"
+    envOverrides:
+      dev:
+        ENVIRONMENT: dev
+        AWS_SECRET_NAME: "ai-platform-internal/dev/okta-one-studio/web"
+        FASTAPI_BASE_URL: "http://okta-one-studio-api.okta-one-studio.svc.cluster.local:8000"
+        # okta-one's ("Dex") api, for the /api/okta-one/** proxy that replays the
+        # caller's okta1_session cookie upstream (see
+        # apps/web/src/app/api/okta-one/[...path]/route.ts). Runtime env, NOT a
+        # NEXT_PUBLIC_ build arg: the proxy runs server-side, and exposing this to
+        # the bundle would let the browser target okta-one directly and skip the
+        # route's guards. Must be the PUBLIC hostname, not the in-cluster service —
+        # the cookie is scoped to Domain=one.<env>.atko.ai and is only valid there.
+        # dev only, matching okta-one's AGENT_DELEGATION_ENABLED; unset elsewhere
+        # makes the proxy return 503.
+        OKTA_ONE_API_BASE_URL: "https://api.one.dev.atko.ai"
+        # Run okta-one's agent (Dex) login right after the Studio login (see
+        # apps/web/src/app/api/okta-one/connect/route.ts). With it on, every
+        # sign-in passes through okta-one's agent login, so set it only where
+        # that login is live: okta-one sets AGENT_AUTH_REDIRECT_URI and the Dex
+        # agent app lists it as a sign-in redirect URI. dev only for now; uat
+        # follows once both are live there. Unset skips the hop, and Connect
+        # offers the Okta One Web sign-in instead.
+        OKTA_ONE_CONNECT_ON_SIGNIN: "true"
+        # okta-one's web host. Where the agent login is not deployed, Connect
+        # offers its sign-in instead (apps/web/src/app/api/okta-one/web-login/route.ts).
+        # Runtime env, server-side only, like OKTA_ONE_API_BASE_URL.
+        OKTA_ONE_WEB_BASE_URL: "https://one.dev.atko.ai"
+        # NEXT_PUBLIC_* values are baked into the JS bundle at `next build`
+        # time → must come through buildArgs (kaniko --build-arg flags),
+        # NOT runtime env vars. Pipeline merges these on top of top-level
+        # buildArgs per env (envOverrides wins on key collision).
+        buildArgs:
+          NEXT_PUBLIC_BASE_URL: "https://studio.one.dev.atko.ai"
+      uat:
+        ENVIRONMENT: uat
+        AWS_SECRET_NAME: "ai-platform-internal/uat/okta-one-studio/web"
+        FASTAPI_BASE_URL: "http://okta-one-studio-api.okta-one-studio.svc.cluster.local:8000"
+        OKTA_ONE_API_BASE_URL: "https://api.one.uat.atko.ai"
+        # OKTA_ONE_CONNECT_ON_SIGNIN stays unset until okta-one's agent login and
+        # the uat Dex app's redirect URI are live (see dev above). Until then,
+        # Connect offers the Okta One Web sign-in.
+        OKTA_ONE_WEB_BASE_URL: "https://one.uat.atko.ai"
+        buildArgs:
+          NEXT_PUBLIC_BASE_URL: "https://studio.one.uat.atko.ai"
+      prod:
+        ENVIRONMENT: prod
+        AWS_SECRET_NAME: "ai-platform-internal/prod/okta-one-studio/web"
+        FASTAPI_BASE_URL: "http://okta-one-studio-api.okta-one-studio.svc.cluster.local:8000"
+        OKTA_ONE_API_BASE_URL: "https://api.one.atko.ai"
+        # No agent login in prod, so Connect offers the Okta One Web sign-in.
+        OKTA_ONE_WEB_BASE_URL: "https://one.atko.ai"
+        buildArgs:
+          NEXT_PUBLIC_BASE_URL: "https://studio.one.atko.ai"
+    compute:
+      minReplicas: 2
+      maxReplicas: 3
+      overrides:
+        prod:
+          maxReplicas: 10
+
+# Directories whose changes trigger a rebuild of ALL Studio services. Paths
+# below are RELATIVE TO Studio/ — the platform pipeline prefixes with the
+# `path:` from products.yaml (`Studio/`) before matching against changed-files.
+sharedDirs:
+  - apps/web/shared
+
+# Karpenter NodePool advisory — same shared `ai-agents` pool as okta-one,
+# per products.yaml.
+nodepool:
+  instanceFamily: [m7g, m8g]
+  capacityType: on-demand
+  arch: arm64
+  consolidation: WhenEmpty
+
+  overrides:
+    dev:
+      capacityType: spot
+      consolidation: WhenUnderutilized
+    uat:
+      capacityType: spot
+      consolidation: WhenUnderutilized

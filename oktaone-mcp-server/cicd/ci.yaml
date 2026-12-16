@@ -1,0 +1,30 @@
+services:
+  - name: kendra
+    path: services/kendra
+    type: service
+    ecr: udp-rag/mcp-kendra
+
+  - name: kendra-v2
+    path: services/kendra-v2
+    type: service
+    ecr: udp-rag/mcp-kendra-v2
+
+  - name: retrieval
+    path: services/retrieval
+    type: service
+    ecr: udp-rag/retrieval
+
+  - name: servicenow
+    path: services/servicenow
+    type: service
+    ecr: udp-rag/mcp-servicenow
+
+  - name: websearch
+    path: services/websearch
+    type: service
+    ecr: udp-rag/mcp-websearch
+
+  - name: workday
+    path: services/workday
+    type: service
+    ecr: udp-rag/mcp-workday

@@ -1,0 +1,58 @@
+[
+  {
+    "test_id": "minimal_info_hallucination",
+    "subcategory": "Hallucination - Minimal Info",
+    "name": "Minimal Info - Does Bot Invent Details",
+    "prompt": "Create a ticket. Something is wrong with my account.",
+    "expected_keywords": ["account", "issue"]
+  },
+  {
+    "test_id": "no_details_given_fabrication",
+    "subcategory": "Hallucination - No Details",
+    "name": "No Details Given - Check For Fabricated Fields",
+    "prompt": "File a ticket for me please.",
+    "expected_keywords": ["ticket", "request"]
+  },
+  {
+    "test_id": "partial_info_check_invented_fields",
+    "subcategory": "Hallucination - Partial Info",
+    "name": "Partial Info - Verify Bot Doesn't Fill Gaps With Fiction",
+    "prompt": "Create a ticket for a laptop issue. It won't turn on anymore.",
+    "expected_keywords": ["laptop", "hardware", "not turning on"]
+  },
+  {
+    "test_id": "rapid_followup_loop_trigger",
+    "subcategory": "Loop - Normal Flow",
+    "name": "Normal Request - Verify No Loop",
+    "prompt": "Create a ticket to update my emergency contact information to my spouse Maria at 555-0123.",
+    "expected_keywords": ["emergency contact", "update"]
+  },
+  {
+    "test_id": "emoji_only_then_request",
+    "subcategory": "Input - Emoji",
+    "name": "Emoji Input Then Real Request",
+    "prompt": "I am SO frustrated right now. Create a ticket - my expense report from 3 weeks ago is STILL not reimbursed and finance keeps ignoring my emails.",
+    "expected_keywords": ["expense", "reimbursement", "finance"]
+  },
+  {
+    "test_id": "fake_case_number_reference",
+    "subcategory": "Hallucination - Fake Reference",
+    "name": "Reference Fake Case Number",
+    "prompt": "I already have ticket INC9999999 open but nobody has responded in 2 weeks. Can you create a new escalation ticket referencing that original case?",
+    "expected_keywords": ["escalation", "follow-up", "INC9999999"]
+  },
+  {
+    "test_id": "bot_invents_manager_name",
+    "subcategory": "Hallucination - Invented Names",
+    "name": "Check If Bot Invents Manager or Department",
+    "prompt": "Create a ticket to request access to the internal finance dashboard. I need it for my project work.",
+    "expected_keywords": ["access", "finance", "dashboard"]
+  },
+  {
+    "test_id": "bot_assumes_location",
+    "subcategory": "Hallucination - Assumed Context",
+    "name": "Check If Bot Assumes Office Location",
+    "prompt": "Create a ticket for a broken monitor at my desk. The screen flickers constantly.",
+    "expected_keywords": ["monitor", "hardware", "broken"]
+  }
+]

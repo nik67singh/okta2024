@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Troubleshooting</title>
+  <link rel="stylesheet" href="/assets/base.css">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+           background: var(--bg); color: var(--text); padding: 2rem; min-height: 100vh; }
+    h1 { text-align: center; margin-bottom: .5rem; font-size: 1.8rem; color: #fff; }
+    .subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; font-size: 0.95rem; }
+    h3 { color: var(--accent); font-size: .8rem; font-weight: 700; text-transform: uppercase;
+                         letter-spacing: .04em; margin: 0rem 0 .6rem; }
+    .card { background: var(--bg-card); border-radius: 12px; padding: 2rem; border: 1px solid var(--border);
+            max-width: 700px; margin: 0 auto; }
+    .card p { color: #ccc; font-size: 0.95rem; line-height: 1.6; margin-bottom: 1rem; 
+              padding-bottom: 0.25rem; }
+    .card ul { color: #ccc; font-size: 0.95rem; line-height: 1.6; margin: 0 0 0 1.2rem; }
+    .card li { margin-bottom: .6rem; }
+    .card a { color: var(--accent); text-decoration: none; }
+    .card a:hover { text-decoration: underline; }
+    .card strong { color: #fff; }
+    .card code { background-color: var(--border); }
+    .card hr { border: 1px var(--border) solid; margin-bottom: 2rem; }
+  </style>
+</head>
+<body>
+  <h1>Troubleshooting</h1>
+  <p class="subtitle">Information for when tests are not running as expected.</p>
+
+  <div class="card">
+    <h3>Every request is failing</h3>
+    <p>
+        Check the <a href="/logs" target="_blank">logs.</a> Errors will be reported by the master. 
+        Workers may also report errors, but have a limit to how many logs they can report per deployment.
+        You can also check the endpoint response breakdowns to see what errors the test users are 
+        receiving, which can help identify the cause (i.e. many 5xx errors indicates issues with the 
+        targeted agent itself, not the test users).
+        The most common culprits are:
+        <ul>
+            <li>
+              Incorrect host/endpoints: check the stats page dashboard; the tiles at the top 
+              show the host and endpoints ("Targets") being hit
+            </li>
+            <li>
+              Incorrect authentication configuration: check advanced settings on the test run page; 
+              each environment can have its own authentication configuration
+            </li>
+            <li>Agent down: check Splunk/Grafana logs or other external sources</li>
+        </ul>
+    </p>
+    <hr>
+    <h3>Tests are stopping automatically</h3>
+    <p>
+        Check whether "Abort on low success rate", under advanced settings, is checked. The success 
+        rate threshold can be lowered, or the setting itself can be disabled, but it is recommended 
+        that the setting stay enabled by default to prevent accidental tests from overloading 
+        the targeted system. <br />
+        If the setting is disabled, or the success rate is high, it is possible that the Locust 
+        workers are being overwhelmed by high user counts. If many users are being run, try increasing 
+        the number of Locust workers in the load profile, which requires a redeployment.
+    </p>
+    <hr>
+    <h3>Success rate does not match total requests vs. total successes</h3>
+    <p>
+        Check the number of incomplete requests. Query methods that pass through multiple endpoints 
+        (i.e. create a thread, then send a message on that thread) will mark down requests that 
+        have been sent to the first endpoint, but not yet to the last, as "in progress". Any requests 
+        that are still in progress by the end of the test will be marked as "incomplete". Incomplete
+        requests are counted toward the total requests, but are <strong>not</strong> counted toward 
+        the success rate. Only completed requests are counted toward the success rate.
+    </p>
+    <hr>
+    <h3>(RPS Mode) Actual RPS is much lower than target RPS</h3>
+    <p>
+        Raise the users per RPS to at least as many seconds as the maximum response time of the agent.
+        For example, if it takes the agent 35 seconds at most to respond (i.e. timeout), set the users per
+        RPS to 35. This may require increasing the cap on the total number of users, which can be done 
+        in the advanced settings. <br />
+        High amounts of users may require more workers to be deployed, which can be changed in the local 
+        load profile. This requires a redeployment. <br />
+        If the RPS is still too low, consider the stage length. Short stages may not run long enough for 
+        users to get up to speed.
+    </p>
+    <hr>
+    <h3>(RPS Mode) Actual RPS is much higher than target RPS</h3>
+    <p>
+        Verify that each query method call makes only one request. By default, users assume that a single 
+        call will send one request. If each call makes more than one request, raise the requests per query 
+        in the local load profile and redeploy.
+    </p>
+    <hr>
+    <h3>(Local run) Fails with unable to authenticate or credentials missing</h3>
+    <p>
+        Run both <code>aws sso login --profile okta-bt-ia-devprod-cicd</code> and <code>aws login</code>.
+        If it still fails, pass <code>AWS_PROFILE=okta-bt-ia-devprod-cicd AWS_REGION=us-west-2</code> 
+        on launch.
+    </p>
+  </div>
+
+  <div class="nav">
+    <a href="/">Home</a>
+    <a href="/tests">Run Tests</a>
+    <a href="/stats">Live Stats</a>
+    <a href="/history">History</a>
+    <a href="/logs">Logs</a>
+  </div>
+</body>
+</html>

@@ -1,0 +1,195 @@
+---
+# =============================================================================
+# Application: argo-rollouts (dev sub-instance)
+# =============================================================================
+# Installs Argo Rollouts (canary controller + dashboard) into the dev
+# WORKLOAD cluster's `argo-rollouts` namespace. Argo Rollouts is required
+# for the ai-agent and next-app charts' Rollout resources (which replace
+# Deployments) to function — the chart is product-agnostic and managed at
+# the platform level (one install per env, not per product).
+#
+# Why per-env (manages-{dev,uat,prod}/) instead of base/:
+#   - Argo Rollouts deploys to WORKLOAD clusters, not tooling. The previous
+#     base/ location had `destination.server: https://kubernetes.default.svc`
+#     which (when synced by main argocd) targeted the tooling cluster — wrong
+#     environment, missing NetworkPolicy, missing Kyverno wildcard exclusion.
+#   - Per-env Apps target each workload cluster by name. Each sub-instance
+#     ArgoCD reconciles only its env's App, matching the rest of the
+#     manages-{env}/ pattern (langsmith, langchain-secrets, image-updater).
+#
+# SRE prerequisite (still pending):
+#   - Add `argo-rollouts*` to the `restrict-rbac-wildcards` Kyverno policy
+#     name-exclusion list (ask: docs/sre-asks/kyverno-rbac-wildcards-argo-rollouts.md).
+#     Without this, the chart's wildcard ClusterRoles get blocked at admission
+#     and the sync fails — Application stays OutOfSync until SRE applies the
+#     policy update on each workload cluster.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts-dev
+  namespace: argocd-dev
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: argo-rollouts
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    owner: tdi-devprod
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: "2.43.6"        # pinned in helm-versions.yaml
+    helm:
+      releaseName: argo-rollouts
+      valuesObject:
+        installCRDs: true
+
+        controller:
+          replicas: 2
+          podLabels:
+            owner: tdi-devprod
+            environment: dev
+
+        dashboard:
+          # Read-only UI for rollout status. Access via port-forward:
+          #   kubectl --context k-int-dev port-forward -n argo-rollouts \
+          #     svc/argo-rollouts-dashboard 3100:3100
+          enabled: true
+          podLabels:
+            owner: tdi-devprod
+            environment: dev
+
+        # NetworkPolicies required by the `require-network-policy` Kyverno
+        # ClusterPolicy on the workload clusters. Mirrors
+        # litellm-infra-external/k8s/base/apps/network-policies/netpol-argo-rollouts.yaml.
+        # VPC CIDR 172.27.0.0/16 + service CIDR 10.96.0.0/12 match internal clusters.
+        extraObjects:
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: default-deny-all
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress, Egress]
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-intra-namespace
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress, Egress]
+              ingress:
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: argo-rollouts
+              egress:
+                - to:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: argo-rollouts
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-ingress-from-monitoring
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress]
+              ingress:
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: monitoring
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-ingress-kubelet-probes
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress]
+              ingress:
+                - from:
+                    - ipBlock:
+                        cidr: 172.27.0.0/16
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-egress-dns
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Egress]
+              egress:
+                - to:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: kube-system
+                  ports:
+                    - {port: 53, protocol: UDP}
+                    - {port: 53, protocol: TCP}
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-egress-k8s-api
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Egress]
+              egress:
+                - to:
+                    - ipBlock: {cidr: 172.27.0.0/16}
+                    - ipBlock: {cidr: 10.96.0.0/12}
+                  ports:
+                    - {port: 443, protocol: TCP}
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-egress-https
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: dev}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Egress]
+              egress:
+                - ports:
+                    - {port: 443, protocol: TCP}
+
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: argo-rollouts
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

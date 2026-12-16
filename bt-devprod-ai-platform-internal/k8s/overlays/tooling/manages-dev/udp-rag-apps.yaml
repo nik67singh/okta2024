@@ -1,0 +1,812 @@
+---
+# =============================================================================
+# UDP RAG — ArgoCD Applications (dev workload cluster)
+# =============================================================================
+# Manually-authored Applications for the UDP RAG reshape onto generic platform
+# charts (DPE-466). BYO rag-platform chart is retired; workloads move to:
+#   - worker chart       → embedding, permission-worker, markdown-processor
+#   - mcp-server chart   → webhook (served FastAPI, internal-mesh only)
+#   - migration-job chart → Alembic upgrade against udp-rag Aurora via RDS IAM
+#
+# Internal-mesh only — no ALB / TargetGroupBinding. Studio (okta-one-studio)
+# and okta-one (agent) reach RAG services via mTLS; cross-namespace
+# NetworkPolicy wired separately (udp-rag-cross-ns-netpol-dev Application below).
+#
+# Image tags are owned by Argo CD Image Updater (ImageUpdater CRs in
+# image-updater-cr.yaml). Do NOT set image.tag here.
+#
+# SM secret path convention: ai-platform-internal/dev/udp-rag/<service>
+# TODO(DPE-466): UDP team to confirm per-service SM blobs exist at these paths,
+# or whether a single shared blob should be used (current BYO pattern).
+#
+# Depends on:
+#   DPE-468 — worker chart merged ✅
+#   DPE-464 — mcp-server chart merged ✅
+#   DPE-469 Ask 1 — RDS IAM PIA for migrations SA ✅
+#   DPE-469 Ask 2 — helm/* OCI repos provisioned ✅
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# udp-rag-embedding
+# Source: atko-bt/rag-embedding → ECR udp-rag/embedding
+# Headless worker — real default CMD, no command override needed.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-embedding
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+    source-type: oci-helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: worker
+    targetRevision: "1.0.0"
+    helm:
+      # image.tag bootstrapped here so the worker chart required() check passes on
+      # first sync. Image Updater (SSA field manager) takes ownership after first write.
+      parameters:
+        - name: image.tag
+          value: "5055d60ef86d3f3de1492551cadfc3ced3f8c6f0"
+          forceString: true
+      releaseName: udp-rag-embedding
+      values: |
+        name: udp-rag-embedding
+        namespace: udp-rag
+        product: udp-rag
+        # TODO: scale back to replicas: 1 after initial ingestion load is complete.
+        replicas: 3
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/embedding
+        # Memory bumped 3Gi → 8Gi limit preemptively: same OOM risk as
+        # markdown-processor, and this runs 10 ingest workers loading
+        # embedding batches into memory. Request raised to 4Gi so Karpenter
+        # sizes the node for the real working set.
+        resources:
+          requests:
+            cpu: "1"
+            memory: 4Gi
+          limits:
+            cpu: "2"
+            memory: 8Gi
+        env:
+          INGEST_WORKERS: "10"
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/dev/udp-rag/embedding'
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.path: "/stats/prometheus"
+          k8s.grafana.com/metrics.portNumber: "15020"
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-permission-worker
+# Source: atko-bt/rag-connectors → ECR udp-rag/connectors
+# Headless worker — placeholder-CMD image, command override required.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-permission-worker
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+    source-type: oci-helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: worker
+    targetRevision: "1.0.0"
+    helm:
+      # image.tag bootstrapped here so the worker chart required() check passes on
+      # first sync. Image Updater (SSA field manager) takes ownership after first write.
+      parameters:
+        - name: image.tag
+          value: "f730df53e975ee85fc58793a3c801c5e277e30f3"
+          forceString: true
+      releaseName: udp-rag-permission-worker
+      values: |
+        name: udp-rag-permission-worker
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/connectors
+        command: ["python", "-m", "src.permission_worker"]
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/dev/udp-rag/permission-worker'
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.path: "/stats/prometheus"
+          k8s.grafana.com/metrics.portNumber: "15020"
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-markdown-processor
+# Source: atko-bt/rag-connector-processor → ECR udp-rag/connector-processor
+# Headless worker — has real CMD but args needed (--workers 5).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-markdown-processor
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+    source-type: oci-helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: worker
+    targetRevision: "1.0.0"
+    helm:
+      # image.tag bootstrapped here so the worker chart required() check passes on
+      # first sync. Image Updater (SSA field manager) takes ownership after first write.
+      parameters:
+        - name: image.tag
+          value: "d9026c474d42a0b5b4f6a8c5832ba33fbf2ce95b"
+          forceString: true
+      releaseName: udp-rag-markdown-processor
+      values: |
+        name: udp-rag-markdown-processor
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/connector-processor
+        command: ["python3", "-m", "src.processor_worker_markdown"]
+        args: ["--workers", "5"]
+        # DPE-637 — pre-wired, INERT today. udp-rag-MarkdownProcessor-dev already
+        # holds kms:Encrypt/Decrypt/GenerateDataKey on the CMK, but the
+        # rag-connector-processor repo has no s3_encryption module yet: its silver
+        # writes (content.md / content_pii.md in src/processor_worker_markdown.py)
+        # still use the bucket default. Set now so the eventual code release is a
+        # plain image bump rather than a coupled config+code change. Until it
+        # ships, the readable silver copy of RESTRICTED content stays
+        # admin-readable — tracked as a separate follow-up.
+        env:
+          RESTRICTED_S3_KMS_KEY_ARN: arn:aws:kms:us-west-2:814562774165:key/159c38bf-dc19-4cf9-bb9f-ce2d09b2f881
+        # Memory bumped 2Gi → 6Gi limit: was OOMKilled (exit 137) every ~19 min,
+        # 64 restarts over 20h. 5 concurrent workers parsing documents needs
+        # real headroom — the old 2Gi ceiling gave each worker ~400Mi.
+        # Request raised to 4Gi (not left at 1Gi) so Karpenter provisions a node
+        # that can actually supply the burst — it sizes on requests, not limits.
+        resources:
+          requests:
+            cpu: "1"
+            memory: 4Gi
+          limits:
+            cpu: "2"
+            memory: 6Gi
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/dev/udp-rag/markdown-processor'
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.path: "/stats/prometheus"
+          k8s.grafana.com/metrics.portNumber: "15020"
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-webhook
+# Source: atko-bt/rag-connectors → ECR udp-rag/connectors
+# Served FastAPI (uvicorn, port 8090) — mcp-server chart, internal-mesh only.
+# No external ALB/ingress. Studio reaches via ClusterIP + mesh VS.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-webhook
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+    source-type: oci-helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: mcp-server
+    targetRevision: "1.0.3"
+    helm:
+      releaseName: udp-rag-webhook
+      values: |
+        name: udp-rag-webhook
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/connectors
+        command: ["uvicorn", "src.webhook.app:app", "--host", "0.0.0.0", "--port", "8090"]
+        service:
+          port: 8090
+        ingress:
+          enabled: false
+        additionalAllowedNamespaces:
+          - okta-one-studio
+          - okta-one
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/dev/udp-rag/webhook'
+        rollout:
+          steps:
+            - setWeight: 100
+          analysis:
+            enabled: false
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.path: "/stats/prometheus"
+          k8s.grafana.com/metrics.portNumber: "15020"
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-db-migrations
+# Source: atko-bt/rag-connectors (db/) → ECR udp-rag/migrations
+#
+# DPE-469 fully resolved (Quinton 2026-07-13):
+#   - rds_iam grant + rds-db:connect PIA for udp-rag-migrations-sa ✅ (dev/uat/prod)
+#   - udp-rag/migrations ECR repo ✅
+#
+# No auto-sync — pipeline triggers after Image Updater stamps image.tag.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-db-migrations
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+    source-type: oci-helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: migration-job
+    targetRevision: "1.0.0"
+    helm:
+      # image.tag bootstrapped here so the migration-job chart required() check passes on
+      # first sync. Image Updater (SSA field manager) takes ownership after first write.
+      parameters:
+        - name: image.tag
+          value: "26838c8704a5c1a4be3094a2799c332466391709"
+          forceString: true
+      releaseName: udp-rag-db-migrations
+      values: |
+        name: udp-rag-db-migrations
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/migrations
+        awsRegion: us-west-2
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        priorityClassName: agents-platform-standard
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        activeDeadlineSeconds: 1800
+        databases:
+          - suffix: rag
+            rdsHost: udp-rag-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com
+            rdsDbUser: rag_migrations
+            rdsDbName: rag
+            serviceAccountName: udp-rag-migrations-sa
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=false
+    retry:
+      limit: 3
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-namespace-resources-dev
+# Namespace-level prerequisites for the udp-rag product namespace on the dev
+# workload cluster. Runs at sync-wave 1 so these resources exist before any
+# chart-level Applications (wave 4) reference them.
+# Currently contains: udp-rag-migrations-sa (required by migration-job chart).
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-namespace-resources-dev
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/namespace-resources/udp-rag
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-connectors
+# Source: atko-bt/rag-connectors → ECR udp-rag/connectors
+# 19 connector CronJobs in dev (differs from uat/prod's 15 — see breakdown):
+#   - 15 baseline: 7 daily incrementals (Mon–Sat), 7 weekly full syncs (Sun),
+#     1 daily criterion-group sync. Same set as uat/prod.
+#   - +1 okta-group-sync (DPE-544), daily — dev/uat only until prod's job
+#     entry is added.
+#   - +3 dev-only bridge jobs (simpplr/confluence/servicenow-full-daily) —
+#     temporary, see inline TODOs; remove once their respective new
+#     connectors are fully deployed and tested. Not present in uat/prod.
+# PIA confirmed 2026-07-22 (udp-rag-WorkloadApp-dev). SM blob populated 2026-07-23.
+# connector_configs DB updated by Rohith to point to new SM ARNs in account 814562774165.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-connectors
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+    source-type: oci-helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: cronjob
+    targetRevision: "1.0.5"
+    helm:
+      parameters:
+        - name: image.tag
+          value: "f730df53e975ee85fc58793a3c801c5e277e30f3"
+          forceString: true
+      releaseName: udp-rag-connectors
+      values: |
+        name: udp-rag-connectors
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/connectors
+        serviceAccountName: udp-rag-connector-sa
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/dev/udp-rag/connectors'
+        extraSecretKeys:
+          - envVar: CLIENT_ID
+            secretKey: client_id
+            smKey: ai-platform-internal/dev/udp-rag/okta-group-sync
+            smProperty: client_id
+          - envVar: OKTA_DOMAIN
+            secretKey: domain
+            smKey: ai-platform-internal/dev/udp-rag/okta-group-sync
+            smProperty: domain
+          - envVar: CLIENT_SECRET
+            secretKey: client_secret
+            smKey: ai-platform-internal/dev/udp-rag/okta-group-sync
+            smProperty: client_secret
+          # OKTA_PRIVATE_KEY (RSA JWK JSON string) selects the DPoP auth path in
+          # OktaClient. Required, not optional: the client_secret/basic-auth branch
+          # calls a _fetch_token_basic() method that does not exist on the class
+          # (AttributeError at runtime — its body was accidentally inlined into
+          # __init__ upstream). The DPoP branch (_fetch_token_dpop) is fully
+          # implemented, and the comment on OktaClient notes DPoP is what Okta orgs
+          # enforcing it on this app require anyway.
+          - envVar: OKTA_PRIVATE_KEY
+            secretKey: okta_private_key
+            smKey: ai-platform-internal/dev/udp-rag/okta-group-sync
+            smProperty: okta_private_key
+        env:
+          AWS_DEFAULT_REGION: us-west-2
+          AUTH0_FGA_API_URL: https://api.us1.fga.dev
+          # DPE-637 / BTI-1993 — per-object SSE-KMS for data sources classified
+          # RESTRICTED. sse_kwargs() (rag-connectors src/connectors/base/
+          # s3_encryption.py) fails closed if this is unset, so it must be
+          # present before any source is flipped to RESTRICTED. Non-secret: the
+          # ARN grants nothing on its own — access is enforced by the CMK key
+          # policy (alias/rag-restricted-content-dev), which names
+          # udp-rag-Connector-dev for kms:Encrypt/GenerateDataKey via S3 only.
+          # Set at Application level (not per-job) because any connector can
+          # ingest a RESTRICTED source; the cronjob chart merges this into all jobs.
+          RESTRICTED_S3_KMS_KEY_ARN: arn:aws:kms:us-west-2:814562774165:key/159c38bf-dc19-4cf9-bb9f-ce2d09b2f881
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+        activeDeadlineSeconds: 3600
+        backoffLimit: 1
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        jobs:
+          # ── Daily incrementals (Mon–Sat) ───────────────────────────────────
+          - name: webcrawler
+            schedule: "0 5 * * 1-6"
+            suspend: false
+            command: ["python", "-m", "src.connectors.web.web_connector", "--mode", "incremental"]
+          - name: confluence
+            schedule: "0 6 * * 1-6"
+            suspend: false
+            command: ["python", "-m", "src.connectors.confluence.confluence_pipeline", "--mode", "incremental"]
+          - name: highspot
+            schedule: "0 6 * * 1-6"
+            suspend: false
+            command: ["python", "-m", "src.connectors.highspot.highspot_connector", "--mode", "incremental"]
+          - name: gdrive
+            schedule: "0 7 * * 1-6"
+            # Suspended: incremental disabled in favor of daily full sync (Nadhiya, 2026-09-09).
+            suspend: true
+            command: ["python", "-m", "src.connectors.gdrive.gdrive_pipeline", "--mode", "incremental"]
+          - name: servicenow
+            schedule: "0 7 * * 1-6"
+            # Suspended: incremental disabled in favor of daily full sync (Nadhiya, 2026-09-09).
+            suspend: true
+            command: ["python", "-m", "src.connectors.servicenow.servicenow_pipeline", "--mode", "incremental"]
+          - name: salesforce
+            schedule: "0 8 * * 1-6"
+            # Suspended: incremental disabled in favor of daily full sync (Nadhiya, 2026-09-09).
+            suspend: true
+            command: ["python", "-m", "src.connectors.salesforce.salesforce_connector", "--mode", "incremental"]
+          - name: simpplr
+            schedule: "0 8 * * 1-6"
+            suspend: false
+            command: ["python", "-m", "src.connectors.simpplr.simpplr_connector", "--mode", "incremental"]
+          # ── Full syncs (mixed cadence — see per-job schedule) ──────────────
+          # gdrive-full/servicenow-full/salesforce-full run daily (incremental
+          # disabled for these three, 2026-09-09); the rest remain weekly (Sunday).
+          # ────────────────────────────────────────────────────────────────────
+          - name: confluence-full
+            schedule: "0 2 * * 0"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.confluence.confluence_pipeline", "--mode", "full"]
+          - name: highspot-full
+            schedule: "0 3 * * 0"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.highspot.highspot_connector", "--mode", "full"]
+          - name: gdrive-full
+            # Changed from weekly (Sunday) to daily — incremental sync disabled
+            # for this connector (Nadhiya, 2026-09-09).
+            schedule: "0 4 * * *"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.gdrive.gdrive_pipeline", "--mode", "full"]
+          - name: servicenow-full
+            # Changed from weekly (Sunday) to daily — incremental sync disabled
+            # for this connector (Nadhiya, 2026-09-09).
+            schedule: "0 5 * * *"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.servicenow.servicenow_pipeline", "--mode", "full"]
+          - name: salesforce-full
+            # Changed from weekly (Sunday) to daily — incremental sync disabled
+            # for this connector (Nadhiya, 2026-09-09).
+            schedule: "0 6 * * *"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.salesforce.salesforce_connector", "--mode", "full"]
+          - name: simpplr-full
+            schedule: "0 7 * * 0"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.simpplr.simpplr_connector", "--mode", "full"]
+          - name: webcrawler-full
+            schedule: "0 8 * * 0"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.web.web_connector", "--mode", "full"]
+          # ── Daily (every day incl. weekends) ──────────────────────────────
+          - name: servicenow-criterion-group-sync
+            schedule: "13 19 * * *"
+            suspend: false
+            command: ["python", "-m", "src.connectors.servicenow.servicenow_criterion_group_sync"]
+          # DPE-544: schedule picked to match the same daily-including-weekends
+          # slot as servicenow-criterion-group-sync (also a group/permission
+          # sync, not content ingestion).
+          - name: okta-group-sync
+            schedule: "43 19 * * *"
+            suspend: false
+            # Credentials come from CLIENT_ID/OKTA_DOMAIN/CLIENT_SECRET, set via
+            # extraSecretKeys above (Application-level) — no per-job env needed.
+            command: ["python", "-m", "src.connectors.okta.okta_group_sync"]
+          # TODO: Remove this job once the new simpplr connector is fully deployed and tested.
+          - name: simpplr-full-daily
+            schedule: "20 2 * * *"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.simpplr.simpplr_connector", "--mode", "full"]
+          # TODO: Remove this job once the new confluence connector is fully deployed and tested.
+          - name: confluence-full-daily
+            schedule: "30 22 * * *"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.confluence.confluence_pipeline", "--mode", "full"]
+          # TODO: Remove this job once the new servicenow connector is fully deployed and tested.
+          - name: servicenow-full-daily
+            schedule: "30 22 * * *"
+            suspend: false
+            activeDeadlineSeconds: 7200
+            command: ["python", "-m", "src.connectors.servicenow.servicenow_pipeline", "--mode", "full"]
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# udp-rag-cross-ns-netpol-dev
+# Cross-namespace NetworkPolicy: allow ingress from okta-one-studio and
+# okta-one into udp-rag served pods (retrieval + webhook). Complements the
+# product-namespace default-deny NP already in place.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-cross-ns-netpol-dev
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/network-policies/udp-rag
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

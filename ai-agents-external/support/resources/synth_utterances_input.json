@@ -1,0 +1,610 @@
+{
+  "data": [
+    {
+      "category": "SAML Configuration",
+      "description": "A guide to configuring and troubleshooting common SAML 2.0 errors for custom applications, including attribute mapping, ACS URL validation, signature issues, and RelayState.",
+      "examples": [
+        "Where do I find the ACS URL and Entity ID for my app?",
+        "How do I pass the user's email address as the NameID format?",
+        "I'm getting a SAML error about an invalid signature. What do I do?",
+        "How do I add a custom attribute (like 'department') to the SAML assertion?",
+        "What is the difference between an IdP-initiated and SP-initiated login?",
+        "How do I test my SAML integration before I give it to users?",
+        "My users are seeing an error that the RelayState is invalid. What does that mean?",
+        "Can I use the same SAML app for my production and sandbox environments?",
+        "What is a SAML tracer and how do I use it to see what's failing?",
+        "How do I upload my service provider's metadata into Okta?"
+      ]
+    },
+    {
+      "category": "Okta Verify Enrollment",
+      "description": "Step-by-step instructions for end-users on how to enroll, reset, or transfer Okta Verify to a new device, and how to troubleshoot common enrollment failures.",
+      "examples": [
+        "I got a new phone. How do I move Okta Verify to it?",
+        "I am locked out of my account. How do I get back in?",
+        "My QR code is not working or not showing up.",
+        "Can I have Okta Verify on more than one device (e.g., phone and tablet)?",
+        "I'm not receiving push notifications from Okta Verify.",
+        "What is Okta FastPass and how do I set it up?",
+        "My Face ID / Touch ID is not working with Okta Verify.",
+        "How do I remove an old device that I don't use anymore?",
+        "The 6-digit code from Okta Verify is not working.",
+        "The app is asking for permissions. Is it safe to grant them?"
+      ]
+    },
+    {
+      "category": "Feature Enablement",
+      "description": "How to identify, request, and enable self-service features that are not activated by default in your Okta organization.",
+      "examples": [
+        "How do I turn on Device Trust?",
+        "I need to enable Custom Administrator Roles. How do I do that?",
+        "Can you please enable the Okta Workflows feature for my org?",
+        "What are 'Early Access' features and how can I join a beta?",
+        "How do I know which features are enabled in my org?",
+        "I read about a feature in a blog post, but I can't find it.",
+        "Is there a cost associated with enabling [Feature Name]?",
+        "How do I enable the LDAP Interface?",
+        "I want to enable ThreatInsight. What should I do?",
+        "How do I request a feature that doesn't exist yet?"
+      ]
+    },
+    {
+      "category": "System Log Queries",
+      "description": "A guide on how to effectively read, search, and interpret events in the Okta System Log to troubleshoot user login issues, application errors, and security events.",
+      "examples": [
+        "How can I see all the failed logins for a specific user?",
+        "How do I see who reset a user's password?",
+        "Can I export the logs to a CSV file?",
+        "What does the event user.lifecycle.deactivate mean?",
+        "How do I filter for events in a specific time range?",
+        "How do I find out why a user was denied access by a policy?",
+        "Can I see all activity performed by a specific administrator?",
+        "What is the difference between the actor and the target?",
+        "How long does Okta store log data?",
+        "How can I see all the events related to a specific application?"
+      ]
+    },
+    {
+      "category": "Admin and Permissions Help",
+      "description": "Best practices for assigning and managing administrator permissions, roles, and resource sets to grant the correct level of access within the Okta admin console.",
+      "examples": [
+        "How do I unlock a user's account?",
+        "How do I reset MFA for a user?",
+        "What is the difference between an App Admin and a Group Admin?",
+        "How do I create a custom admin role with very specific permissions?",
+        "How can I see a list of all the admins in my org?",
+        "A help desk admin is able to do something I don't want them to. How do I fix it?",
+        "How do I grant someone access to see the System Logs but nothing else?",
+        "Can I temporarily elevate someone's permissions?",
+        "How do I find out who made a change to a user's profile?",
+        "What is the Super Admin role and who should have it?"
+      ]
+    },
+    {
+      "category": "Active Directory Agent",
+      "description": "Instructions on how to install, upgrade, and troubleshoot connectivity issues with the Okta Active Directory (AD) agent, including resolving 'agent offline' errors.",
+      "examples": [
+        "My AD Agent is offline in Okta. What should I do?",
+        "The Okta AD Agent service won't start on my server.",
+        "How do I upgrade the AD agent to the latest version?",
+        "Can I install the AD agent on a Domain Controller?",
+        "What service account permissions does the AD agent need?"
+      ]
+    },
+    {
+      "category": "Microsoft Office 365 Sign-On",
+      "description": "How to configure and troubleshoot common sign-on issues with the Microsoft 365 integration using WS-Federation, focusing on token validation and AADSTS errors.",
+      "examples": [
+        "My users are getting an AADSTS50107 error when logging into Office 365.",
+        "Users are in a login loop when trying to access Outlook or Teams.",
+        "How do I fix the error: 'Your sign-in was successful but does not meet the criteria to access this resource'?",
+        "Do I need to check the box to 'Allow this application to use WS-Federation'?",
+        "Our O365 integration stopped working overnight. What happened?"
+      ]
+    },
+    {
+      "category": "Universal Directory User Management",
+      "description": "Best practices for managing user lifecycles in Universal Directory, including creating, updating, deactivating, and resolving profile conflicts.",
+      "examples": [
+        "How do I merge duplicate user accounts?",
+        "A user's profile information (like their name or department) is not updating.",
+        "What is the difference between an App-mastered and an Okta-mastered user?",
+        "How do I deactivate or delete a user in Okta?",
+        "A user's profile is showing as 'App user profile' instead of the full Okta profile."
+      ]
+    },
+    {
+      "category": "Okta Verify on Windows",
+      "description": "A guide on how to deploy and troubleshoot Okta Verify with FastPass on Windows devices, addressing common issues with Windows Hello and constant MFA prompts.",
+      "examples": [
+        "My users are being prompted for Okta Verify on every application launch. How do I stop this?",
+        "Windows Hello isn't working with Okta Verify.",
+        "How do I deploy Okta Verify to all my Windows devices?",
+        "After a Windows update, Okta Verify stopped working.",
+        "What are the prerequisites for using Okta FastPass on Windows?"
+      ]
+    },
+    {
+      "category": "Authentication and Sign-On Policies",
+      "description": "A comprehensive guide to creating and managing Okta sign-on policies to enforce contextual access controls based on user, group, location, or network.",
+      "examples": [
+        "I created a sign-on policy, but it's not being enforced.",
+        "How do I create a policy to require MFA only for admins?",
+        "What is the difference between an Authentication Policy and an App Sign-On Policy?",
+        "How do I block access from a specific country?",
+        "I want users to be prompted for MFA once per day. How do I set that up?"
+      ]
+    },
+    {
+      "category": "Okta Verify Policies",
+      "description": "How to configure and apply authentication policies that specifically require or challenge with Okta Verify for enhanced application and organizational security.",
+      "examples": [
+        "How do I force users to enroll in Okta Verify?",
+        "Can I disable other factors and only allow Okta Verify?",
+        "What do the different authenticator settings like 'User Verification' mean?",
+        "I want to reset Okta Verify for a user, but they just re-enroll. How do I stop them?",
+        "How do I create a policy to prompt for MFA every time a user logs into a sensitive app?"
+      ]
+    },
+    {
+      "category": "Microsoft Office 365 Provisioning",
+      "description": "A guide to troubleshooting user provisioning to Microsoft 365, including license assignment, attribute mapping failures, and resolving sync errors from Okta.",
+      "examples": [
+        "Office 365 provisioning is failing with an error. Where do I see the details?",
+        "New users are not getting their Office 365 licenses assigned.",
+        "Group memberships are not syncing from Okta to O365.",
+        "How do I re-run the provisioning task for a single user who failed?",
+        "Deactivating a user in Okta is not revoking their O365 license."
+      ]
+    },
+    {
+      "category": "Universal Directory General",
+      "description": "An overview of Universal Directory's core functions, including profile mastering, attribute mapping, and how it serves as a central hub for user identities.",
+      "examples": [
+        "What exactly is Universal Directory?",
+        "How do I add a custom attribute to the Okta user profile?",
+        "What is the difference between UD and Active Directory?",
+        "How do I see all the attributes for a single user?",
+        "Can I make an attribute required for all users?"
+      ]
+    },
+    {
+      "category": "Active Directory Delegated Authentication",
+      "description": "How to set up and troubleshoot Delegated Authentication, allowing users to sign in to Okta using their real-time Active Directory credentials.",
+      "examples": [
+        "My user changed their AD password but can't log into Okta.",
+        "Delegated Authentication is not working for any users.",
+        "How do I enable Delegated Authentication?",
+        "We are getting reports of slow logins with Delegated Auth.",
+        "Can I use Delegated Auth for some users but not others?"
+      ]
+    },
+    {
+      "category": "Universal Directory Groups",
+      "description": "How to manage groups within Universal Directory, including creating group rules for automatic membership, pushing groups to apps, and resolving import issues.",
+      "examples": [
+        "I created a group rule, but no users are being added to the group.",
+        "Group memberships are not updating for a user.",
+        "How do I push a group and its members to an application like Office 365?",
+        "What is the difference between an Okta group and an AD group?",
+        "How do I find out all the groups a user is a member of?"
+      ]
+    },
+    {
+      "category": "MFA and Adaptive MFA",
+      "description": "A guide to configuring, enrolling, and troubleshooting multi-factor authentication methods in Okta, including Okta Verify, FastPass, FIDO2/YubiKey, SMS/voice, RADIUS, device trust, authenticator enrollment policies, authentication policies, and adaptive MFA features.",
+      "examples": [
+        "Why are users not being prompted for MFA when the authentication policy requires it?",
+        "How do I configure Okta FastPass for passwordless authentication?",
+        "Why is Okta Verify stuck in a loop and not completing authentication?",
+        "How can I remove SMS and phone as MFA options for my organization?",
+        "Why are users getting 'Your organization doesn't support SMS or Voice authentication' errors?",
+        "How do I set up a FIDO2 YubiKey as an MFA method in Okta?",
+        "Why is my device not showing as managed even though it's enrolled in MDM?",
+        "How do I configure authenticator enrollment policies so users aren't prompted for factors I don't want?",
+        "Why is a user unable to enroll Okta Verify on their new device after a reset?",
+        "How can I enforce MFA only for users on unmanaged or non-trusted devices?",
+        "Why is the Okta RADIUS agent not responding to authentication requests?",
+        "How do I migrate from Okta SMS to a bring-your-own telephony provider?",
+        "Why are users being prompted for email verification even though it's set to optional?",
+        "How can I transfer a user's MFA enrollment from an old device to a new one?",
+        "Why is FastPass not working on Windows after a recent update?",
+        "How do I configure device assurance policies to work with my authentication policies?",
+        "Why are users experiencing repeated MFA prompts instead of having their session remembered?",
+        "How do I set up Okta MFA for Windows RDP using the credential provider?",
+        "Can I restrict which authenticators are available for specific groups or applications?",
+        "How do I troubleshoot users being denied access due to policy requirements not being satisfied by their enrolled authenticators?"
+      ]
+    },
+    {
+      "category": "Management and Monitoring",
+      "description": "A guide to configuring, troubleshooting, and monitoring Okta authentication policies, session management, admin roles and permissions, system logs, rate limits, email notifications, branding customization, security threat mitigation, and user lifecycle operations within the Okta Admin Console.",
+      "examples": [
+        "Why are users being prompted for MFA even though they're on a trusted network?",
+        "How can I find the source of rate limit violations in the system logs?",
+        "Why is the search bar in the Admin Console disappearing when I click on it?",
+        "How do I configure a custom admin role with specific permissions for managing users and groups?",
+        "Why are users not receiving password reset emails from Okta?",
+        "How can I export system logs beyond the 200,000 row limit using the API?",
+        "Why am I getting a 403 error when trying to access the Okta Admin Console?",
+        "How do I request a temporary rate limit increase for a specific API endpoint?",
+        "Why are my custom branded email templates not being used instead of the defaults?",
+        "How can I block credential stuffing and password spray attacks on my tenant?",
+        "Why is the authentication policy not enforcing MFA as expected for certain users?",
+        "How do I check the system logs to investigate suspicious login activity on a user account?",
+        "Why are users being prompted to re-authenticate more frequently than the session policy allows?",
+        "How can I configure self-service password reset options for end users?",
+        "What permissions do I need to assign to a custom role for viewing system log reports?",
+        "How do I set up dynamic network zones to protect against brute-force attacks?",
+        "Why is the branding or customization not reflecting on the sign-in page or dashboard?",
+        "How can I remove an email address from the Okta bounce or spam block list?",
+        "Why are new users getting an 'unable to sign in' error after account activation?",
+        "How do I extend or configure the retention period for Okta system logs?"
+      ]
+    },
+    {
+      "category": "Single Sign-On",
+      "description": "A guide to configuring, troubleshooting, and managing SAML, OIDC, and WS-Federation based single sign-on integrations between Okta and third-party applications including Microsoft 365, Salesforce, Google Workspace, and AWS, covering certificate management, attribute mapping, authentication policies, federation setup, and resolving login errors.",
+      "examples": [
+        "How do I configure SAML SSO between Okta and Salesforce?",
+        "Why are my users stuck in an authentication loop when logging into Microsoft 365 through Okta?",
+        "How do I update or renew the SAML signing certificate for my SSO application?",
+        "Why are users getting a 'SAML assertion invalid' error when trying to access an application?",
+        "How do I pass group membership information in a SAML assertion to a service provider?",
+        "How can I configure the AuthnContext value in the SAML response for Salesforce device activation requirements?",
+        "Why is SSO not working after federating my Microsoft 365 tenant with Okta?",
+        "How do I set up Okta as the identity provider for Google Workspace?",
+        "Why are users being prompted for MFA again after already authenticating through Okta SSO?",
+        "How do I configure custom attribute statements in a SAML application?",
+        "Why am I getting a certificate mismatch error when users try to log in via SSO?",
+        "How do I change the application username format for an SSO integration?",
+        "Why are users receiving a 403 or 404 error after authenticating through Okta?",
+        "How do I configure an external identity provider for federated authentication with Okta?",
+        "How can I set up an authentication policy to require MFA for a specific application?",
+        "Why is JIT provisioning failing when users authenticate through a SAML identity provider?",
+        "How do I troubleshoot users being denied access due to an app sign-on policy?",
+        "How do I configure single logout for a SAML application in Okta?",
+        "Why is the SAML response not including the attributes I configured in Okta?",
+        "How do I federate or defederate an Office 365 domain with Okta using WS-Federation?"
+      ]
+    },
+    {
+      "category": "User Lifecycle Management",
+      "description": "A guide to configuring and troubleshooting user provisioning, deprovisioning, profile attribute mapping, group management, import/sync operations from HR sources and directories, SCIM integrations, and lifecycle state changes across Okta and connected applications.",
+      "examples": [
+        "Why are user attributes not syncing from Workday to Okta after an import?",
+        "How do I map a custom attribute from my HR source to an Okta user profile?",
+        "Why was my user not deactivated in Okta when they were terminated in Workday?",
+        "How can I bulk deactivate users in Okta without using the API?",
+        "Why are users not being provisioned to my downstream application?",
+        "How do I fix a group push error when pushing groups to an application?",
+        "Why is the manager attribute not syncing from Okta to Azure AD for some users?",
+        "How do I configure a group rule to dynamically assign users based on profile attributes?",
+        "Why are some user profile attributes showing null values after import?",
+        "How can I request a temporary API rate limit increase for a bulk migration?",
+        "Why are users not being automatically added to a group when they match the group rule?",
+        "How do I resolve SCIM provisioning errors when assigning users to an application?",
+        "Why is my scheduled import from BambooHR not creating new users in Okta?",
+        "How can I prevent application assignments from being removed when a user is reactivated?",
+        "Why does the user show as active in the admin console but a different status via the API?",
+        "How do I update a user's email address in Okta without breaking their downstream app accounts?",
+        "Why are deactivated users still showing up with application assignments?",
+        "How can I force a profile sync to push updated attributes to a connected application?",
+        "Why is my CSV import failing with a provisioning agent timeout error?",
+        "How do I configure Okta to suspend a user instead of deactivating them when their AD account is disabled?"
+      ]
+    },
+    {
+      "category": "Directories",
+      "description": "A guide to configuring, managing, and troubleshooting Okta's directory integrations with Active Directory, LDAP, and related services, including agent installation, user and group synchronization, password management, delegated authentication, and provisioning workflows.",
+      "examples": [
+        "Why is my Okta AD agent showing a disrupted status even after restarting the service?",
+        "Why are users not syncing from Active Directory to Okta after a full import?",
+        "How do I troubleshoot delegated authentication timeout errors when all AD agents appear connected?",
+        "Why are AD group membership changes not reflecting in Okta after synchronization?",
+        "How do I resolve a 'matching user not found' error when provisioning users to Active Directory?",
+        "Why are disabled AD accounts still showing as active in Okta?",
+        "How can I enable password sync between Okta and Active Directory?",
+        "Why are users getting 'invalid credentials' errors when authenticating through the LDAP interface?",
+        "How do I install and register a new Okta AD agent on a Windows server?",
+        "Why is Agentless Desktop SSO not working and prompting users for passwords?",
+        "How do I update the AD agent service account password without disrupting the integration?",
+        "Why are user attributes like title or manager not updating in Okta after changes in Active Directory?",
+        "How can I resolve the 'object already exists' error when provisioning users to AD?",
+        "Why are users unable to reset their password from the Okta login page back to Active Directory?",
+        "How do I enable the password migration feature from AD to Okta for my tenant?",
+        "Why is my LDAP agent disconnecting intermittently and showing disruption alerts?",
+        "How do I configure OU filtering for Active Directory imports in Okta?",
+        "Why are deactivated users in AD not being properly suspended or deactivated in Okta?",
+        "How can I push groups from Okta to Active Directory without getting access denied errors?",
+        "What permissions does the Okta AD agent service account need to function properly?"
+      ]
+    },
+    {
+      "category": "Okta Integration Network",
+      "description": "A guide to configuring, troubleshooting, and managing application integrations, SCIM provisioning, user imports, group push, profile mappings, and lifecycle management between Okta and third-party applications such as Office 365, Google Workspace, Salesforce, Slack, Workday, and others.",
+      "examples": [
+        "Why is provisioning failing with a 'Could not verify the administrator credentials' error for my app integration?",
+        "How do I configure SCIM provisioning for an application in the Okta Integration Network?",
+        "Why is the Provisioning tab not showing up for my application in Okta?",
+        "How do I resolve a 'Matching user not found' error when provisioning users to an application?",
+        "Why is my group push failing with an error when pushing groups to a downstream application?",
+        "How do I map custom attributes from Okta to a third-party application like ServiceNow or Salesforce?",
+        "Why are users not being imported or synced from my HR source like Workday or BambooHR into Okta?",
+        "How do I update or rotate the API token used for provisioning in my application integration?",
+        "Why are Office 365 licenses not being assigned or removed correctly through Okta provisioning?",
+        "How do I push groups and their members from Okta to an application like Slack or Atlassian?",
+        "Why is my user import failing with a timeout or threshold error during an AD or app import?",
+        "How do I configure Org2Org provisioning between two Okta tenants?",
+        "Why are profile updates not being pushed to the downstream application after changing user attributes in Okta?",
+        "How do I enable SCIM provisioning for an app that only shows SAML configuration options?",
+        "Why are deactivated users not being properly deprovisioned in the connected application?",
+        "How do I resolve a 'username_taken' or duplicate user error when provisioning to Slack?",
+        "Why is my Google Workspace import failing to sync users into Okta?",
+        "How do I configure profile mappings between Okta and an application to ensure attributes sync correctly?",
+        "Why am I getting an 'Insufficient privileges' error when Okta tries to provision users to Office 365?",
+        "How do I safely enable provisioning for an existing application without disrupting current users?"
+      ]
+    },
+    {
+      "category": "Performance Network and Infrastructure",
+      "description": "A guide to configuring and troubleshooting Okta network zones, IP allowlisting, ThreatInsight, custom domains, TLS/SSL certificates, email delivery, rate limits, DNS configuration, and infrastructure-related access issues including 403 errors, geolocation, and proxy/VPN blocking.",
+      "examples": [
+        "Why are my users getting a 403 Access Forbidden error when logging into Okta?",
+        "How do I whitelist an IP address that ThreatInsight is blocking as suspicious?",
+        "How can I switch my custom domain from a self-managed certificate to an Okta-managed certificate?",
+        "Will the upcoming Okta TLS/SSL certificate chain updates impact my tenant?",
+        "Why is my custom domain stuck in pending verification even though I've configured the DNS records?",
+        "How do I configure an Enhanced Dynamic Zone to block VPN and proxy traffic without affecting legitimate users?",
+        "Why are users not receiving password reset or MFA verification emails from Okta?",
+        "Can you remove a user from the Okta email bounce list so they can receive emails again?",
+        "How do I set up a custom email domain or custom SMTP provider in Okta?",
+        "What IP addresses does Okta use that I need to whitelist on my firewall?",
+        "Why is ThreatInsight flagging my corporate IP address as a suspicious actor?",
+        "How can I resolve rate limit violations on my Okta API endpoints?",
+        "Why are users behind Zscaler or Cloudflare being blocked by Okta network zone policies?",
+        "How do I add or update IP addresses in my Okta network zones?",
+        "Why is Okta showing the wrong geolocation for my users' IP addresses?",
+        "How can I block authentication attempts from specific countries using Okta?",
+        "Why is my custom domain showing a certificate error or not loading properly?",
+        "How do I configure DNS records for SPF, DKIM, and DMARC to ensure Okta email delivery?",
+        "Can I use the same custom email domain across multiple Okta tenants?",
+        "How do I troubleshoot intermittent connection timeouts or errors when accessing Okta?"
+      ]
+    },
+    {
+      "category": "Device and Mobile Apps",
+      "description": "A guide to configuring, deploying, and troubleshooting Okta Verify, device trust, device management (MDM/SCEP), FastPass, Platform SSO, device assurance policies, and mobile device enrollment across Windows, macOS, iOS, and Android platforms.",
+      "examples": [
+        "Why is my device showing as not managed in Okta even though it's enrolled in our MDM?",
+        "How do I deploy Okta Verify silently on Windows using Intune for FastPass?",
+        "Why is Okta Verify failing to add an account and showing 'Something went wrong'?",
+        "How do I configure SCEP certificates for device trust with Intune on Windows?",
+        "Why are my SCEP certificates failing to issue or renew through our MDM?",
+        "How do I set up Platform SSO for macOS with Jamf?",
+        "Why is FastPass not working and showing invalid credentials on my Mac?",
+        "How can I export a list of all devices and their management status from Okta?",
+        "Why are Android devices being identified as Linux in Okta system logs?",
+        "How do I configure device assurance policies to require managed devices?",
+        "Why did my device switch from managed to unmanaged status in Okta?",
+        "How do I renew or rotate the certificate authority for device management in Okta?",
+        "Why is the SSO extension not working on my iOS device with Okta Verify?",
+        "How do I integrate CrowdStrike ZTA signals with Okta device assurance?",
+        "How can I troubleshoot Okta Verify push notifications not being received?",
+        "Why are users stuck in an authentication loop when using FastPass on a new laptop?",
+        "How do I configure authentication policies to allow both managed and unmanaged devices?",
+        "Can a user enroll Okta Verify on multiple devices at the same time?",
+        "How do I set up device management attestation for mobile devices without SCEP?",
+        "Why is Okta Verify not auto-updating on Windows devices deployed through Intune?"
+      ]
+    },
+    {
+      "category": "Workflows",
+      "description": "A guide to building, configuring, and troubleshooting Okta Workflows, including flow triggers, connector authentication, API integrations, execution limits, error handling, and automating user lifecycle management across third-party applications.",
+      "examples": [
+        "Why is my workflow failing with a 'Webhook registration failed' error when I try to activate it?",
+        "How do I resolve a 500 server error when accessing the Okta Workflows console?",
+        "Why is my workflow connection returning an unauthorized or 403 insufficient scope error?",
+        "How can I check my workflow execution and step usage against my plan limits?",
+        "Why is my workflow triggering twice for a single event?",
+        "How do I re-authorize a workflow connection after the original admin account was deactivated?",
+        "What IP ranges does Okta Workflows use that I need to whitelist?",
+        "How can I use Okta Workflows to automatically deactivate inactive users after a set number of days?",
+        "Why is the Workflows console not visible in my Okta admin dashboard?",
+        "How do I send email notifications or Slack alerts when a workflow encounters an error?",
+        "Why is my scheduled workflow not triggering or showing any execution history?",
+        "How can I use a Custom API Action card to call an external REST API from my workflow?",
+        "How do I pass data between a parent flow and a helper flow in Okta Workflows?",
+        "Why are some applications not appearing in the dropdown when configuring a workflow card?",
+        "How can I export workflow execution history or logs to Splunk or another SIEM?",
+        "How do I create a workflow to automatically assign or remove users from groups based on profile attributes?",
+        "Why is my Google Workspace or Office 365 connector failing to authenticate in Okta Workflows?",
+        "Can I increase the active flow limit or monthly step execution limit on my Workflows plan?",
+        "How do I troubleshoot a workflow that returns a 400 or 404 error on an API call?",
+        "How can I identify which workflow performed a specific action shown in the system logs?"
+      ]
+    },
+    {
+      "category": "Okta Device Access",
+      "description": "A guide to configuring, deploying, and troubleshooting Okta Device Access features including Desktop MFA for Windows and macOS, Platform Single Sign-On (PSSO), Desktop Password Sync, SCEP certificate management, device trust and assurance policies, FastPass, offline authentication factors, and MDM integrations with Jamf, Intune, and other providers.",
+      "examples": [
+        "How do I enable the Desktop MFA app when it says the feature isn't enabled?",
+        "Why is my device not showing as managed in Okta despite being enrolled in Intune?",
+        "How do I configure Platform SSO for macOS with Jamf Pro?",
+        "Why are users stuck in a login loop with Desktop MFA on Windows?",
+        "How do I set up SCEP certificate deployment for Okta Device Access?",
+        "Why is the offline one-time password not working for Desktop MFA?",
+        "How can I reset or re-enroll offline factors for Desktop MFA on macOS?",
+        "Why is Platform SSO registration failing with an error about the user not being assigned?",
+        "How do I configure Desktop Password Sync for macOS with Intune?",
+        "Why is my FIDO2 security key not appearing as a factor option for Desktop MFA?",
+        "What licenses or SKUs are required to enable Okta Device Access features?",
+        "How do I collect ODA logs for troubleshooting Desktop MFA issues?",
+        "Why are users not being prompted for MFA at the Windows login screen?",
+        "How do I deploy the Okta Verify app and Device Access configuration through my MDM?",
+        "Why is the SCEP certificate failing to install on my macOS devices?",
+        "How do I configure device assurance policies to restrict access to managed devices only?",
+        "Can Desktop MFA work on devices that are not domain-joined or only Azure AD joined?",
+        "How do I set up the recovery PIN for Desktop MFA when the device is offline?",
+        "Why is Desktop Password Sync not syncing the new Okta password to my Mac?",
+        "How do I enable passwordless login for Windows using Okta Device Access?"
+      ]
+    },
+    {
+      "category": "API Access Management",
+      "description": "A guide to configuring, troubleshooting, and managing OAuth 2.0 and OpenID Connect (OIDC) authorization servers, token policies, SCIM provisioning, API rate limits, custom claims, client application settings, and related API access management features in Okta.",
+      "examples": [
+        "Why am I getting an 'invalid_scope' error when trying to generate a token using client credentials flow?",
+        "How do I add a custom groups claim to my OIDC application's ID token?",
+        "Why is my OIDC app returning a 400 Bad Request error during login?",
+        "How can I increase the API rate limit for my OAuth token endpoint?",
+        "Why don't I see the Authorization Servers option under Security > API in my tenant?",
+        "How do I configure PKCE for my existing OIDC web application?",
+        "Why is my refresh token expiring after one hour even though I changed the token lifetime policy?",
+        "How do I rotate or delete a client secret for my OIDC application using the API?",
+        "Why are users getting 'You are not allowed to access this app' when opening my OIDC application?",
+        "How can I share a session between a SAML app and an OIDC app so users don't have to log in twice?",
+        "Why is the logout redirect not working correctly for my OIDC single-page application?",
+        "How do I enable API Access Management on my Okta tenant?",
+        "Why is my SCIM provisioning failing with an authentication or token error?",
+        "How do I configure the default authorization server versus a custom authorization server?",
+        "Why are my custom claims not appearing in the access token or ID token?",
+        "How can I configure network zones to allow API token access through a proxy?",
+        "Why is my OIDC app not appearing on the user's Okta dashboard after assignment?",
+        "How do I implement single logout for my OIDC application?",
+        "Can I use wildcards in redirect URIs for my OIDC application?",
+        "Why is my developer org deactivated and how can I reactivate it?"
+      ]
+    },
+    {
+      "category": "Okta Identity Governance",
+      "description": "A guide to configuring, troubleshooting, and managing Okta Identity Governance features including Access Requests, Access Certifications, Entitlement Management, approval workflows, campaign reporting, notifications, and governance API integrations.",
+      "examples": [
+        "Why is the Request Access button visible to all users instead of only eligible ones?",
+        "How do I enable Identity Governance features in my production tenant?",
+        "Why are approval notifications not being sent to the assigned approver or manager?",
+        "How can I increase the limit on approvers, bundles, or configuration lists in Access Requests?",
+        "Why is my Access Certification campaign failing to launch with an error about group members?",
+        "How do I configure automatic removal of access when a reviewer revokes it in an access certification campaign?",
+        "Why are delegated Okta Workflows not triggering when called from an access request?",
+        "How can I restrict which users can see and use the Access Request feature?",
+        "Why am I getting a 500 or server error when trying to access Access Certifications?",
+        "How do I generate or download reports for completed access certification campaigns?",
+        "Why is the governance tab or settings page not showing in my admin console?",
+        "How can I customize the email notifications sent for access requests and certifications?",
+        "Why are entitlements not being provisioned or removed correctly via SCIM after governance actions?",
+        "How do I configure multi-level approval sequences with manager and resource owner steps?",
+        "Why is my access request stuck in progress or not completing after approval?",
+        "How can I use the Okta Governance API to retrieve or manage access requests and campaigns?",
+        "Why are some users or groups missing from the access certification campaign scope?",
+        "How do I set up time-bound access that automatically revokes after a specified duration?",
+        "Why is the second-level reviewer not receiving notifications in a multi-stage access review?",
+        "How can I enable entitlement management for an existing application without recreating it?"
+      ]
+    },
+    {
+      "category": "Okta Privileged Access",
+      "description": "A guide to configuring, troubleshooting, and managing Okta Privileged Access (OPA) for server enrollment, RDP/SSH connectivity, Active Directory integration, gateway setup, session recording, service accounts, password rotation, access requests, and client registration.",
+      "examples": [
+        "How do I enable Okta Privileged Access on my tenant?",
+        "Why am I getting a connection timeout error on port 4421 when trying to RDP to a server through OPA?",
+        "How do I configure an OPA gateway for RDP connections to Windows servers?",
+        "Why are my Active Directory accounts not syncing or appearing in Okta Privileged Access?",
+        "How can I rotate AD account passwords using OPA, and why does it report success without actually updating the password?",
+        "Why are users getting logged out of Windows servers seconds after connecting via OPA?",
+        "How do I enroll a client using the sft enroll command and what are the prerequisites?",
+        "How can I enable the service accounts feature for managing SaaS app credentials in OPA?",
+        "Why am I getting an authentication failure or certificate error when connecting to a server through OPA?",
+        "How do I transfer servers between projects or change server IP addresses in OPA?",
+        "How do I configure session recording on an OPA gateway and export recordings to AWS S3?",
+        "Why is the Request Access option not appearing for my OPA server resources?",
+        "How do I install and configure the RDP session transcoder on a RHEL 9 gateway?",
+        "What permissions does the AD service account need for OPA password rotation and account management?",
+        "Why am I seeing 'unable to find matching team' or 'client not found' errors when connecting through OPA?",
+        "How do I set up access request workflows and approval policies for OPA server access?",
+        "What is the recommended approach for maintaining server access during an OPA outage?",
+        "How can I map Okta users to AD admin accounts for RDP or SSH access through OPA?",
+        "Why are managed shared accounts or secrets not visible to end users in the OPA dashboard?",
+        "How do I capture debug logs or a support bundle for troubleshooting OPA connectivity issues?"
+      ]
+    },
+    {
+      "category": "Access Gateway",
+      "description": "A guide to installing, configuring, upgrading, and troubleshooting Okta Access Gateway (OAG) for reverse proxy-based application protection, including header-based authentication, SAML integration, Oracle EBS connectivity, certificate management, session handling, policy configuration, Lua directives, log analysis, and resolving common errors such as 502/500/503 responses, CORS issues, and session integrity failures.",
+      "examples": [
+        "How do I upgrade my OAG appliance to the latest version and what are the steps involved?",
+        "Why am I getting a 500 Internal Server Error when accessing the OAG admin console?",
+        "How do I renew or replace SSL certificates on Okta Access Gateway?",
+        "Why are users seeing 'Invalid SAML Assertion' errors when logging in through OAG?",
+        "How do I troubleshoot 'Access Service is not Available' errors after an OAG upgrade?",
+        "Why am I getting a 502 Bad Gateway error after authenticating through Access Gateway?",
+        "How do I configure a header-based application in Okta Access Gateway?",
+        "Why are users being repeatedly redirected to the Okta login page despite having a valid session?",
+        "How do I add a new worker node to my OAG cluster?",
+        "Why is my Oracle EBS application showing 'Invalid sessionId' errors through OAG?",
+        "How do I resolve high disk utilization on my OAG servers?",
+        "Why am I getting a 'Session Integrity Failed' error in my OAG-protected application?",
+        "How do I configure OAG policies using custom Lua script directives?",
+        "What is the recommended upgrade path from an older OAG version to the latest release?",
+        "How do I forward OAG logs to an external monitoring tool like Splunk or Dynatrace?",
+        "Why can't I log in to the OAG management console with the default credentials?",
+        "How do I resolve CORS errors when accessing applications through Okta Access Gateway?",
+        "When will CVE vulnerabilities be patched in the next OAG release?",
+        "Why is my OAG application showing a 'too many redirects' error?",
+        "How do I configure Okta Access Gateway to work with Kerberos or NTLM authentication?"
+      ]
+    },
+    {
+      "category": "Advanced Server Access",
+      "description": "A guide to configuring, troubleshooting, and managing Okta Advanced Server Access (ASA/ScaleFT) for secure SSH and RDP server access, including client connectivity issues, user provisioning, group management, gateway configuration, and migration to Okta Privileged Access (OPA).",
+      "examples": [
+        "Why am I getting a 'Minified React error #310' when trying to connect to a server through the ASA portal?",
+        "How do I set up SFTP access to a Windows server enrolled in Okta ASA?",
+        "Why is my SFT client crashing PowerShell after exiting an SSH session?",
+        "How can I delete orphan gateways from the Okta ASA console?",
+        "Why are users not syncing correctly when pushed to ASA groups from Okta?",
+        "I'm getting an SSH authentication failure when connecting through ScaleFT — how do I fix this?",
+        "Why am I seeing a 'No valid RDP client found on system' error on my Mac?",
+        "How do I configure the idle timeout for RDP sessions in ASA?",
+        "What is the impact of ASA end of sale and how do I migrate to Okta Privileged Access?",
+        "Why is my ASA group push not working from Okta?",
+        "How do I check the current version of my ASA server agent or client?",
+        "Why are users getting suspended by the Okta ASA connector in production?",
+        "I'm getting a 'traffic forwarding is enabled with no matching healthy gateways' error — what should I do?",
+        "How can I remove the sft_ prefix from UNIX group names in ASA?",
+        "Why is a user getting prompted for a sudo password despite having the correct entitlement?",
+        "How do I enable Okta Advanced Server Access after purchasing PAM licenses?",
+        "Why is my SFT client returning a 255 error and 'Connection closed by UNKNOWN port 65535'?",
+        "Can I run SSH over RDP using Okta ASA?",
+        "How do I resolve a provisioning error showing 'Configuration already exists' for a user in ASA?",
+        "Does Okta ASA support Red Hat Enterprise Linux 10?"
+      ]
+    },
+    {
+      "category": "Identity Security Posture Management",
+      "description": "A guide to configuring, integrating, and troubleshooting Okta Identity Security Posture Management (ISPM), including source connector setup, sync issues, data export, detection policies, outbound integrations, and user access management across cloud services such as AWS, Salesforce, Snowflake, ServiceNow, and GitHub.",
+      "examples": [
+        "Why are my ISPM source connectors not syncing?",
+        "ISPM is not loading and shows a 'Something went wrong' error — how do I fix this?",
+        "How do I connect my AWS account to ISPM when I'm getting an AssumeRole error?",
+        "Why is authentication failing when connecting ISPM to my Salesforce sandbox?",
+        "Can I use OAuth2 instead of basic authentication for the ISPM ServiceNow integration?",
+        "Why does my ISPM data export only contain a limited number of users instead of the full list?",
+        "How do I enable a new source connector like GitHub or GitLab in ISPM?",
+        "Why am I getting a 'Field Mapping required' error when setting up a ServiceNow automation in ISPM?",
+        "Why is the user access graph not loading for certain users in ISPM?",
+        "Can I restrict ISPM admin access so users only see data for specific sources?",
+        "Why is my ISPM integration with Snowflake failing with a username error?",
+        "Why does ISPM show that some authentication policies don't require MFA when they should?",
+        "How do I troubleshoot an error when connecting Box to ISPM?",
+        "Why is my Entra ID integration not showing any identities in the ISPM inventory?",
+        "Why would an Okta user lockout trigger an ISPM detection for a partially offboarded user?",
+        "Why does exporting data from the service accounts page in ISPM fail with an error?",
+        "How can I add another AWS organization to ISPM without getting a permissions error?",
+        "Can you provide documentation on ISPM webhook attributes and supported source product values?",
+        "Are there alternatives for integrating ISPM with Jira using limited-scope API tokens?",
+        "Why is my ISPM connection to the production AWS environment failing with a missing permissions error?"
+      ]
+    }
+  ]
+}

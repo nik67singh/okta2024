@@ -1,0 +1,391 @@
+name: Okta One Studio Orchestrator - Daily Regression
+
+# Orchestrator for the Okta One Studio (agent-authoring UI) daily regression.
+#
+# This workflow does NOT contain test logic — it CALLS the dedicated child workflows
+# (reusable via `workflow_call`) and posts ONE combined Slack message linking each
+# child's CloudFront report. Adding a suite later = add one more caller job + one more
+# bullet in the summary; no copied test steps.
+#
+#   Job 1  studio-canary     → ./.github/workflows/okta-one-studio-canary.yml
+#                              (P0: Expert Agents listing loads)
+#   Job 2  studio-smoke      → ./.github/workflows/okta-one-studio-smoke.yml
+#                              (everything marked `smoke`; today the Expert Agents
+#                               inventory walk — new smoke tests join automatically,
+#                               just mark them @pytest.mark.smoke)
+#   @team: add more Studio suites here as they land (e.g. Tools, Data, Observability,
+#   agent create/edit), keeping this orchestrator simple and the child workflows
+#   self-contained (each can run standalone or on its own schedule). Every child shares
+#   its CloudFront report URL as an output, which this orchestrator reads for the summary.
+#   Post-Job  regression-summary → one Slack message PER ENVIRONMENT, with per-suite links
+#
+# ENVIRONMENTS — every job is a matrix over test_env:
+#   • scheduled run  → dev AND uat (previously dev only: `inputs.environment` is null on
+#     a schedule, so the old `|| 'dev'` fallback silently skipped UAT every night)
+#   • manual dispatch → just the env picked in the form
+# The list is inlined in `strategy.matrix` — `inputs` is one of the contexts available
+# there, so no helper job is needed to compute it. Keeping ONE job set (rather than the
+# sibling scheduled/adhoc jobs some suites use) matters here because each job set also
+# needs its own summary leg: duplicating would mean 2 callers + 2 summaries for 2 code
+# paths that differ only in which envs they cover.
+#
+# The summary job is matrixed too, on purpose. A matrix'd caller job cannot expose
+# per-leg outputs — every leg writes the same `needs.<job>.outputs.report_url` and the
+# last to finish wins — so one shared summary would link one env's reports for both.
+# Matrixing it keeps `needs.*.outputs` scalar within each leg, at the cost of one Slack
+# message per environment (which is also clearer: a dev failure never muddles UAT).
+#
+# Children are called with notify_slack: false so they stay silent here (they keep their
+# own Slack when run standalone / on their own schedule); this workflow notifies once.
+#
+# Note the canary child is ALSO on its own hourly schedule (every :23, dev+uat). That
+# is deliberate and not a duplicate: hourly it fans out across both environments and
+# Slacks only on state change; here it runs once for the environment under test and
+# reports into this combined message.
+
+on:
+  # Nightly regression at 2:17 AM UTC — offset off the top of the hour, and off the
+  # other orchestrators (okta_one 2:00, udp 2:07) so they don't contend for runners.
+  schedule:
+    - cron: '17 2 * * *'
+
+  # Manual trigger with options
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Environment to test'
+        required: true
+        default: 'dev'
+        options:
+          - dev
+          - uat
+      build_sha:
+        description: 'Test-code revision to run (optional; defaults to this branch). Does NOT pin the deployed Studio build.'
+        required: false
+        type: string
+      # Suite checklist (manual runs only; scheduled runs always run every suite).
+      # @team: add one run_* boolean per suite as more Studio suites land, matching the
+      # caller-job `if:` guard below.
+      run_canary:
+        type: boolean
+        description: 'Run P0 Expert Agents listing check'
+        required: false
+        default: true
+      run_smoke:
+        type: boolean
+        description: 'Run Studio smoke tests (incl. the full Expert Agents inventory walk)'
+        required: false
+        default: true
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  # Placeholders. Every job here is a matrix over test_env, and `matrix` is NOT in scope
+  # in a top-level env: block — the summary job re-declares both per leg (which overrides
+  # these). They are declared here because the shared-baseline check requires the keys at
+  # workflow level.
+  SECRET_NAME_LOCATOR: Okta_One_Studio_DEV_Credentials
+  TEST_ENV: dev
+  PYTHON_VERSION: '3.13'
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Used by the summary job (the caller jobs pass inputs directly).
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: okta_one_studio
+  TEST_CATEGORY: regression
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Studio_Regression
+
+permissions:
+  id-token: write
+  contents: read
+  # No checks:/pull-requests: here — both children request only
+  # contents:read + id-token:write.
+
+jobs:
+  # ============================================================================
+  # Job 1: P0 Expert Agents listing — calls the reusable canary workflow, once per env.
+  # Each leg passes a SINGLE environment, which is what keeps the child's scalar
+  # report_url output unambiguous; see that workflow's workflow_call comment.
+  # ============================================================================
+  studio-canary:
+    # Scheduled runs always run this; manual runs run it only when the box is checked.
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_canary }}
+    strategy:
+      # A dev failure must not cancel the uat leg — they are independent signals.
+      fail-fast: false
+      matrix:
+        # Scheduled run (no inputs) sweeps both envs; a manual dispatch runs just the one
+        # picked. `inputs` is one of the contexts available in `strategy`, so this needs no
+        # helper job. GitHub's && / || return values, not booleans: an absent input is
+        # falsy, so the expression falls through to the two-env list.
+        #
+        # Safe because `environment` is a validated `type: choice`. If it ever becomes a
+        # free-form string, format() would splice the raw value into this JSON and a value
+        # containing a quote would break matrix expansion — compute the list in a step and
+        # pass it via an output instead.
+        test_env: ${{ inputs.environment && fromJson(format('["{0}"]', inputs.environment)) || fromJson('["dev","uat"]') }}
+    uses: ./.github/workflows/okta-one-studio-canary.yml
+    with:
+      environment: ${{ matrix.test_env }}
+      # Forwarded so the children actually check the requested revision out; without
+      # this the input would only relabel the summary while the tests still ran
+      # github.sha.
+      deploy_sha: ${{ inputs.build_sha || '' }}
+      notify_slack: false          # orchestrator posts one combined message itself
+    secrets: inherit
+
+  # ============================================================================
+  # Job 2: Studio smoke — calls the reusable smoke workflow (-m smoke), once per env.
+  # Chained after the canary (if: always()): both suites share the Studio service
+  # account, so running them serially avoids session eviction mid-run. always()
+  # keeps the chain going even if the canary failed or was deselected.
+  #
+  # Note `needs` between two matrices is job-level, not per-leg: GitHub waits for ALL
+  # canary legs before starting ANY smoke leg (it does not pair dev→dev). That makes the
+  # nightly run longer, but it is the behaviour we want — the whole point of the chain is
+  # that only one leg holds the shared service account's session at a time.
+  # ============================================================================
+  studio-smoke:
+    needs: studio-canary
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.run_smoke) }}
+    strategy:
+      # A dev failure must not cancel the uat leg — they are independent signals.
+      fail-fast: false
+      matrix:
+        # Scheduled run (no inputs) sweeps both envs; a manual dispatch runs just the one
+        # picked. `inputs` is one of the contexts available in `strategy`, so this needs no
+        # helper job. GitHub's && / || return values, not booleans: an absent input is
+        # falsy, so the expression falls through to the two-env list.
+        #
+        # Safe because `environment` is a validated `type: choice`. If it ever becomes a
+        # free-form string, format() would splice the raw value into this JSON and a value
+        # containing a quote would break matrix expansion — compute the list in a step and
+        # pass it via an output instead.
+        test_env: ${{ inputs.environment && fromJson(format('["{0}"]', inputs.environment)) || fromJson('["dev","uat"]') }}
+    uses: ./.github/workflows/okta-one-studio-smoke.yml
+    with:
+      environment: ${{ matrix.test_env }}
+      deploy_sha: ${{ inputs.build_sha || '' }}
+      notify_slack: false
+    secrets: inherit
+
+  # ============================================================================
+  # PostJob: Regression Summary — ONE combined Slack message with per-suite links.
+  # Reads the child workflows' outputs (their CloudFront report URLs) + results.
+  # ============================================================================
+  regression-summary:
+    name: "Studio Regression Summary [${{ matrix.test_env }}]"
+    runs-on: bt-arc-runner-set
+    needs: [studio-canary, studio-smoke]
+    if: always()
+    strategy:
+      # A dev failure must not cancel the uat leg — they are independent signals.
+      fail-fast: false
+      matrix:
+        # Scheduled run (no inputs) sweeps both envs; a manual dispatch runs just the one
+        # picked. `inputs` is one of the contexts available in `strategy`, so this needs no
+        # helper job. GitHub's && / || return values, not booleans: an absent input is
+        # falsy, so the expression falls through to the two-env list.
+        #
+        # Safe because `environment` is a validated `type: choice`. If it ever becomes a
+        # free-form string, format() would splice the raw value into this JSON and a value
+        # containing a quote would break matrix expansion — compute the list in a step and
+        # pass it via an output instead.
+        test_env: ${{ inputs.environment && fromJson(format('["{0}"]', inputs.environment)) || fromJson('["dev","uat"]') }}
+
+    # Per-leg overrides of the workflow-level placeholders. `matrix` is in scope here,
+    # so this is where TEST_ENV and the credentials secret bind to the env being
+    # summarised. Without this the summary would label every leg 'dev'.
+    env:
+      TEST_ENV: ${{ matrix.test_env }}
+      SECRET_NAME_LOCATOR: ${{ matrix.test_env == 'uat' && 'Okta_One_Studio_UAT_Credentials' || 'Okta_One_Studio_DEV_Credentials' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          # Same revision the children ran, so the analysis/Slack tooling used here
+          # matches the tests it is reporting on.
+          ref: ${{ inputs.build_sha || github.sha }}
+
+      # Python + JFrog-authenticated install + AWS config + Slack secret overrides, all
+      # from the shared composite instead of five hand-rolled steps (this job previously
+      # duplicated setup-python-tests almost line for line, including the jf pip retry
+      # loop). Same shape every other suite workflow uses — see udp-smoke.yml.
+      #
+      # This job only needs the tooling to build the summary, so Chromium is skipped.
+      # SECRET_NAME_LOCATOR comes from the job's env: block above (it varies per matrix
+      # leg), and the composite's Slack-overrides step reads it from there.
+      - name: Set up reporting environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          environment: ${{ matrix.test_env }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          verify-aws-creds: 'true'
+          # No tests run in this job — it only renders the summary and posts to Slack.
+          install-playwright: 'false'
+
+      # Reusable-workflow artifacts are stored at the run level, so every child's junit
+      # XML + HTML card report is downloadable here. Filtered to THIS leg's environment:
+      # the children suffix their artifact names with the env, and without the pattern
+      # both legs would download both envs' reports and the LLM analysis would blame a
+      # dev failure for a uat summary.
+      - name: Download this environment's suite reports
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: okta-one-studio-*-${{ matrix.test_env }}
+          path: all-suite-reports
+
+      - name: Analyze regression failures with LLM
+        # Only when a pass-bar suite failed. analyze_test_failure skips missing files,
+        # focuses logs on FAILURES/ERRORS and budgets total chars.
+        if: always() && (needs.studio-canary.result == 'failure' || needs.studio-smoke.result == 'failure')
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          REPORT_ARGS=()
+          while IFS= read -r f; do
+            REPORT_ARGS+=(--reports "$f")
+          done < <(find all-suite-reports -type f \( -name '*.xml' -o -name '*_report.html' \) 2>/dev/null | sort)
+
+          if [ ${#REPORT_ARGS[@]} -eq 0 ]; then
+            echo "No suite report artifacts found — skipping analysis."
+            exit 0
+          fi
+          echo "Analyzing ${#REPORT_ARGS[@]} report file(s)."
+
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            "${REPORT_ARGS[@]}" \
+            --context "Okta One Studio full-regression review. Results — canary:${{ needs.studio-canary.result }}, smoke:${{ needs.studio-smoke.result }}. Studio is the agent-authoring UI (Auth.js/NextAuth v5 over Okta OIDC). Identify the most likely root cause of any failure (e.g. Studio sign-in/NextAuth, the Expert Agents listing failing to load, a paging defect dropping rows) vs an independent test failure." \
+            --max-tokens 600 \
+            --output-file reports/regression_analysis.txt \
+            || echo "⚠️  Analysis failed (non-blocking)"
+
+          if [ -s reports/regression_analysis.txt ]; then
+            DELIM="REG_ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            {
+              echo "REGRESSION_ANALYSIS<<${DELIM}"
+              cat reports/regression_analysis.txt
+              echo "${DELIM}"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Generate Final Summary
+        if: always()
+        # Cosmetic — never fail a run over the summary rendering.
+        continue-on-error: true
+        # build_sha is a free-form workflow_dispatch input, so it is UNTRUSTED. A `${{ }}`
+        # expression is textually substituted into the script before bash parses it, so a
+        # value containing quotes or shell metacharacters would break out of the string
+        # and run arbitrary commands on the runner. Passing it through env: means bash
+        # sees an ordinary variable and never re-parses its contents. Same for the
+        # report URLs, which originate in child-workflow outputs.
+        env:
+          BUILD_SHA: ${{ github.event.inputs.build_sha || github.sha }}
+          TRIGGER: ${{ github.event_name }}
+          CANARY_URL: ${{ needs.studio-canary.outputs.report_url }}
+          SMOKE_URL: ${{ needs.studio-smoke.outputs.report_url }}
+        run: |
+          link() { [ -n "$1" ] && echo "[View report]($1)" || echo "_link unavailable_"; }
+          {
+            echo "# 🎛️ Okta One Studio Full Regression — \`${TEST_ENV}\`"
+            echo ""
+            echo "**Environment:** \`${TEST_ENV}\`  |  **Build:** \`${BUILD_SHA}\`  |  **Trigger:** ${TRIGGER}"
+            echo ""
+            echo "| Suite | Status | Report |"
+            echo "|-------|--------|--------|"
+            echo "| P0 Expert Agents listing | ${{ needs.studio-canary.result == 'success' && '✅ Passed' || needs.studio-canary.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$CANARY_URL") |"
+            echo "| Studio Smoke | ${{ needs.studio-smoke.result == 'success' && '✅ Passed' || needs.studio-smoke.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$SMOKE_URL") |"
+            echo ""
+            # A deselected suite reports 'skipped', not 'failure' — only a real failure fails the run.
+            if [ "${{ needs.studio-canary.result }}" != "failure" ] && [ "${{ needs.studio-smoke.result }}" != "failure" ]; then
+              echo "## ✅ Overall: PASSED"
+            else
+              echo "## ❌ Overall: FAILED — open the per-suite report above."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build Slack message
+        if: always()
+        # Untrusted/dynamic values come in through env: rather than being interpolated
+        # into the script — see the note on the summary step above. build_sha in
+        # particular is free-form workflow_dispatch input.
+        env:
+          BUILD_SHA: ${{ github.event.inputs.build_sha || github.sha }}
+          CANARY_URL: ${{ needs.studio-canary.outputs.report_url }}
+          CANARY_RES: ${{ needs.studio-canary.result }}
+          SMOKE_URL: ${{ needs.studio-smoke.outputs.report_url }}
+          SMOKE_RES: ${{ needs.studio-smoke.result }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # One message, one CloudFront link per suite, read from the child workflow outputs.
+          RUN_URL="https://github.com/${REPO}/actions/runs/${RUN_ID}"
+          SHA="${BUILD_SHA:0:8}"
+
+          icon() { case "$1" in success) echo ":white_check_mark:";; skipped) echo ":fast_forward:";; *) echo ":x:";; esac; }
+          line() {  # $1=result  $2=test name  $3=url
+            local i; i="$(icon "$1")"
+            if [ "$1" = "skipped" ]; then echo "• ${i} ${2} — _skipped_"
+            elif [ -n "$3" ]; then echo "• ${i} ${2} — <${3}|View report>"
+            else echo "• ${i} ${2} — _report link unavailable_"; fi
+          }
+
+          # Skipped (deselected) suites don't fail the roll-up — only a real 'failure' does.
+          if [ "$CANARY_RES" != "failure" ] && [ "$SMOKE_RES" != "failure" ]; then
+            HEAD=":white_check_mark: *Okta One Studio Daily Regression — PASSED*"
+          else
+            HEAD=":x: *Okta One Studio Daily Regression — FAILED*"
+          fi
+
+          MSG="${HEAD}  [\`${TEST_ENV}\`]  build \`${SHA}\`"
+          MSG="${MSG}"$'\n\n'"*Test reports*"
+          MSG="${MSG}"$'\n'"$(line "$CANARY_RES" "P0 Expert Agents listing" "$CANARY_URL")"
+          MSG="${MSG}"$'\n'"$(line "$SMOKE_RES" "Studio Smoke" "$SMOKE_URL")"
+          MSG="${MSG}"$'\n\n'"<${RUN_URL}|View run>"
+          # Only ping on a real failure — a deselected (skipped) suite shouldn't cc anyone.
+          if [ "$CANARY_RES" = "failure" ] || [ "$SMOKE_RES" = "failure" ]; then
+            [ -n "${SLACK_TAG}" ] && MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          fi
+          # Set by the "Analyze regression failures with LLM" step above (only on failures).
+          if [ -n "${REGRESSION_ANALYSIS}" ]; then
+            MSG="${MSG}"$'\n'"*LLM failure analysis in thread* 🧵"
+          fi
+
+          DELIM="SLACK_MSG_EOF_${GITHUB_RUN_ID}_${RANDOM}"
+          {
+            echo "SLACK_MESSAGE<<${DELIM}"
+            echo "${MSG}"
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+
+      # SLACK_CHANNEL_ID is intentionally NOT declared in env: — resolve_slack_overrides
+      # writes it to $GITHUB_ENV earlier in this job, reading it from the AWS secret.
+      # An IDE actions-linter therefore flags `env.SLACK_CHANNEL_ID` as "Context access
+      # might be invalid"; that is a false positive, and 14 of the workflows in this
+      # directory share it. Do NOT "fix" it by declaring SLACK_CHANNEL_ID: '' here — an
+      # empty workflow-level value shadows the runtime one and silently disables
+      # notifications.
+      - name: Send Slack notification
+        if: always()
+        continue-on-error: true
+        run: |
+          CHANNEL="${SLACK_CHANNEL_ID}"
+          if [ -z "${CHANNEL}" ]; then
+            echo "No Slack channel resolved — skipping notification."
+            exit 0
+          fi
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${CHANNEL}" --message "${SLACK_MESSAGE}")
+          # Post the LLM analysis (if any) as a thread reply on the summary message.
+          if [ -n "${REGRESSION_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${CHANNEL}" \
+              --message "*Failure analysis:* ${REGRESSION_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

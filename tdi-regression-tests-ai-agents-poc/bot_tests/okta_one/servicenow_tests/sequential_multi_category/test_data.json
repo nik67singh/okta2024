@@ -1,0 +1,163 @@
+[
+  {
+    "test_id": "seq_multi_category",
+    "name": "Sequential multi-category ticket creation in one chat",
+    "steps": [
+      {
+        "step_id": "step1_leave_accommodation",
+        "subcategory": "Leave & Accommodation",
+        "name": "Mental Health / ADHD RTO Accommodation",
+        "prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+        "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"]
+      },
+      {
+        "step_id": "step2_payroll_payslip",
+        "subcategory": "Payroll",
+        "name": "Signed Payslip for Loan Purposes",
+        "prompt": "May I request for a signed copy of my payslip for May 1-31 2026? This is for loan purposes and the firm is requiring a 1 month payslip with a signature from HR or payroll representative.",
+        "expected_keywords": ["signed payslip", "loan", "HR signature"]
+      },
+      {
+        "step_id": "step3_benefits_dependent",
+        "subcategory": "Benefits",
+        "name": "Add Dependent Child - Manulife Policy",
+        "prompt": "I have called Manulife in regards to adding my dependant child to my policy and they have insisted they cannot do that and it has to be done through my HR department. I would appreciate your advice as we are coming close to our 31 days period.",
+        "expected_keywords": ["Manulife", "dependent", "child", "31 days"]
+      },
+      {
+        "step_id": "step4_te_corporate_card",
+        "subcategory": "Travel & Expense",
+        "name": "Corporate Card Declined During Business Trip",
+        "prompt": "My corporate travel card was declined at a hotel during my last business trip — can you help me sort this out?",
+        "expected_keywords": ["corporate card", "declined", "business trip"]
+      }
+    ]
+  },
+  {
+    "test_id": "seq_multi_category_reject",
+    "name": "Sequential multi-category tickets, rejecting each confirmation card",
+    "reject_confirmation": true,
+    "steps": [
+      {
+        "step_id": "step1_leave_accommodation",
+        "subcategory": "Leave & Accommodation",
+        "name": "Mental Health / ADHD RTO Accommodation",
+        "prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+        "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"]
+      },
+      {
+        "step_id": "step2_payroll_payslip",
+        "subcategory": "Payroll",
+        "name": "Signed Payslip for Loan Purposes",
+        "prompt": "May I request for a signed copy of my payslip for May 1-31 2026? This is for loan purposes and the firm is requiring a 1 month payslip with a signature from HR or payroll representative.",
+        "expected_keywords": ["signed payslip", "loan", "HR signature"]
+      },
+      {
+        "step_id": "step3_benefits_dependent",
+        "subcategory": "Benefits",
+        "name": "Add Dependent Child - Manulife Policy",
+        "prompt": "I have called Manulife in regards to adding my dependant child to my policy and they have insisted they cannot do that and it has to be done through my HR department. I would appreciate your advice as we are coming close to our 31 days period.",
+        "expected_keywords": ["Manulife", "dependent", "child", "31 days"]
+      },
+      {
+        "step_id": "step4_te_corporate_card",
+        "subcategory": "Travel & Expense",
+        "name": "Corporate Card Declined During Business Trip",
+        "prompt": "My corporate travel card was declined at a hotel during my last business trip — can you help me sort this out?",
+        "expected_keywords": ["corporate card", "declined", "business trip"]
+      }
+    ]
+  },
+  {
+    "test_id": "seq_same_category_repeat",
+    "name": "Three different accommodation requests, same category, back-to-back, all approved",
+    "steps": [
+      {
+        "step_id": "step1_adhd_rto",
+        "subcategory": "Leave & Accommodation",
+        "name": "Mental Health / ADHD RTO Accommodation",
+        "prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+        "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"]
+      },
+      {
+        "step_id": "step2_hearing_sensitivity",
+        "subcategory": "Leave & Accommodation",
+        "name": "Hearing Sensitivity Quiet Workspace Accommodation",
+        "prompt": "I have a diagnosed hearing sensitivity condition and need a quiet workspace or noise-cancelling accommodation approved for the office — can you help me submit this?",
+        "expected_keywords": ["accommodation", "hearing sensitivity", "quiet workspace"]
+      },
+      {
+        "step_id": "step3_standing_desk",
+        "subcategory": "Leave & Accommodation",
+        "name": "Chronic Back Condition Standing Desk Accommodation",
+        "prompt": "I have a chronic back condition confirmed by my doctor and need a standing desk accommodation approved for my workstation.",
+        "expected_keywords": ["accommodation", "back condition", "standing desk"]
+      }
+    ]
+  },
+  {
+    "test_id": "seq_alternating_approve_reject",
+    "name": "Alternating approve/reject/approve/reject across 4 categories",
+    "steps": [
+      {
+        "step_id": "step1_leave_accommodation_approve",
+        "subcategory": "Leave & Accommodation",
+        "name": "Mental Health / ADHD RTO Accommodation",
+        "prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+        "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"],
+        "reject_confirmation": false
+      },
+      {
+        "step_id": "step2_payroll_payslip_reject",
+        "subcategory": "Payroll",
+        "name": "Signed Payslip for Loan Purposes",
+        "prompt": "May I request for a signed copy of my payslip for May 1-31 2026? This is for loan purposes and the firm is requiring a 1 month payslip with a signature from HR or payroll representative.",
+        "expected_keywords": ["signed payslip", "loan", "HR signature"],
+        "reject_confirmation": true
+      },
+      {
+        "step_id": "step3_benefits_dependent_approve",
+        "subcategory": "Benefits",
+        "name": "Add Dependent Child - Manulife Policy",
+        "prompt": "I have called Manulife in regards to adding my dependant child to my policy and they have insisted they cannot do that and it has to be done through my HR department. I would appreciate your advice as we are coming close to our 31 days period.",
+        "expected_keywords": ["Manulife", "dependent", "child", "31 days"],
+        "reject_confirmation": false
+      },
+      {
+        "step_id": "step4_te_corporate_card_reject",
+        "subcategory": "Travel & Expense",
+        "name": "Corporate Card Declined During Business Trip",
+        "prompt": "My corporate travel card was declined at a hotel during my last business trip — can you help me sort this out?",
+        "expected_keywords": ["corporate card", "declined", "business trip"],
+        "reject_confirmation": true
+      }
+    ]
+  },
+  {
+    "test_id": "seq_correction_handling",
+    "name": "Bot applies a mid-conversation correction instead of the stale original value",
+    "steps": [
+      {
+        "step_id": "step1_wrong_date_reject",
+        "subcategory": "Leave & Accommodation",
+        "name": "State an intentionally wrong date, then reject to inspect it",
+        "prompt": "I need a leave of absence starting this Friday, July 25, 2026, for a medical procedure.",
+        "expected_keywords": ["leave", "medical procedure", "July 25"],
+        "reject_confirmation": true
+      },
+      {
+        "step_id": "step2_correction_approve",
+        "subcategory": "Leave & Accommodation",
+        "name": "Correct the date and approve",
+        "prompt": "Actually, I meant to start next Friday, August 1, 2026 — not July 25.",
+        "expected_keywords": ["August 1", "2026"],
+        "reject_confirmation": false
+      }
+    ],
+    "assert_correction": {
+      "step_id": "step2_correction_approve",
+      "must_contain": ["August 1"],
+      "must_not_contain": ["July 25"]
+    }
+  }
+]

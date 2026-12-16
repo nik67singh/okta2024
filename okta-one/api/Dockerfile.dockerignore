@@ -1,0 +1,53 @@
+# Build context allowlist for api/Dockerfile (built from repo root).
+# BuildKit uses this file in place of the root .dockerignore when it exists.
+
+# VCS / IDE / OS
+.git
+.github
+.vscode
+.idea
+.DS_Store
+**/*.log
+
+# Out-of-scope monorepo paths (api image needs api/ + libs/python/{observability,feature-flags})
+frontend
+backend
+infra
+terminals
+testing
+.langgraph_api
+.husky
+.claude
+.cursor
+
+# Other libs the api doesn't depend on
+libs/javascript
+libs/typescript
+libs/python/*
+!libs/python/observability
+!libs/python/observability/**
+!libs/python/feature-flags
+!libs/python/feature-flags/**
+
+# Python / uv build artifacts
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.venv
+**/venv
+**/dist
+**/build
+**/*.egg-info
+
+# Local env files (the image reads config from K8s Secret at runtime)
+**/.env
+**/.env.*
+!**/.env.sample
+
+# Tests aren't shipped in the runtime image
+api/tests
+api/docker-compose.yml
+api/demo

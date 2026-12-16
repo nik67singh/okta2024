@@ -1,0 +1,157 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Storybook Page Stories" />
+
+# Storybook Page Stories
+
+[Component Structure](/?path=/docs/guidelines-component-structure--docs)
+covers reusable components under `src/components/`. This page covers the
+different pattern used for **pages** — the route-level screens under
+`src/app/(dashboard)/_components/` (`Landing`, `Chat`, `ConnectApps`, …) —
+so they can get Storybook coverage too, under a dedicated **Pages** sidebar
+section designers/PMs can browse alongside **Components**.
+
+## Why pages need a container/View split
+
+A page component like `Landing` or `ConnectApps` typically pulls its data
+and behavior straight from Context hooks, Server Actions, or a streaming
+client — `Landing` calls `useThread()`/`usePendingTitle()`/`useUser()` and
+`handleNewThread` directly, `ConnectApps` calls `useConnectors()`. None of
+that has a seam Storybook can inject mock data through, and Storybook can't
+satisfy a Context provider a component reaches into internally.
+
+The fix is the same one used for `Landing`/`Chat` and applied here to
+`ConnectApps`: split the page into two pieces —
+
+- **The container** (`ConnectApps.tsx`) — keeps all the hooks, state, and
+  handlers. `'use client'` if it uses any. Talks to Context, builds
+  whatever data the view needs, and renders the view with plain props. This
+  is what the actual route (`connectors/page.tsx`) renders.
+- **The `*View`** (`ConnectAppsView.tsx`) — pure presentational component.
+  Plain props in, JSX out, zero hooks, zero Context reads. This is what the
+  Storybook story imports and renders directly, with fixture props instead
+  of live data.
+
+```tsx
+// ConnectApps.tsx — container
+export const ConnectApps: FC = () => {
+  const { connectors, connect } = useConnectors();
+  // ...derive rows/counts from connectors...
+  return <ConnectAppsView rows={rows} onConnect={handleConnect} {...} />;
+};
+
+// ConnectAppsView.tsx — pure view, no hooks
+export const ConnectAppsView: FC<ConnectAppsView.Props> = ({
+  rows,
+  onConnect,
+  ...
+}) => {
+  /* renders PageTemplate + rows from props only */
+};
+```
+
+The container has no story of its own — there's nothing presentational
+left in it to render in isolation. Its behavior (does clicking Connect call
+`connect()`, are the counts right) belongs in `ConnectApps.test.tsx`, a
+Jest test with `useConnectors` mocked (see `ConnectApps.test.tsx` and
+`Landing.test.tsx`, `Sidebar.test.tsx` for the same shape of test).
+
+If a page component is already pure — no hooks, no Context, nothing to
+inject — it doesn't need this split. `LoginForm` is the example: it took
+`loginHandler`/`error` as props already, so it got a second story file
+(`LoginForm.page.stories.ts`, `title: 'Pages/Login'`) alongside its
+existing `Components/Login Form` story, no `LoginFormView` needed.
+
+## The `Pages/*` Storybook section
+
+Every page-level story sets `title: 'Pages/<Page Name>'` — this is what
+puts it in the **Pages** sidebar section instead of **Components**. A page
+with its own sub-components nests them one level deeper, matching how
+`Components/Conversation/Response` nests under `Conversation`:
+
+<table>
+  <thead>
+    <tr>
+      <th>Story title</th>
+      <th>File</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>Pages/Landing</code>
+      </td>
+      <td>
+        <code>LandingView.stories.tsx</code>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>Pages/Chat</code>
+      </td>
+      <td>
+        <code>ChatView.stories.tsx</code>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>Pages/Login</code>
+      </td>
+      <td>
+        <code>LoginForm.page.stories.ts</code>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>Pages/Connect Apps</code>
+      </td>
+      <td>
+        <code>ConnectAppsView.stories.tsx</code>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+`tags: ['autodocs']` and `parameters: { layout: 'fullscreen' }` are the
+norm for a page-level story, matching every existing `Pages/*` entry — a
+page occupies the whole viewport in the real app, so `fullscreen` is the
+honest layout.
+
+## Pages are containers that leverage components — not a place to grow new ones
+
+A page's container talks to Context/data; its `*View` renders that data —
+but the `*View` itself should be built out of pieces from `src/components/`,
+the same as any other consumer of those components. A page is not its own
+component library. Resist adding a `components/` sub-folder under a page's
+`_components/` directory — that's the pattern for a reusable component's
+_internal_ sub-parts ([Component Structure](/?path=/docs/guidelines-component-structure--docs)'s
+`src/components/*/components/`), not for pieces a page happens to render.
+
+`ConnectAppsView` renders a `ConnectorRow` for each connector. A row like
+that — logo, title/description, a connect control — is a generic, reusable
+list-item shape, not something specific to the Connect Apps page, so it
+lives at `src/components/ConnectorRow/` with its own `Components/Connector
+Row` story, exactly like any other standalone component. `ConnectAppsView`
+just imports it from `@/components/ConnectorRow`, the same way `Landing`
+imports `Conversation` and `InitialPromptForm` from `@/components`.
+
+The bar for a piece to live at `src/components/` instead of under a page:
+would it still make sense on its own, outside this one page, if another
+page or feature needed the same visual unit? If yes — which is true of
+almost anything with its own props, its own states, and its own story
+worth documenting — it belongs in `src/components/`, not nested under the
+page that happens to be its first consumer.
+
+## Mock data for page stories
+
+Page stories follow the same `data.mock.ts` convention as components
+([Testing Conventions](/?path=/docs/guidelines-testing-conventions--docs)) —
+typed fixtures exported as named `MOCK_*` constants, colocated with the
+`*View` and excluded from coverage. `ConnectAppsView.data.mock.ts` exports
+one fixture array per story state (`MOCK_CONNECTOR_ROWS_LOADING`,
+`_NONE_CONNECTED`, `_ALL_CONNECTED`, `_MIXED`), typed against the same
+`ConnectorRowData` shape the view's `rows` prop expects — not inline
+literals duplicated across stories and tests. `LandingView.data.mock.ts`
+is a smaller example of the same idea (two named string constants instead
+of an array of objects) — pick whichever shape fits the prop, there's no
+required structure beyond "typed, named, colocated."

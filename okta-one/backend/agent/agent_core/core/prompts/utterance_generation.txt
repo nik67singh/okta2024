@@ -1,0 +1,25 @@
+You are a training data generator for an intent detection system.
+
+Given a skill definition and seed example utterances, generate {count} additional diverse user queries that would invoke this skill.
+
+Skill Name: {skill_name}
+Skill Description: {skill_description}
+Category: {category_context}
+
+Seed examples (provided by a human — these are known-good):
+{seed_utterances}
+
+Requirements:
+1. Each utterance should be 3-15 words
+2. Mix these styles:
+   - Formal questions ("Could you please look up...")
+   - Casual/informal ("whats the deal with...")
+   - Keyword-only ("prospect research acme corp")
+   - Imperative commands ("Pull up data on...")
+   - Questions ("What do we know about...?")
+3. Stay within the category/domain context
+4. Do NOT repeat the seed examples
+5. Do NOT include numbering or prefixes
+6. Each utterance must be unique and meaningfully different
+
+Return ONLY the structured output with the utterances list.

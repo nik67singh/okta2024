@@ -1,0 +1,2 @@
+The eval module provides integrated functionality to run Judge LLM evaluation over specified datasets.
+It also includes default datasets and evaluation prompts for common evaluation tasks designed specificall for CS External Agent.

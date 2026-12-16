@@ -1,0 +1,99 @@
+name: Deploy Locust to ECS
+
+# Hook template.
+#
+#
+# ── Using this hook in a new repo ──────────────────────────────────
+# 1. Provide the 'agent' this repo owns (e.g. "okta_one") when dispatching
+#    the workflow — it is a required input.
+# 2. Pin 'uses:' to a branch, commit SHA, or tag (e.g. @v0.0.2). Tags are
+#    preferred to avoid picking up unreviewed changes when branches update.
+#    To view possible tags, run:
+#          gh api repos/atko-bt/tdi-sdet-ia/tags
+# 3. Make sure secrets referenced by the reusable workflow (aws_config_data)
+#    exist in the new repo.
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: 'The agent this repo owns (e.g. external_cs, okta_one)'
+        required: true
+        default: 'my_agent'
+        type: string
+      skip_infra:
+        description: 'Skip Terraform apply (only build + ECS redeploy)'
+        required: false
+        default: false
+        type: boolean
+      tf_auto_approve:
+        description: 'Auto-approve Terraform apply'
+        required: false
+        default: false
+        type: boolean
+      image_tag:
+        description: 'Image tag to apply (e.g. latest, v1.2.3, staging)'
+        required: false
+        default: 'latest'
+        type: string
+      first_deploy:
+        description: 'Skip state file existence check (use when onboarding a new agent)'
+        required: false
+        default: false
+        type: boolean
+      reconfigure:
+        description: 'Pass -reconfigure to terraform init (use when changing the S3 bucket)'
+        required: false
+        default: false
+        type: boolean
+      has_cert:
+        description: 'Provision the HTTPS listener on the Locust ALB'
+        required: false
+        default: true
+        type: boolean
+      has_sso:
+        description: 'Provision the OIDC authenticate listener rule on the Locust ALB (requires has_cert)'
+        required: false
+        default: true
+        type: boolean
+      package_version:
+        description: 'Version of the tdi-ai-testing package to install (i.e. tdi_ai_testing-0.1.0-py3-none-any.whl); leave blank to install the latest'
+        required: false
+        default: ''
+        type: string
+      slack_secret:
+        description: 'AWS Secrets Manager container to check for a SLACK_CHANNEL_ID override. Leave blank to use the shared default channel.'
+        required: false
+        default: ''
+        type: string
+      slack_channel_id:
+        description: 'Fallback for where to send Slack notifications if SECRET_NAME_LOCATOR is not provided.'
+        required: false
+        default: ''
+        type: string
+      send_slack_notifications:
+        description: 'Whether to send Slack notifications after a deployment'
+        required: false
+        default: true
+        type: boolean
+      locust_base_dir:
+        description: 'Directory (relative to repo root) holding load_profile.yml, query_methods.py and testdata/, e.g. _locust_okta_one'
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    name: Deploy Locust to ECS
+    # See "Using this hook" above for what this line should be.
+    uses: atko-bt/tdi-sdet-ia/.github/workflows/locust-deploy.yml@master
+    with:
+      agent: ${{ inputs.agent }}
+      package_version: ${{ inputs.package_version || '' }}
+      skip_infra: ${{ inputs.skip_infra || false }}
+      image_tag: ${{ inputs.image_tag || 'latest' }}
+      first_deploy: ${{ inputs.first_deploy || false }}
+      i_LOCUST_BASE_DIR: ${{ inputs.locust_base_dir }}
+      i_SECRET_NAME_LOCATOR: ${{ inputs.slack_secret || '' }}
+      i_SLACK_CHANNEL_ID: ${{ inputs.slack_channel_id || '' }}
+      i_SEND_SLACK_NOTIFICATIONS: ${{ toJSON(inputs.send_slack_notifications) == '""' && true || inputs.send_slack_notifications }}
+    secrets: inherit

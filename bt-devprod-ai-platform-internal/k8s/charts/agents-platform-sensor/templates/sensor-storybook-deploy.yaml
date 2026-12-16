@@ -1,0 +1,128 @@
+{{- /*
+Emits one storybook-deploy Sensor per product that has opted in via
+  products.yaml `storybook.sensorEnabled: true`, AND isn't excluded by the
+  general `sensor.enabled: false` kill-switch (e.g. during onboarding
+  before the GitHub App is installed on its repo) — same gate every other
+  sensor in this chart respects.
+
+Fires on PR opened / synchronize / reopened — no label gate. Storybook is
+available for ALL PRs; the workflow reads cicd/ci.yaml at runtime and skips
+itself if `storybook.enabled` is absent or false. This "discover-after-clone"
+pattern avoids complex sensor-level filtering and keeps the sensor schema
+stable regardless of ci.yaml content.
+
+Launches the `agents-pipeline-storybook` ClusterWorkflowTemplate `deploy`
+entrypoint. DPE-485.
+*/ -}}
+{{- range $product := .Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) -}}
+{{- $storybook := default dict $product.storybook -}}
+{{- if and (eq $enabled "true") $storybook.sensorEnabled -}}
+{{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo -}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $product.slug }}-storybook-deploy
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    {{- include "agents-platform-sensor.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+spec:
+  eventBusName: default
+
+  dependencies:
+    - name: {{ $product.slug }}-storybook-deploy
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - pull_request
+          - path: body.action
+            type: string
+            value:
+              - "^opened$"
+              - "^synchronize$"
+              - "^reopened$"
+          - path: body.pull_request.head.repo.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+
+  triggers:
+    - template:
+        name: {{ $product.slug }}-storybook-deploy
+        conditions: {{ $product.slug }}-storybook-deploy
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $product.slug }}-storybook-deploy-
+                namespace: argo-workflows
+                labels:
+                  product: {{ $product.slug }}
+                  repository: {{ $product.slug }}
+                  trigger: storybook-deploy
+              spec:
+                entrypoint: deploy
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: agents-pipeline-storybook
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: pr-number   # parameters[0]
+                      value: ""
+                    - name: revision    # parameters[1] — head SHA
+                      value: ""
+                    - name: branch      # parameters[2] — head ref
+                      value: ""
+                    - name: product     # parameters[3] — product slug (mutex scope)
+                      value: {{ $product.slug | quote }}
+                    - name: repo        # overrides the template's okta-one default
+                      value: {{ $repo | quote }}
+                    - name: repo-url    # overrides the template's okta-one default
+                      value: {{ printf "https://github.com/%s.git" $repo | quote }}
+                    - name: ci-path     # subdir of the repo holding this product's
+                                         # cicd/ci.yaml; empty for repo-root products
+                      value: {{ $product.path | default "" | quote }}
+          parameters:
+            - src:
+                dependencyName: {{ $product.slug }}-storybook-deploy
+                dataKey: body.pull_request.number
+              dest: spec.arguments.parameters.0.value
+            - src:
+                dependencyName: {{ $product.slug }}-storybook-deploy
+                dataKey: body.pull_request.head.sha
+              dest: spec.arguments.parameters.1.value
+            - src:
+                dependencyName: {{ $product.slug }}-storybook-deploy
+                dataKey: body.pull_request.head.ref
+              dest: spec.arguments.parameters.2.value
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}

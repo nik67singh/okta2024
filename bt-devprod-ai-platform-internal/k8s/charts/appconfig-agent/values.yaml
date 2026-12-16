@@ -1,0 +1,35 @@
+# appconfig-agent is a Helm LIBRARY chart — it renders nothing on its own and
+# its values are NOT merged into a consuming chart. This file exists only so the
+# chart lints/packages standalone and to document the values contract that each
+# CONSUMING chart (ai-agent, next-app, rag-platform, mcp-service) must define in
+# ITS OWN values.yaml.
+#
+# Required in the consuming chart:
+#
+# appconfig:
+#   enabled: false          # gate — the AppSet-plugin flips this true per
+#                           # service opt-in (cicd/ci.yaml `appconfig: true`)
+#   application: ""         # AppConfig Application name  (from products.yaml)
+#   environment: ""         # dev | uat | prod            (from the AppSet env)
+#   configuration: ""       # Configuration Profile name  (from products.yaml)
+#   region: us-west-2
+#
+# appconfigAgent:
+#   image:
+#     repository: public.ecr.aws/aws-appconfig/aws-appconfig-agent
+#     tag: "2.x"   # AWS publishes floating 2.x (not 2.0)
+#     pullPolicy: IfNotPresent
+#   resources: {}           # optional; falls back to 25m/64Mi .. 100m/128Mi
+appconfig:
+  enabled: false
+  application: ""
+  environment: ""
+  configuration: ""
+  region: us-west-2
+
+appconfigAgent:
+  image:
+    repository: public.ecr.aws/aws-appconfig/aws-appconfig-agent
+    tag: "2.x"
+    pullPolicy: IfNotPresent
+  resources: {}

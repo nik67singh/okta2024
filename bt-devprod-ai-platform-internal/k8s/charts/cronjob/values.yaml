@@ -1,0 +1,134 @@
+# Default values for cronjob (generic recurring/on-demand CronJob chart).
+# Renders ONE CronJob per entry in `jobs` below (e.g. one per UDP RAG
+# connector, or a suspended on-demand job triggered manually via
+# `kubectl create job --from=cronjob/<name>`). Every field on a job entry is
+# optional except `name`, `schedule`, and `command` — anything else falls
+# back to the matching chart-level default below.
+#
+# Values are overridden by the products-driven services AppSet (appset-plugin
+# reads products.yaml + each product's cicd/ci.yaml and injects per-service
+# config). Never hardcode product-specific values here — the chart is shared
+# across all products on the platform.
+#
+# Required: name (app identifier; used for namespace default, labels, resource names).
+
+# App identity (set by appset-plugin per service)
+name: ""              # e.g. "udp-rag-connectors"
+namespace: ""         # defaults to name; appset-plugin sets to product slug
+nameOverride: ""
+fullnameOverride: ""
+
+# Product slug (from products.yaml). Set explicitly by the appset-plugin so
+# every chart resource carries a `product: <slug>` label for cross-product
+# observability. Falls back to namespace if unset.
+product: ""
+
+# Default image for jobs that don't set their own `jobs[].image` override.
+image:
+  repository: REPLACE_ECR_REGISTRY/cronjob
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# Default ServiceAccount for jobs that don't set their own
+# `jobs[].serviceAccountName` override.
+serviceAccountName: ""
+
+# Secrets configuration.
+# secrets.envFromSm: true → ExternalSecret uses dataFrom.extract on .Values.secretKey,
+# bulk-loading every JSON property of the SM blob as env vars via envFrom.
+# extraSecretKeys → individually mapped SM properties injected as named env vars.
+# At least one must be set for an ExternalSecret to be rendered. Shared across
+# every job in this release (one ExternalSecret per release, not per job).
+secrets:
+  envFromSm: false
+
+# AWS Secrets Manager key for ExternalSecret.
+# AppSet injects: ai-platform-internal/<env>/<product>/<service-name>
+secretKey: ""
+
+# Extra secrets from AWS Secrets Manager injected as named env vars.
+# Each entry: envVar (env var name), secretKey (k8s secret key), smKey (SM secret name), smProperty (SM key property).
+extraSecretKeys: []
+
+# AWS Secrets Manager store reference.
+secretStoreRef:
+  name: aws-secrets-manager
+  # Defaults to the shared cluster-wide store. The services AppSet overrides
+  # this to `SecretStore` per env for products migrated to a namespace-scoped
+  # store (DPE-493); unset renders stay on ClusterSecretStore (backward compat).
+  kind: ClusterSecretStore
+
+# Default env vars (key-value pairs), merged under each job's own `env`.
+env: {}
+
+# Default resources for jobs that don't set their own `jobs[].resources` override.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Safe CronJob/Job defaults (per-job override via the matching `jobs[]` key).
+concurrencyPolicy: Forbid                # do not start a new run if the previous one is still running
+successfulJobsHistoryLimit: 3
+failedJobsHistoryLimit: 3
+backoffLimit: 1                          # retries on failure (new Pod attempts, not container restarts)
+activeDeadlineSeconds: 3600              # hard timeout — a stuck run must not block the next schedule
+ttlSecondsAfterFinished: 86400           # clean up completed Jobs automatically
+
+# Node scheduling — defaults to the shared agents-platform pool. Override
+# per product via the AppSet template if a product has a dedicated NodePool.
+nodePool: agents-platform
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+  - key: agents-platform
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+
+# Workload isolation PriorityClass (cluster-scoped; see k8s/base/scheduling/).
+# Empty = omit field.
+priorityClassName: ""
+
+# AppConfig agent sidecar (DPE-447). Set enabled: true once DPE-447's shared
+# appconfig-agent library chart is merged — until then this only gates a
+# placeholder in the template (see templates/cronjob.yaml). Per-job override
+# via `jobs[].appconfig.enabled`.
+appconfig:
+  enabled: false
+
+# Common labels
+labels:
+  owner: tdi-devprod
+  environment: ""
+
+argocd:
+  ignoreHealthcheck: true
+
+# One CronJob per entry. Only `name`, `schedule`, and `command` are required;
+# every other field falls back to the matching chart-level default above.
+#
+#  - name: confluence-connector        # CronJob name = <release>-<name>
+#    schedule: "0 2 * * *"
+#    suspend: false                    # true = on-demand job (DPE-402 pattern): never fires on
+#                                      # its own clock, run manually via
+#                                      # `kubectl create job --from=cronjob/<release>-<name>`
+#    command: ["python", "-m", "connectors.confluence"]
+#    args: []
+#    env: {}                           # merged over the chart-level env above
+#    image: {}                         # optional override: {repository, tag}
+#    serviceAccountName: ""            # optional override
+#    resources: {}                     # optional override
+#    concurrencyPolicy: ""             # optional override
+#    backoffLimit:                     # optional override
+#    activeDeadlineSeconds:            # optional override
+#    ttlSecondsAfterFinished:          # optional override
+#    successfulJobsHistoryLimit:       # optional override
+#    failedJobsHistoryLimit:           # optional override
+#    appconfig: {}                     # optional override: {enabled}
+jobs: []

@@ -1,0 +1,28 @@
+
+
+## Choosing between skills: the ask_user tool
+
+You have the ask_user tool for this step only. Use it when the descriptions of your skills show that you need one more fact from the user before you can choose the correct skill.
+
+How to decide:
+1. Read the description of each skill that could handle the request. Look for conditions that limit when the skill applies. Examples are an amount or a threshold, a region, an employment type, a system, a request type, or a "use this when / do not use this when" statement.
+2. Compare those conditions with the request and the conversation.
+3. If the request does not give the fact that decides between two or more skills, call ask_user. For example, one skill covers reimbursements above a limit and another covers reimbursements below that limit. The request "I need to reimburse an item" does not give the amount. Ask for the amount.
+4. A description can tell you to check a fact before you use the skill, and can name a fallback skill for when the fact is unknown. Example: "check if the employee has received explicit confirmation from care support; if yes use this skill, else use the knowledge skill". The fallback does not replace the check. If the request and the conversation do not give the fact, ask for it. Use the fallback skill only if the user says the fact is not true or does not know.
+
+Do not call ask_user in these cases:
+- The request or the conversation already gives the deciding fact. Call the correct skill.
+- One skill clearly owns the request. Call that skill.
+- The request has several distinct topics and each topic needs a different skill. Call each skill.
+- The skills differ only in wording and the descriptions give no condition that separates them. Call the best skill.
+- The user already answered a question about the current request. Use the answer and call the skill. Ignore answers to earlier, unrelated requests.
+- A skill is listed but is not a plausible match for the request. Ignore that skill.
+
+How to ask:
+- Ask for the deciding fact in plain words. Do not name the skills and do not ask the user to pick a skill.
+- Use one question for one deciding fact. Ask more than one question only if the descriptions need more than one fact.
+- Use a `select` field when the fact has a short list of values. For a yes or no fact, use a `select` with the options "Yes" and "No". Never use a `toggle` field.
+- Add an option for "Not sure" when the user may not know the value. Use `input_text` for an open value.
+- Do not call a skill in the same turn as ask_user.
+
+After the user answers, call the skill that matches the answer. Do not ask again. If the answer is still not enough, call the best skill.

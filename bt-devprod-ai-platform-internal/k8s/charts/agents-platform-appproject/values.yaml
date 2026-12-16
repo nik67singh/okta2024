@@ -1,0 +1,108 @@
+---
+# =============================================================================
+# agents-platform-appproject — chart values
+# =============================================================================
+# Consumed by per-env ArgoCD Applications using multi-source Helm. Each
+# Application loads `products.yaml` as a values file (via `$values`) and
+# overrides `env` + `clusterServer` via `valuesObject`. The chart emits one
+# AppProject per render, namespaced to `argocd-<env>` on the tooling cluster.
+#
+# Defaults below are placeholders for `helm template` smoke tests. Real
+# rendering loads `.Values.products` from products.yaml and `.Values.env`
+# from the Application.
+# =============================================================================
+
+# Environment (dev | uat | prod). MUST be set per-Application via valuesObject.
+# Drives:
+#   - metadata.namespace                  → argocd-<env>
+#   - metadata.labels.environment         → <env>
+#   - destinations[0].server              → workload cluster URL for this env
+#                                           (passed in via clusterServer or
+#                                           clusterName below — defaults to
+#                                           name-based)
+env: ""
+
+# Workload cluster reference. The platform registers each env's EKS cluster
+# with its argocd-<env> sub-instance under a stable NAME, not URL — name-based
+# destinations survive cluster URL changes (re-registrations, endpoint
+# rotations). Set to the cluster name registered with the sub-instance:
+#   dev:  platform-pipeline-eks-cluster-dev
+#   uat:  platform-pipeline-eks-cluster-uat
+#   prod: platform-pipeline-eks-cluster-prod
+clusterName: ""
+
+# Products list — comes from products.yaml at render time (loaded via
+# `$values/products.yaml`). The chart consumes only the per-entry `repo:`
+# field to build sourceRepos; everything else is ignored at AppProject scope.
+products: []
+
+# Static source repos applied for every env. Per-product repos are appended
+# from `.Values.products[*].repo` at render time.
+sourceRepos:
+  # Platform repo — every chart, AppSet, generic pipeline lives here.
+  - https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+  # Argo Helm repo — argo-rollouts chart (workload-cluster install) is
+  # fetched from upstream directly.
+  - https://argoproj.github.io/argo-helm
+  # LangChain Helm repo — langsmith + langsmith-observability charts are
+  # fetched from upstream directly (no ECR mirror).
+  - https://langchain-ai.github.io/helm/
+  # OpenFGA Helm repo — self-hosted FGA for okta-one-studio (openfga-{env}
+  # Applications in manages-{env}/).
+  - https://openfga.github.io/helm-charts
+  # Grafana Helm repo — grafana/k8s-monitoring (Alloy) on workload clusters
+  # (grafana-monitoring Application in manages-{env}/).
+  - https://grafana.github.io/helm-charts
+  # Tooling-account ECR Helm OCI registry — must match ApplicationSet repoURL
+  # base (`.../helm` + separate chart field). Do NOT use `/helm/*`; Argo CD
+  # wildcard matching does not cover the bare registry URL.
+  - '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+  # Per-env workload-account ECR Helm OCI — same bare-base pattern.
+  - '814562774165.dkr.ecr.us-west-2.amazonaws.com/helm'
+  - '334360387253.dkr.ecr.us-west-2.amazonaws.com/helm'
+
+# Cluster-scoped resources this project's Apps may create. Restrict to the
+# platform-essential set; tighten further if a Kyverno policy needs to gate
+# a specific Kind.
+clusterResourceWhitelist:
+  - group: ''
+    kind: Namespace
+  - group: rbac.authorization.k8s.io
+    kind: ClusterRole
+  - group: rbac.authorization.k8s.io
+    kind: ClusterRoleBinding
+  - group: apiextensions.k8s.io
+    kind: CustomResourceDefinition
+  - group: scheduling.k8s.io
+    kind: PriorityClass
+  - group: storage.k8s.io
+    kind: StorageClass
+
+# Namespace-scoped resources — open by default.
+namespaceResourceWhitelist:
+  - group: '*'
+    kind: '*'
+
+# Namespace-scoped resources blocked from sync.
+#
+# Note: previously blacklisted `Secret` to force ExternalSecret usage, but
+# off-the-shelf charts (langsmith, ClickHouse, postgres, etc.) emit internal
+# Secrets that ARE NOT credentials — random ClickHouse passwords, helm hook
+# tokens, generated session salts. Blocking those breaks the install.
+#
+# The "credentials must come from SM" rule is enforced by convention + code
+# review (every credential-bearing Secret in this repo is created by an
+# ExternalSecret, not a literal manifest). If we want a hard guarantee, add
+# a Kyverno policy that allows charts to create Secrets but blocks
+# hand-authored Secret manifests in PRs — out of scope here.
+namespaceResourceBlacklist: []
+
+# Common labels added to every emitted AppProject.
+commonLabels:
+  app.kubernetes.io/name: ai-platform-internal
+  app.kubernetes.io/part-of: ai-platform-internal
+  owner: tdi-devprod
+
+# Project name — referenced by every Application + ApplicationSet in the
+# matching argocd-<env> sub-instance.
+projectName: ai-platform-internal

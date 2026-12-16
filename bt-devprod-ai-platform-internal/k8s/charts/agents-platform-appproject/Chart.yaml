@@ -1,0 +1,33 @@
+apiVersion: v2
+name: agents-platform-appproject
+description: |
+  Per-env ArgoCD AppProject for the ai-platform-internal sub-instances. One
+  chart instance per env (dev | uat | prod) renders ONE AppProject scoped to
+  the corresponding `argocd-<env>` namespace on the tooling cluster.
+
+  Products-driven: `sourceRepos` is built by looping `.Values.products`
+  (loaded from `products.yaml` via multi-source `$values`). Onboarding a new
+  product = ONE entry in `products.yaml` — chart picks up the repo URL on
+  next sync, no AppProject edits required.
+
+  Destinations use wildcard `namespace: '*'` against the workload cluster
+  (one per env) plus the in-cluster `argocd-<env>` namespace for sub-instance-
+  managed Apps. This matches the external repo's `ai-platform-external`
+  AppProject and avoids enumerating per-product namespaces (which would force
+  an AppProject edit on every onboarding).
+
+  Anti-pattern this chart eliminates: hand-authored per-env appproject.yaml
+  files with hardcoded product repo URLs and per-product namespace
+  destinations. The pre-refactor static files had `okta-one.git` and
+  `namespace: okta-one` baked in — products-driven from day one means
+  neither belongs in version-controlled YAML.
+
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - argocd
+  - appproject
+  - products-driven
+maintainers:
+  - name: TDI DevProd

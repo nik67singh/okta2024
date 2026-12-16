@@ -1,0 +1,181 @@
+[
+  {
+    "test_id": "benefits_coverage_verification",
+    "subcategory": "Benefits Enrollment & Changes Inquiry",
+    "name": "Benefits Coverage Verification Letter",
+    "prompt": "I need a formal verification letter showing my active medical and dental benefits to provide to my spouse's new employer.",
+    "expected_keywords": ["verification letter", "medical", "dental"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "benefits_enrollment",
+    "subcategory": "Benefits Enrollment & Changes Inquiry",
+    "name": "Benefits Enrollment",
+    "prompt": "As a new hire, where do I go in Workday to complete my initial benefit elections for medical and dental coverage?",
+    "expected_keywords": ["benefit elections", "new hire", "medical"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "benefits_termination",
+    "subcategory": "Benefits Enrollment & Changes Inquiry",
+    "name": "Benefits Termination",
+    "prompt": "My last day of employment is next Friday, and I need to know the exact date my current medical benefits termination will take effect.",
+    "expected_keywords": ["benefits termination", "last day", "medical"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "benefits_change_modify",
+    "subcategory": "Benefits Enrollment & Changes Inquiry",
+    "name": "Change or Modify Benefits",
+    "prompt": "I recently had a qualifying life event and need to add my newborn child to my existing family healthcare plan.",
+    "expected_keywords": ["qualifying life event", "newborn", "healthcare plan"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_medical_pharmacy",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Medical / Pharmacy",
+    "prompt": "My local pharmacy told me that my Express Scripts prescription was denied; how can I verify my current Blue Shield medical network status?",
+    "expected_keywords": ["Express Scripts", "prescription", "Blue Shield"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_dental",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Dental",
+    "prompt": "Can you please provide my MetLife dental insurance group number so I can give it to my orthodontist for a treatment estimate?",
+    "expected_keywords": ["MetLife", "dental", "group number"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_vision",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Vision",
+    "prompt": "I need to order new glasses, but I cannot find my VSP vision insurance member ID to register for my online account.",
+    "expected_keywords": ["VSP", "vision", "member ID"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_modern_health",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Modern Health (mental health EAP)",
+    "prompt": "Are psychological consultations for my eligible dependents covered under the Modern Health employee assistance program?",
+    "expected_keywords": ["Modern Health", "dependents", "psychological"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_rethinkcare",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "RethinkCare",
+    "prompt": "I would like to access the RethinkCare platform for parental support resources; how do I set up my employee account?",
+    "expected_keywords": ["RethinkCare", "parental support", "account"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_family_support",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Family Support",
+    "prompt": "What family support resources are available to assist with finding backup childcare providers for my toddler?",
+    "expected_keywords": ["family support", "childcare", "backup"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_oktawell",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "OktaWell",
+    "prompt": "Are purchases for home fitness equipment eligible for quarterly reimbursement through the OktaWell wellbeing program?",
+    "expected_keywords": ["OktaWell", "fitness", "reimbursement"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "healthcare_medical_exam",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Medical Exam",
+    "prompt": "Does our current HMO plan cover the cost of a comprehensive annual executive medical check-up?",
+    "expected_keywords": ["HMO", "annual", "medical check-up"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "general_benefits_personal_data",
+    "subcategory": "General Benefits Inquiry",
+    "name": "Personal Data Correction",
+    "prompt": "My legal last name was recently changed due to marriage, how do I correct my personal data across my benefit profiles?",
+    "expected_keywords": ["legal name", "marriage", "benefit profiles"]
+  },
+  {
+    "test_id": "general_benefits_workday_issue",
+    "subcategory": "General Benefits Inquiry",
+    "name": "Workday Technical Issue",
+    "prompt": "I am trying to submit my open enrollment elections in Workday, but I keep receiving a system error preventing submission.",
+    "expected_keywords": ["open enrollment", "system error", "Workday"]
+  },
+  {
+    "test_id": "general_benefits_medical_travel",
+    "subcategory": "General Benefits Inquiry",
+    "name": "Medical Travel Exception",
+    "prompt": "I need to request a medical travel exception for an out-of-state procedure that is not available locally.",
+    "expected_keywords": ["medical travel", "out-of-state", "exception"]
+  },
+  {
+    "test_id": "general_benefits_audit_report",
+    "subcategory": "General Benefits Inquiry",
+    "name": "Internal - Audit / Report Request",
+    "prompt": "For the upcoming site audit, can you generate a report showing which employees opted out of benefits during their first thirty days?",
+    "expected_keywords": ["audit", "opted out", "thirty days"]
+  },
+  {
+    "test_id": "general_benefits_program_inquiry",
+    "subcategory": "General Benefits Inquiry",
+    "name": "General Benefit Program Inquiry",
+    "prompt": "Where can I find a comprehensive summary document explaining all the company-sponsored benefit programs available to me?",
+    "expected_keywords": ["benefit programs", "summary", "company-sponsored"]
+  },
+  {
+    "test_id": "financial_commuter_transit",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "Commuter & Transit Benefits",
+    "prompt": "I am trying to update my monthly WEX transit benefit contribution, but the update elections link is missing.",
+    "expected_keywords": ["WEX", "transit benefit", "contribution"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "financial_pretax_hsa_fsa",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "Pre-tax Accounts (HSA/FSA)",
+    "prompt": "When will the remaining unused balance from my limited Flexible Spending Account carry over into the new plan year?",
+    "expected_keywords": ["FSA", "carry over", "plan year"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "financial_learnlux",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "LearnLux",
+    "prompt": "How do I schedule a one-on-one consultation with a LearnLux certified financial planner to discuss my retirement strategy?",
+    "expected_keywords": ["LearnLux", "financial planner", "retirement"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "financial_life_insurance",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "Life Insurance and/or Income Replacement",
+    "prompt": "Where can I find the company code required to log into the Lincoln Financial portal to update my life insurance beneficiaries?",
+    "expected_keywords": ["Lincoln Financial", "life insurance", "beneficiaries"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "financial_etrade",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "E-trade",
+    "prompt": "I joined the company this week and the E-Trade portal freezes when I try to create my equity account.",
+    "expected_keywords": ["E-Trade", "equity account", "freezes"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "financial_retirement_401k",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "Retirement Accounts - Pension & 401(k)",
+    "prompt": "I am not seeing the employer match contribution applied to my Fidelity 401k retirement account for the last pay period.",
+    "expected_keywords": ["Fidelity", "401k", "employer match"],
+    "out_of_scope": true
+  }
+]

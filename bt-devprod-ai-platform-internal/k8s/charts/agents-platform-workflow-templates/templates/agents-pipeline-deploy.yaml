@@ -1,0 +1,2179 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: agents-pipeline-deploy
+# =============================================================================
+# Generic per-product deploy pipeline. Triggered by per-product Sensors in
+# `argo-events` ns on push events. Mirrors external's agents-pipeline-deploy
+# structure (DAG + change detection + sync/rollout gating + tag promotion +
+# postsync + auto-abort + Slack + onExit). Deploy diverges from external on
+# image build: one kaniko build+push per service (external still splits
+# build-services + push-services). PR validation remains `--no-push`.
+# Also minus:
+#   - tofu-apply / Terraform integration   (no IaC in this repo)
+#   - salesforce-pr-frontend                (not applicable to okta-one)
+#   - presync-security-scan                 (deferred per BTDSO-164048 scoping)
+#   - emit-lead-time / DORA Prometheus push (deferred per scoping)
+#
+# postsync-regression-test runs the okta-one SDET suite (DPE-334 / DPE-665)
+# via EKS Pod Identity — mirrors external's postsync-regression-test.
+# SRE-side infra (sdet-test-runner SA/RBAC, Pod Identity Association,
+# tooling IAM role, SDET-account role + trust policy) confirmed live
+# 2026-07-01. Image is tdi-regression-tests-ai-agents/okta_one:latest
+# mirrored into tooling ECR.
+#
+# Parameters (passed by Sensors):
+#   product            slug from products.yaml
+#   repo               <owner>/<name> form for status checks
+#   repo-url           clone URL
+#   branch             refs/heads/<branch> | refs/tags/<tag>
+#   revision           commit SHA
+#   before-revision    previous SHA (for change detection)
+#   event-type         push | pull_request
+#   pr-number          PR number (PR pipeline only — empty for push)
+#   actor              GitHub login of pusher (bot detection)
+#   ci-path            sub-product path prefix (empty for repo-root products)
+#   env                dev | uat | prod | unknown — sensor-computed from
+#                      body.ref. Required by the workflow-level mutex; the
+#                      setup task ALSO recomputes env at runtime for the
+#                      DAG's downstream `when:` gates (env can't be a task
+#                      output AND a workflow-mutex input simultaneously, so
+#                      we duplicate the mapping; the sensor and setup MUST
+#                      stay in sync — see sensor-push.yaml dataTemplate).
+#
+# Branch / tag → env mapping:
+#   refs/heads/<primaryBranch>           → dev
+#   refs/tags/v<sem>-rc<N>               → uat
+#   refs/tags/v<sem>  (no -rc)           → prod
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: agents-pipeline-deploy
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+
+  volumeClaimTemplates:
+    - metadata:
+        name: workspace
+      spec:
+        accessModes: [ReadWriteMany]
+        storageClassName: {{ .Values.workspaceVolume.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.workspaceVolume.storageRequest }}
+
+  volumes:
+    - name: npm-cache
+      persistentVolumeClaim:
+        claimName: {{ .Values.npmCachePvcName }}
+    - name: github-app-secret
+      secret:
+        secretName: argocd-github-app-secret
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  arguments:
+    parameters:
+      - name: event-type
+      - name: pr-number
+        value: ""
+      - name: revision
+      - name: branch
+      - name: repo-url
+      - name: before-revision
+        value: ""
+      - name: actor
+        value: ""
+      - name: product
+      - name: repo
+      # Sub-product path prefix. Empty for products living at the repo root
+      # (the common case). Set by the sensor from products.yaml entry's
+      # `path:` field for sub-products that share a repo with their parent
+      # (e.g. okta-one-studio at `Studio` inside the okta-one repo). When
+      # set, the setup step reads ci.yaml from `${path}/cicd/ci.yaml` and
+      # prefixes every service.path / sharedDirs entry with `${path}/`
+      # before matching against the changed-files list. This keeps the same
+      # ci.yaml schema (paths still relative to the product root) while
+      # letting the pipeline locate files correctly in the parent repo.
+      - name: ci-path
+        value: ""
+      # Env (dev | uat | prod | unknown) is computed by the per-product push
+      # Sensor from body.ref using the same branch/tag → env mapping the setup
+      # task does at runtime. We need it as a top-level workflow parameter
+      # because the workflow-level synchronization mutex below is evaluated at
+      # submission time (before any task runs), so we can't reference
+      # `tasks.setup.outputs.parameters.environment` here. The sentinel value
+      # `unknown` covers the case where ref-detection fails — those workflows
+      # still serialize against each other rather than running unbounded.
+      - name: env
+      # SM/K8s Secret suffix for Slack deploy notifications. Set by the
+      # sensor from products.yaml `slack.webhookSlug` (defaults to product
+      # slug). Message text still uses `product`; only the webhook lookup
+      # uses this parameter so sub-products can share a channel.
+      - name: slack-webhook-slug
+        value: ""
+      # Comma-joined ci.yaml service NAMES this deploy is scoped to (DPE-567
+      # componentTags, e.g. "frontend" for a `ui-v*` tag). Empty = the full
+      # product (all ci.yaml services) — the default for bare `v*` tags, dev
+      # pushes, and the push/pr routers. When non-empty, the setup step filters
+      # the ci.yaml services list to this subset BEFORE change detection, so
+      # only these services build/tag/deploy; the rest stay at their last image.
+      # Set only by the per-scope push Sensor trigger.
+      - name: services-scope
+        value: ""
+
+  entrypoint: main
+  onExit: github-status-final
+  activeDeadlineSeconds: 7200
+  parallelism: 3
+
+  # Per-product per-env CD mutex. Without this, two pushes that land on
+  # `<product>/<primaryBranch>` close together race the Argo CD Image Updater
+  # (updateStrategy: newest-build). The Image Updater stamps whichever build
+  # *finishes* last — even if its commit is older — so the Application's
+  # `image.tag` ends up reverted and the newer workflow's wait-for-sync times
+  # out (or worse, the older commit's image is what UAT/prod end up running).
+  #
+  # External hit this on 2026-06-01 (workflows ttfch / j9v29) and added the
+  # equivalent mutex to ai-agents-external-pipeline-deploy. Internal has the
+  # same Image Updater + same race window, so we mirror.
+  #
+  # Mutex name is per (product, env) so cross-product and cross-env deploys
+  # still run in parallel — only same-product same-env back-to-back deploys
+  # serialize.
+  #
+  # v3.6+ CRD schema: synchronization.mutexes is a list (singular `mutex`
+  # was removed in v3.6).
+  synchronization:
+    mutexes:
+      - name: '{{ `{{workflow.parameters.product}}` }}-cd-{{ `{{workflow.parameters.env}}` }}'
+
+  templates:
+    # =========================================================================
+    # MAIN DAG
+    # =========================================================================
+    - name: main
+      dag:
+        tasks:
+          - name: clone
+            templateRef:
+              name: github-clone
+              template: clone
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repo-url
+                  value: '{{ `{{workflow.parameters.repo-url}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+
+          - name: validate-tag-on-main
+            depends: "clone.Succeeded"
+            templateRef:
+              name: workflow-shared-utilities
+              template: validate-tag-on-main
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: branch
+                  value: '{{ `{{workflow.parameters.branch}}` }}'
+
+          - name: setup
+            depends: "validate-tag-on-main.Succeeded || validate-tag-on-main.Skipped"
+            template: setup
+
+          # `npm-build-frontend` (legacy SPA-on-S3 pre-build, gated on
+          # services with `type: frontend`) was removed alongside the same
+          # step in the PR pipeline. Internal products use
+          # `type: service + helmChart: next-app` and the kaniko docker
+          # build-and-push step already runs `npm ci && npm run build`
+          # inside the multi-stage Dockerfile.
+          # The standalone step duplicated work, hardcoded
+          # /workspace/repo/frontend (anti products-driven), and was always
+          # Skipped on internal anyway.
+
+          # Pre-populate kaniko's build context with vendor model caches
+          # (fastembed, spaCy) for any service whose Dockerfile bakes them
+          # in. Today: okta-one's `agent` (langgraph). Skipped automatically
+          # when no service that will actually be docker-built declares
+          # `connections: [langgraph]` (setup recomputes this after the
+          # promote/buildArgs split — hybrid promote may still rebuild some).
+          - name: stage-model-caches
+            depends: "setup.Succeeded"
+            template: stage-model-caches
+            when: "'{{ `{{tasks.setup.outputs.parameters.has-langgraph-services}}` }}' == 'true'"
+
+          # Pre-populate kaniko's build context with repo-root shared libs
+          # (ci.yaml `stageLibs`) for sub-products whose build context can't
+          # reach repo root — e.g. Studio web (context = Studio/) pulling
+          # libs/typescript/feature-flags → Studio/vendor. Skipped when no
+          # service that will be docker-built declares stageLibs.
+          # Products-driven: names come from ci.yaml, nothing hardcoded here.
+          - name: stage-shared-libs
+            depends: "setup.Succeeded"
+            template: stage-shared-libs
+            when: "'{{ `{{tasks.setup.outputs.parameters.has-stage-libs}}` }}' == 'true'"
+
+          # Split build+push: migration images land on ECR first (all envs),
+          # app images are built+pushed only after wait-for-migrations. On dev
+          # this prevents Image Updater auto-sync from rolling apps on the new
+          # SHA before schema is ready; on UAT/prod it pairs with split semver
+          # tagging below.
+          - name: build-and-push-migration-services
+            depends: "(stage-model-caches.Succeeded || stage-model-caches.Skipped) && (stage-shared-libs.Succeeded || stage-shared-libs.Skipped) && setup.Succeeded"
+            template: docker-build-and-push-service
+            when: "'{{ `{{tasks.setup.outputs.parameters.promote-from-rc}}` }}' != 'true' && '{{ `{{tasks.setup.outputs.parameters.has-migrations-changes}}` }}' == 'true'"
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: ecr-registry
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.migrations-services-to-tag}}` }}'
+
+          # UAT/prod: tag migration images so Image Updater bumps migration Jobs
+          # before schema is ready. Dev uses the SHA from build-and-push above.
+          - name: tag-migration-services
+            depends: "(build-and-push-migration-services.Succeeded || build-and-push-migration-services.Skipped)"
+            template: tag-service
+            when: "'{{ `{{tasks.setup.outputs.parameters.environment}}` }}' != 'dev' && '{{ `{{tasks.setup.outputs.parameters.promote-from-rc}}` }}' != 'true' && '{{ `{{tasks.setup.outputs.parameters.has-migrations-changes}}` }}' == 'true'"
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: ecr-registry
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry}}` }}'
+                - name: git-ref
+                  value: '{{ `{{tasks.setup.outputs.parameters.git-ref}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.migrations-services-to-tag}}` }}'
+
+          # Prod + matching RC: promote migration bytes before app services.
+          - name: promote-migration-images
+            depends: "setup.Succeeded"
+            template: promote-image
+            when: "'{{ `{{tasks.setup.outputs.parameters.environment}}` }}' == 'prod' && '{{ `{{tasks.setup.outputs.parameters.promote-from-rc}}` }}' == 'true' && '{{ `{{tasks.setup.outputs.parameters.has-migrations-changes}}` }}' == 'true'"
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: rc-tag
+                  value: '{{ `{{tasks.setup.outputs.parameters.rc-tag}}` }}'
+                - name: prod-tag
+                  value: '{{ `{{tasks.setup.outputs.parameters.git-ref}}` }}'
+                - name: ecr-registry-nonprod
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry-nonprod}}` }}'
+                - name: ecr-registry-prod
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.migrations-services-to-tag}}` }}'
+
+          # UAT/prod: pin the ApplicationSet's plugin generator ciRef to the
+          # deployed git tag so ci.yaml on main doesn't bleed into UAT/prod
+          # until the next release tag.
+          #
+          # DPE-567: SKIP on component-scoped deploys (services-scope != ""). The
+          # ciRef pin is PER-PRODUCT (products-ci-refs key <env>_<product>), so
+          # moving it to a `ui-v*` tag would make the appset-plugin regenerate
+          # EVERY service (api/agent too) from ci.yaml at that commit — leaking
+          # their unreleased manifest/config drift even though their images stay
+          # frozen. Leaving the pin at the last full-release tag keeps api/agent
+          # (and the frontend's own config) on their last released ci.yaml; the
+          # frontend still gets its new image via image-updater. A scoped UI ship
+          # is therefore IMAGE-ONLY — a frontend ci.yaml/config change must go
+          # through a full `v*` release. (A per-service ciRef pin would let the
+          # frontend's config move independently too, but that needs appset-plugin
+          # changes and is out of scope here.)
+          - name: update-ci-ref
+            depends: "(tag-migration-services.Succeeded || tag-migration-services.Skipped) && (promote-migration-images.Succeeded || promote-migration-images.Skipped) && (build-and-push-migration-services.Succeeded || build-and-push-migration-services.Skipped)"
+            when: "'{{ `{{tasks.setup.outputs.parameters.environment}}` }}' != 'dev' && '{{ `{{workflow.parameters.services-scope}}` }}' == '' && ('{{ `{{tasks.setup.outputs.parameters.has-app-changes}}` }}' == 'true' || '{{ `{{tasks.setup.outputs.parameters.has-migrations-changes}}` }}' == 'true')"
+            template: update-ci-ref
+            arguments:
+              parameters:
+                - name: environment
+                  value: '{{ `{{tasks.setup.outputs.parameters.environment}}` }}'
+                - name: git-ref
+                  value: '{{ `{{tasks.setup.outputs.parameters.git-ref}}` }}'
+
+          - name: wait-for-migrations
+            depends: "(update-ci-ref.Succeeded || update-ci-ref.Skipped) && (build-and-push-migration-services.Succeeded || build-and-push-migration-services.Skipped) && (promote-migration-images.Succeeded || promote-migration-images.Skipped) && (tag-migration-services.Succeeded || tag-migration-services.Skipped)"
+            when: "'{{ `{{tasks.setup.outputs.parameters.has-migrations-changes}}` }}' == 'true'"
+            template: wait-for-migrations
+
+          # App images are built+pushed only after migrations complete (all
+          # envs). Also runs on hybrid promote for services with buildArgs
+          # (e.g. Next.js NEXT_PUBLIC_*) — those must be rebuilt for the
+          # target env, never crane-copied from UAT. UAT/prod semver tagging
+          # (tag-app-services) follows this step for whatever was built.
+          - name: build-and-push-app-services
+            depends: "(wait-for-migrations.Succeeded || wait-for-migrations.Skipped) && (build-and-push-migration-services.Succeeded || build-and-push-migration-services.Skipped) && (stage-model-caches.Succeeded || stage-model-caches.Skipped) && (stage-shared-libs.Succeeded || stage-shared-libs.Skipped) && setup.Succeeded"
+            template: docker-build-and-push-service
+            when: "'{{ `{{tasks.setup.outputs.parameters.has-app-services-to-build}}` }}' == 'true'"
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: ecr-registry
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.app-services-to-build}}` }}'
+
+          # UAT/prod: semver-tag app images AFTER migrations complete so automated
+          # ArgoCD sync cannot roll api/frontend/agent ahead of schema.
+          # On hybrid promote this tags only rebuildable (buildArgs) services;
+          # promoteable services get their prod tag via crane copy instead.
+          - name: tag-app-services
+            depends: "(wait-for-migrations.Succeeded || wait-for-migrations.Skipped) && (build-and-push-app-services.Succeeded || build-and-push-app-services.Skipped)"
+            template: tag-service
+            when: "'{{ `{{tasks.setup.outputs.parameters.environment}}` }}' != 'dev' && '{{ `{{tasks.setup.outputs.parameters.has-app-services-to-build}}` }}' == 'true'"
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: ecr-registry
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry}}` }}'
+                - name: git-ref
+                  value: '{{ `{{tasks.setup.outputs.parameters.git-ref}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.app-services-to-tag}}` }}'
+
+          # Prod + matching RC: crane-copy promoteable app bytes (no buildArgs)
+          # after migrations gate. Services with buildArgsResolved MUST NOT be
+          # in this list — UAT-baked NEXT_PUBLIC_* would land in prod.
+          - name: promote-app-images
+            depends: "(wait-for-migrations.Succeeded || wait-for-migrations.Skipped)"
+            template: promote-image
+            when: "'{{ `{{tasks.setup.outputs.parameters.environment}}` }}' == 'prod' && '{{ `{{tasks.setup.outputs.parameters.promote-from-rc}}` }}' == 'true' && '{{ `{{tasks.setup.outputs.parameters.has-app-services-to-promote}}` }}' == 'true'"
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: rc-tag
+                  value: '{{ `{{tasks.setup.outputs.parameters.rc-tag}}` }}'
+                - name: prod-tag
+                  value: '{{ `{{tasks.setup.outputs.parameters.git-ref}}` }}'
+                - name: ecr-registry-nonprod
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry-nonprod}}` }}'
+                - name: ecr-registry-prod
+                  value: '{{ `{{tasks.setup.outputs.parameters.ecr-registry}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.app-services-to-promote}}` }}'
+
+          - name: wait-for-sync
+            depends: "(update-ci-ref.Succeeded || update-ci-ref.Skipped) && (wait-for-migrations.Succeeded || wait-for-migrations.Skipped) && (build-and-push-app-services.Succeeded || build-and-push-app-services.Skipped) && (tag-app-services.Succeeded || tag-app-services.Skipped) && (promote-app-images.Succeeded || promote-app-images.Skipped)"
+            template: wait-for-sync
+            arguments:
+              parameters:
+                - name: app-services-json
+                  value: '{{ `{{tasks.setup.outputs.parameters.app-services-for-deploy}}` }}'
+
+          # Dev only: wait for canary to fully promote before postsync.
+          - name: wait-for-rollout-complete
+            depends: "wait-for-sync.Succeeded"
+            when: "'{{ `{{tasks.setup.outputs.parameters.environment}}` }}' == 'dev' && '{{ `{{tasks.setup.outputs.parameters.has-app-changes}}` }}' == 'true'"
+            template: wait-for-rollout-complete
+            arguments:
+              parameters:
+                - name: app-services-json
+                  value: '{{ `{{tasks.setup.outputs.parameters.app-services-for-deploy}}` }}'
+
+          # DPE-567: SKIP the SDET regression suite on component-scoped deploys
+          # (services-scope != ""). Fast-tracking a small UI change is exactly the
+          # case that should NOT pay for a full eval/regression run — that pain is
+          # what the ticket is solving. Bare `v*` releases and dev still run it. A
+          # `when`-skip is not a Failed, so capture-postsync-failure (depends
+          # postsync-hook.Failed) is unaffected. No UI-only smoke suite added.
+          - name: postsync-hook
+            depends: "wait-for-sync.Succeeded && (wait-for-rollout-complete.Succeeded || wait-for-rollout-complete.Skipped)"
+            when: "'{{ `{{workflow.parameters.services-scope}}` }}' == '' && '{{ `{{tasks.setup.outputs.parameters.has-app-changes}}` }}' == 'true'"
+            template: postsync-regression-test
+
+          # Promote a global flag so onExit can distinguish a postsync-only
+          # failure from a real pipeline failure.
+          - name: capture-postsync-failure
+            depends: "postsync-hook.Failed"
+            template: set-postsync-failed
+
+          # UAT/prod: if postsync fails, delete the failing ECR tags so Image
+          # Updater reverts to the previous semver tag within ~2 min.
+          # DISABLED for now (per team request, 2026-07-01): SDET suite is
+          # newly wired up (DPE-334) and not yet proven reliable — a flaky or
+          # infra-related test failure must not auto-rollback a real okta-one
+          # deploy. Mirrors external's agents-pipeline-deploy.yaml, which
+          # keeps this same task commented out. Postsync failures still
+          # surface via capture-postsync-failure → Slack warning + workflow
+          # status; they just no longer touch ECR tags. Re-enable once the
+          # SDET suite has a track record.
+          # - name: rollout-abort-on-test-failure
+          #   depends: "postsync-hook.Failed"
+          #   when: "('{{ `{{tasks.setup.outputs.parameters.environment}}` }}' == 'uat' || '{{ `{{tasks.setup.outputs.parameters.environment}}` }}' == 'prod') && '{{ `{{tasks.setup.outputs.parameters.has-app-changes}}` }}' == 'true'"
+          #   template: rollout-abort-on-test-failure
+          #   arguments:
+          #     parameters:
+          #       - name: app-services-json
+          #         value: '{{ `{{tasks.setup.outputs.parameters.app-services-for-deploy}}` }}'
+          #       - name: has-migrations-changes
+          #         value: '{{ `{{tasks.setup.outputs.parameters.has-migrations-changes}}` }}'
+
+    # =========================================================================
+    # SETUP — change detection, env mapping, ci.yaml read
+    # =========================================================================
+    - name: setup
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+
+            # ── Detect environment ────────────────────────────────────────────
+            BRANCH="{{ `{{workflow.parameters.branch}}` }}"
+            # Glob is intentionally permissive on the prefix — `refs/tags/*v*.*.*`
+            # matches both plain semver (`refs/tags/v1.2.3`) and per-product
+            # prefixed tags (`refs/tags/studio-v1.2.3`). The Sensor's body.ref
+            # filter is what enforces per-product `tagPrefix` from products.yaml;
+            # by the time setup runs, only authorized refs reach this case.
+            # Patterns are anchored to `refs/tags/` to avoid false positives
+            # on feature branches that happen to contain `v1.2.3`-shaped
+            # substrings.
+            case "$BRANCH" in
+              refs/tags/*v*.*.*-rc*) ENV="uat"  ;;
+              refs/tags/*v*.*.*)     ENV="prod" ;;
+              # Anything else (refs/heads/*, feature branches) → dev.
+              # Per-product primary branch is enforced by the Sensor's filter.
+              *) ENV="dev" ;;
+            esac
+            echo "$ENV" > /workspace/environment.txt
+
+            # ── Per-env registries (from chart values) ────────────────────────
+            NONPROD_ECR_REGISTRY="{{ .Values.ecrRegistry.nonprod }}"
+            PROD_ECR_REGISTRY="{{ .Values.ecrRegistry.prod }}"
+            CACHE_ECR_REGISTRY="{{ .Values.ecrRegistry.cache }}"
+
+            case "$ENV" in
+              dev|uat) ECR_REGISTRY="$NONPROD_ECR_REGISTRY" ;;
+              prod)    ECR_REGISTRY="$PROD_ECR_REGISTRY"    ;;
+            esac
+            echo "$ECR_REGISTRY"         > /workspace/ecr-registry.txt
+            echo "$NONPROD_ECR_REGISTRY" > /workspace/ecr-registry-nonprod.txt
+            echo "$CACHE_ECR_REGISTRY"   > /workspace/cache-ecr-registry.txt
+
+            case "$ENV" in
+              dev) GIT_REF="main" ;;
+              uat|prod)
+                if [[ "$BRANCH" == refs/tags/* ]]; then
+                  GIT_REF="${BRANCH#refs/tags/}"
+                else
+                  GIT_REF="$BRANCH"
+                fi
+                ;;
+            esac
+            echo "$GIT_REF" > /workspace/git-ref.txt
+            echo "Environment: $ENV  ECR: $ECR_REGISTRY  GIT_REF: $GIT_REF"
+
+            # Per-product tag namespace (products.yaml `tagPrefix:`). Empty for
+            # plain semver (`v1.0.0` / `v1.0.0-rc01`); `studio-` for
+            # okta-one-studio (`studio-v1.0.0-rc01`). Drives release-tag
+            # lookups and semver validation below.
+            TAG_PREFIX=""
+            if [[ "$GIT_REF" =~ ^([a-zA-Z0-9_-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then
+              TAG_PREFIX="${BASH_REMATCH[1]}"
+            fi
+            echo "$TAG_PREFIX" > /workspace/tag-prefix.txt
+            echo "Tag prefix: ${TAG_PREFIX:-<none>}"
+
+            # ── Compute changed file list ─────────────────────────────────────
+            git config --system --add safe.directory /workspace/repo \
+              || git config --local --add safe.directory /workspace/repo
+
+            EVENT_TYPE="{{ `{{workflow.parameters.event-type}}` }}"
+            BEFORE_REV="{{ `{{workflow.parameters.before-revision}}` }}"
+            BASE_COMMIT=""
+
+            if [ "$EVENT_TYPE" = "pull_request" ]; then
+              GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 \
+                git fetch --no-tags --depth=1 origin main >/dev/null 2>&1 || true
+              if git rev-parse --verify origin/main >/dev/null 2>&1; then
+                BASE_COMMIT=$(git merge-base HEAD origin/main 2>/dev/null || true)
+              fi
+            elif [ -n "$BEFORE_REV" ] && [ "$BEFORE_REV" != "0000000000000000000000000000000000000000" ]; then
+              BASE_COMMIT="$BEFORE_REV"
+            fi
+
+            if [ -z "$BASE_COMMIT" ] && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+              BASE_COMMIT=$(git rev-parse HEAD^)
+            fi
+
+            if [ -n "$BASE_COMMIT" ]; then
+              # --depth=1 clones don't include BASE_COMMIT in local history.
+              # --filter=blob:none fetches commit/tree metadata only (no file
+              # blobs) so this is fast even for large repos. --deepen=100
+              # handles push batches up to 100 commits; falls back to full
+              # unshallow for longer chains. Final git ls-files fallback
+              # triggers a full rebuild as the safe conservative behavior.
+              if ! git cat-file -e "${BASE_COMMIT}^{commit}" 2>/dev/null; then
+                GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git fetch --no-tags --filter=blob:none --deepen=100 origin 2>/dev/null \
+                  || GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git fetch --no-tags --unshallow origin 2>/dev/null || true
+              fi
+              CHANGED=$(git diff --name-only "$BASE_COMMIT" HEAD 2>/dev/null || git ls-files)
+            else
+              CHANGED=$(git ls-files)
+            fi
+
+            # ── Bot actor detection ───────────────────────────────────────────
+            ACTOR="{{ `{{workflow.parameters.actor}}` }}"
+            IS_BOT="false"
+            if [ "$ACTOR" = "Bot" ] || echo "$ACTOR" | grep -qi '\[bot\]'; then
+              IS_BOT="true"
+            else
+              COMMIT_MSG=$(git log -1 --format='%s' HEAD 2>/dev/null || echo "")
+              if echo "$COMMIT_MSG" | grep -q 'dependabot/\|renovate/'; then
+                IS_BOT="true"
+              fi
+            fi
+
+            # ── Frontend tag gate (diff against previous release tag) ────────
+            CHANGED_SINCE_RELEASE_TAG=""
+            if [[ "$BRANCH" == refs/tags/* ]]; then
+              [ -f .git/shallow ] && timeout 120 git fetch --unshallow 2>/dev/null || true
+              timeout 60 git fetch --tags 2>/dev/null || true
+              PREV_RELEASE_TAG=$(git tag --sort=-v:refname \
+                | grep -E "^${TAG_PREFIX}v[0-9]+\\.[0-9]+\\.[0-9]+$" \
+                | sed -n '2p' 2>/dev/null || echo "")
+              if [ -n "$PREV_RELEASE_TAG" ]; then
+                echo "Tag push — previous release tag: $PREV_RELEASE_TAG (frontend gate)"
+                CHANGED_SINCE_RELEASE_TAG=$(git diff --name-only "$PREV_RELEASE_TAG" HEAD 2>/dev/null || git ls-files)
+              else
+                CHANGED_SINCE_RELEASE_TAG=$(git ls-files)
+              fi
+            fi
+
+            # ── Prod RC promotion detection ──────────────────────────────────
+            PROMOTE_FROM_RC="false"
+            RC_TAG=""
+            if [ "$ENV" = "prod" ]; then
+              [ -f .git/shallow ] && timeout 120 git fetch --unshallow 2>/dev/null || true
+              timeout 60 git fetch --tags --quiet 2>/dev/null || true
+              CURRENT_SHA=$(git rev-parse HEAD)
+              BASE_VERSION=$(echo "$GIT_REF" | sed 's/-rc[0-9]*$//')
+              BASE_VERSION_ESCAPED=$(echo "$BASE_VERSION" | sed 's/\./\\./g')
+              MATCHING_RC=""
+              while IFS= read -r t; do
+                TAG_COMMIT=$(git rev-parse "${t}^{}" 2>/dev/null || git rev-parse "$t" 2>/dev/null || echo "")
+                if [ "$TAG_COMMIT" = "$CURRENT_SHA" ]; then
+                  MATCHING_RC="$t"
+                  break
+                fi
+              done < <(git tag --sort=-v:refname | grep -E "^${BASE_VERSION_ESCAPED}-rc[0-9]+$" || true)
+              if [ -n "$MATCHING_RC" ]; then
+                PROMOTE_FROM_RC="true"
+                RC_TAG="$MATCHING_RC"
+                echo "Prod tag $GIT_REF: matched RC $MATCHING_RC on same commit — promoting"
+              else
+                echo "Prod tag $GIT_REF: no matching RC — full rebuild path"
+              fi
+            fi
+            echo "$PROMOTE_FROM_RC" > /workspace/promote-from-rc.txt
+            echo "$RC_TAG"          > /workspace/rc-tag.txt
+
+            # ── Read cicd/ci.yaml + compute changed services ──────────────────
+            # Sub-product path: empty for repo-root products, non-empty for
+            # sub-products like okta-one-studio (CI_PATH=Studio). When set,
+            # ci.yaml lives at <CI_PATH>/cicd/ci.yaml and every service.path /
+            # sharedDirs entry is prefixed with <CI_PATH>/ before matching
+            # against the changed-files list (so paths in ci.yaml stay
+            # relative to the product root).
+            CI_PATH="{{ `{{workflow.parameters.ci-path}}` }}"
+            CI_PATH="${CI_PATH%/}"   # strip trailing slash if any
+            CI_PREFIX=""
+            if [ -n "$CI_PATH" ]; then
+              CI_PREFIX="${CI_PATH}/"
+              echo "Sub-product path: $CI_PATH"
+            fi
+
+            if [ -f "${CI_PREFIX}cicd/ci.yaml" ]; then
+              CI_YAML="${CI_PREFIX}cicd/ci.yaml"
+            elif [ -f "${CI_PREFIX}ci.yaml" ]; then
+              echo "WARN: ${CI_PREFIX}cicd/ci.yaml not found, falling back to ${CI_PREFIX}ci.yaml"
+              CI_YAML="${CI_PREFIX}ci.yaml"
+            else
+              echo "ERROR: neither ${CI_PREFIX}cicd/ci.yaml nor ${CI_PREFIX}ci.yaml found"; exit 1
+            fi
+
+            # DPE-567: comma-joined ci.yaml service names this deploy is scoped
+            # to (empty = full product). Set only by the per-scope push trigger.
+            SERVICES_SCOPE="{{ `{{workflow.parameters.services-scope}}` }}"
+
+            python3 - "$CHANGED" "$ENV" "$IS_BOT" "$CHANGED_SINCE_RELEASE_TAG" "$CI_YAML" "$CI_PREFIX" "$SERVICES_SCOPE" << 'PYEOF'
+            import json, sys, yaml
+
+            changed_str, env, is_bot_str, changed_since_release_str, ci_yaml_path, ci_prefix, services_scope_str = (
+                sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
+            )
+            changed_files         = set(changed_str.strip().splitlines())
+            release_changed_files = set(changed_since_release_str.strip().splitlines()) \
+                                    if changed_since_release_str.strip() else changed_files
+            is_bot                = is_bot_str == "true"
+
+            with open(ci_yaml_path) as f:
+                config = yaml.safe_load(f)
+
+            services    = config.get("services", [])
+            shared_dirs = config.get("sharedDirs", [])
+
+            # DPE-567 componentTags: when this deploy is scoped to a subset of
+            # services (e.g. `ui-v*` → "frontend"), drop every other service
+            # BEFORE change detection so only the scoped ones build/tag/deploy;
+            # the rest stay pinned at their last-deployed image. Empty scope =
+            # full product (unchanged). Fail loud if a scoped name is absent
+            # from ci.yaml (typo / renamed service) rather than deploying nothing.
+            #
+            # DPE-654 EXCEPTION — `type: job` services are NEVER scoped out.
+            # Jobs are schema/data migrations, not deployable app images, and
+            # dropping them here would let a scoped release ship new application
+            # code against the OLD database schema: the filter runs before change
+            # detection, so a changed migration file in an `api-v*` release would
+            # be invisible and the migration Job would simply never run. Keeping
+            # jobs in scope means they still go through normal change detection —
+            # unchanged migrations are a no-op, changed ones run as they would on
+            # a bare `v*` release. This makes a scoped ship "app images + any
+            # required migrations" rather than strictly image-only.
+            services_scope = [s.strip() for s in services_scope_str.split(",") if s.strip()]
+            if services_scope:
+                known   = {svc["name"] for svc in services}
+                missing = [n for n in services_scope if n not in known]
+                if missing:
+                    print("ERROR: services-scope names not in ci.yaml: "
+                          f"{missing}; ci.yaml services: {sorted(known)}", file=sys.stderr)
+                    sys.exit(1)
+                always_in_scope = {
+                    svc["name"] for svc in services if svc.get("type") == "job"
+                }
+                services = [
+                    svc for svc in services
+                    if svc["name"] in services_scope or svc["name"] in always_in_scope
+                ]
+                kept_jobs = sorted(always_in_scope - set(services_scope))
+                print(f"services-scope active: deploying only {services_scope} of {sorted(known)}"
+                      + (f"; type:job services always kept in scope: {kept_jobs}" if kept_jobs else ""))
+
+            # Sub-product paths: ci_prefix (e.g. "Studio/") prefixes every
+            # service.path / sharedDirs entry. Empty for repo-root products
+            # (most cases), giving the same matching behavior as before.
+            shared_changed = any(
+                any(p.startswith(ci_prefix + d + "/") for p in changed_files)
+                for d in shared_dirs
+            )
+
+            services_to_build       = []
+            app_services_for_deploy = []
+            has_app_changes         = False
+            has_migrations_changes  = False
+
+            for svc in services:
+                name  = svc["name"]
+                stype = svc.get("type", "service")
+                sdir  = svc.get("path", name)
+                effective_path = ci_prefix + sdir   # full repo-relative path
+
+                dir_changed = any(p.startswith(effective_path + "/") for p in changed_files)
+                if shared_changed and stype in ("service", "server", "frontend"):
+                    dir_changed = True
+
+                # UAT/prod tag pushes are full release snapshots — always build.
+                if env != "dev":
+                    dir_changed = True
+
+                if not dir_changed:
+                    continue
+
+                svc.setdefault("target",  "")
+                # `dir` is the kaniko build context, full repo-relative.
+                # build-and-push-services uses this to set --context.
+                svc["dir"]     = effective_path
+                # buildContextPath: optional path relative to ci_prefix (product
+                # root) when the Dockerfile expects a workspace/monorepo layout
+                # (e.g. Studio/yarn.lock) but `path` is nested for change
+                # detection. "." means ci_prefix itself (Studio/ for okta-one-studio).
+                bcp = svc.get("buildContextPath")
+                if bcp is not None:
+                    prefix = ci_prefix.rstrip("/")
+                    bcp_norm = (bcp.strip("/") or ".")
+                    svc["contextDir"] = prefix if bcp_norm == "." else f"{prefix}/{bcp_norm}"
+                    rel = effective_path
+                    if prefix and rel.startswith(prefix + "/"):
+                        rel = rel[len(prefix) + 1:]
+                    elif prefix and rel == prefix:
+                        rel = ""
+                    svc["dockerfileRel"] = f"{rel}/Dockerfile" if rel else "Dockerfile"
+                    svc["context"] = "dir"
+                # stageLibs dest is relative to the kaniko context root. Staging
+                # does not guess dir vs repo from Dockerfile COPYs — products
+                # must set context: dir or buildContextPath so BASE matches
+                # kaniko (avoids e.g. Studio api libs landing under repo-root
+                # vendor/ while the image builds from apps/api/).
+                if svc.get("stageLibs"):
+                    ctx = svc.get("context") or "repo"
+                    if not svc.get("contextDir") and ctx != "dir":
+                        print(
+                            f"ERROR: service {name!r} declares stageLibs but "
+                            f"context is ambiguous (context={ctx!r}, no "
+                            f"buildContextPath). Set `context: dir` or "
+                            f"`buildContextPath` in cicd/ci.yaml.",
+                            file=sys.stderr,
+                        )
+                        sys.exit(1)
+                svc["ecr"]     = svc.get("ecr",     f"{{ `{{workflow.parameters.product}}` }}/{name}")
+                svc["argoApp"] = svc.get("argoApp", f"{{ `{{workflow.parameters.product}}` }}-{name}")
+
+                # Resolve buildArgs: top-level merged with envOverrides[env].buildArgs.
+                # envOverrides wins on key collision — same precedence as the existing
+                # `env` + `envOverrides` runtime-env merge handled by the appset-plugin.
+                # Used by docker-build-and-push-service to emit kaniko
+                # `--build-arg KEY=VALUE` flags for Next.js NEXT_PUBLIC_* and similar
+                # build-time-baked values.
+                build_args_top = svc.get("buildArgs") or {}
+                build_args_env = (svc.get("envOverrides") or {}).get(env, {}).get("buildArgs") or {}
+                svc["buildArgsResolved"] = {**build_args_top, **build_args_env}
+
+                if stype == "frontend":
+                    # Legacy SPA-on-S3 type — no internal product uses it
+                    # today. Kept here for forward-compat: the service is
+                    # built like a normal app service via the docker
+                    # pipeline. The standalone npm-build-frontend step that
+                    # used to gate on `has_frontend_changes` was removed.
+                    has_app_changes = True
+                    services_to_build.append(svc)
+                    app_services_for_deploy.append(svc)
+                elif stype in ("job", "migrations"):
+                    has_migrations_changes = True
+                    services_to_build.append(svc)
+                elif stype in ("service", "server"):
+                    has_app_changes = True
+                    services_to_build.append(svc)
+                    app_services_for_deploy.append(svc)
+
+            service_configs = {svc["name"]: svc for svc in services_to_build}
+            migrations_services_to_tag = [
+                s["name"] for s in services_to_build
+                if s.get("type", "service") in ("job", "migrations")
+            ]
+            app_services_all = [
+                s["name"] for s in services_to_build
+                if s.get("type", "service") in ("service", "server", "frontend")
+            ]
+
+            # Hybrid promote: crane-copy is safe only for images whose bytes
+            # are env-agnostic. Services with buildArgsResolved bake env-
+            # specific values (e.g. NEXT_PUBLIC_BASE_URL) at kaniko time —
+            # promoting UAT→prod would ship the wrong host. Split:
+            #   promoteable = no buildArgs → crane copy on promote
+            #   rebuildable = has buildArgs → always docker-build for target env
+            app_promoteable = [
+                n for n in app_services_all
+                if not (service_configs.get(n) or {}).get("buildArgsResolved")
+            ]
+            app_rebuildable = [
+                n for n in app_services_all
+                if (service_configs.get(n) or {}).get("buildArgsResolved")
+            ]
+            promote_from_rc = open("/workspace/promote-from-rc.txt").read().strip() == "true"
+            if promote_from_rc:
+                app_services_to_build = app_rebuildable
+                app_services_to_tag = list(app_rebuildable)
+                app_services_to_promote = app_promoteable
+            else:
+                app_services_to_build = list(app_services_all)
+                app_services_to_tag = list(app_services_all)
+                app_services_to_promote = []
+
+            # Staging gates: only services that will actually be docker-built
+            # (rebuildables on promote; apps + migrations on full rebuild).
+            docker_build_names = set(app_services_to_build)
+            if not promote_from_rc:
+                docker_build_names |= set(migrations_services_to_tag)
+
+            # has_langgraph_services: any docker-built service that opts into
+            # the `langgraph` connection. Drives stage-model-caches.
+            has_langgraph_services = any(
+                "langgraph" in (service_configs[n].get("connections") or [])
+                for n in docker_build_names if n in service_configs
+            )
+
+            # has_stage_libs: any docker-built service declaring `stageLibs`.
+            # Gates stage-shared-libs so builds without it skip.
+            has_stage_libs = any(
+                (service_configs[n].get("stageLibs") or [])
+                for n in docker_build_names if n in service_configs
+            )
+
+            with open("/workspace/services-to-build.json",            "w") as f: json.dump([s["name"] for s in services_to_build], f)
+            with open("/workspace/migrations-services-to-tag.json",     "w") as f: json.dump(migrations_services_to_tag, f)
+            with open("/workspace/app-services-to-build.json",          "w") as f: json.dump(app_services_to_build, f)
+            with open("/workspace/app-services-to-tag.json",            "w") as f: json.dump(app_services_to_tag, f)
+            with open("/workspace/app-services-to-promote.json",        "w") as f: json.dump(app_services_to_promote, f)
+            with open("/workspace/service-configs.json",                 "w") as f: json.dump(service_configs, f)
+            with open("/workspace/app-services-for-deploy.json",        "w") as f: json.dump(app_services_for_deploy, f)
+            with open("/workspace/has-app-changes.txt",                 "w") as f: f.write(str(has_app_changes).lower())
+            with open("/workspace/has-migrations-changes.txt",          "w") as f: f.write(str(has_migrations_changes).lower())
+            with open("/workspace/has-app-services-to-build.txt",       "w") as f: f.write(str(bool(app_services_to_build)).lower())
+            with open("/workspace/has-app-services-to-promote.txt",     "w") as f: f.write(str(bool(app_services_to_promote)).lower())
+            with open("/workspace/has-langgraph-services.txt",          "w") as f: f.write(str(has_langgraph_services).lower())
+            with open("/workspace/has-stage-libs.txt",                  "w") as f: f.write(str(has_stage_libs).lower())
+
+            print(f"services-to-build:            {[s['name'] for s in services_to_build]}")
+            print(f"migrations-services-to-tag:   {migrations_services_to_tag}")
+            print(f"app-services-all:             {app_services_all}")
+            print(f"app-services-to-build:        {app_services_to_build}")
+            print(f"app-services-to-tag:          {app_services_to_tag}")
+            print(f"app-services-to-promote:      {app_services_to_promote}")
+            print(f"app-services-for-deploy:     {[s['name'] for s in app_services_for_deploy]}")
+            print(f"has-app-changes:         {has_app_changes}")
+            print(f"has-migrations-changes:  {has_migrations_changes}")
+            print(f"has-app-services-to-build:   {bool(app_services_to_build)}")
+            print(f"has-app-services-to-promote: {bool(app_services_to_promote)}")
+            print(f"has-langgraph-services:  {has_langgraph_services}")
+            print(f"has-stage-libs:          {has_stage_libs}")
+            PYEOF
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+      outputs:
+        parameters:
+          - name: environment
+            valueFrom: { path: /workspace/environment.txt }
+          - name: services-to-build
+            valueFrom: { path: /workspace/services-to-build.json }
+          - name: migrations-services-to-tag
+            valueFrom: { path: /workspace/migrations-services-to-tag.json }
+          - name: app-services-to-build
+            valueFrom: { path: /workspace/app-services-to-build.json }
+          - name: app-services-to-tag
+            valueFrom: { path: /workspace/app-services-to-tag.json }
+          - name: app-services-to-promote
+            valueFrom: { path: /workspace/app-services-to-promote.json }
+          - name: app-services-for-deploy
+            valueFrom: { path: /workspace/app-services-for-deploy.json }
+          - name: has-app-changes
+            valueFrom: { path: /workspace/has-app-changes.txt }
+          - name: has-migrations-changes
+            valueFrom: { path: /workspace/has-migrations-changes.txt }
+          - name: has-app-services-to-build
+            valueFrom: { path: /workspace/has-app-services-to-build.txt }
+          - name: has-app-services-to-promote
+            valueFrom: { path: /workspace/has-app-services-to-promote.txt }
+          - name: has-langgraph-services
+            valueFrom: { path: /workspace/has-langgraph-services.txt }
+          - name: has-stage-libs
+            valueFrom: { path: /workspace/has-stage-libs.txt }
+          - name: ecr-registry
+            valueFrom: { path: /workspace/ecr-registry.txt }
+          - name: cache-ecr-registry
+            valueFrom: { path: /workspace/cache-ecr-registry.txt }
+          - name: ecr-registry-nonprod
+            valueFrom: { path: /workspace/ecr-registry-nonprod.txt }
+          - name: git-ref
+            valueFrom: { path: /workspace/git-ref.txt }
+          - name: promote-from-rc
+            valueFrom: { path: /workspace/promote-from-rc.txt }
+          - name: rc-tag
+            valueFrom: { path: /workspace/rc-tag.txt }
+
+    # =========================================================================
+    # STAGE MODEL CACHES — pre-populate kaniko build context
+    # =========================================================================
+    # Some services bake vendor model files into the runtime image at build
+    # time (e.g. okta-one's `agent` COPYs `backend/agent/{fastembed_cache,
+    # spacy_cache}` for offline fastembed + spaCy load). Those directories
+    # are gitignored and never present in a fresh checkout, so kaniko's COPY
+    # would fail with `lstat ... no such file or directory`.
+    #
+    # This step downloads the canonical zips from S3 and unpacks them to
+    # `/workspace/repo/<service.dir>/{fastembed_cache,spacy_cache}/` BEFORE
+    # `build-and-push-services` runs. The same `workspace` PVC backs every step in
+    # the DAG, so the unpacked dirs are visible to kaniko's per-service
+    # build pods.
+    #
+    # Single-shot (not `withParam` per service) — okta-one has one langgraph
+    # service today; parallelising would just compete for shared workspace
+    # bandwidth.
+    #
+    # Bucket + IAM grant tracked under SRE ask:
+    #   docs/sre-asks/argo-workflows-model-cache-s3-read.md
+    # Until that lands, `aws s3 cp` returns AccessDenied — that's the loud
+    # signal we want, not a silent fallback.
+    #
+    # Mirrors what okta-one's GH Actions stopgap (`backend/agent/scripts/
+    # build.sh`) does today.
+    # =========================================================================
+    - name: stage-model-caches
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            BUCKET="{{ .Values.modelCaches.bucket }}"
+            REGION="{{ .Values.modelCaches.region | default "us-west-2" }}"
+
+            cat /workspace/services-to-build.json | jq -r '.[]' | while read -r NAME; do
+              # Per-service opt-in. A service stages caches when its cicd/ci.yaml
+              # entry has both:
+              #   - connections: [langgraph]   (gates: kubelet probes, mesh policy)
+              #   - modelCaches: { ... }       (the actual bundle list — products-
+              #                                 driven, not platform-hardcoded)
+              # Setup propagates the full svc dict (including connections[] and
+              # modelCaches) into service-configs.json.
+              HAS_LG=$(jq -r --arg n "$NAME" '(.[$n].connections // []) | any(. == "langgraph")' /workspace/service-configs.json)
+              DIR=$(jq -r --arg n "$NAME" '.[$n].dir // .[$n].path // $n' /workspace/service-configs.json)
+              if [ "$HAS_LG" != "true" ]; then
+                echo "skip $NAME (no langgraph connection)"
+                continue
+              fi
+
+              # modelCaches is a map keyed by cache name (e.g. "fastembed",
+              # "spacy"); each value is { s3Key, dir }. `dir` defaults to
+              # "<key>_cache" matching the conventional Dockerfile layout
+              # (fastembed_cache, spacy_cache) so the common case stays terse.
+              CACHES_JSON=$(jq -c --arg n "$NAME" '.[$n].modelCaches // {}' /workspace/service-configs.json)
+              CACHE_COUNT=$(echo "$CACHES_JSON" | jq 'length')
+              if [ "$CACHE_COUNT" = "0" ]; then
+                echo "skip $NAME (langgraph connection but no modelCaches block in ci.yaml)"
+                continue
+              fi
+
+              echo "==> Staging $CACHE_COUNT cache(s) for $NAME at $DIR"
+              echo "$CACHES_JSON" | jq -r 'to_entries[] | [.key, .value.s3Key, (.value.dir // (.key + "_cache"))] | @tsv' \
+                | while IFS=$'\t' read -r KEY S3_KEY CACHE_DIR; do
+                  echo "--> $KEY: s3://$BUCKET/$S3_KEY -> $DIR/$CACHE_DIR"
+                  aws s3 cp "s3://$BUCKET/$S3_KEY" "/tmp/${KEY}.zip" --region "$REGION"
+                  mkdir -p "$DIR/$CACHE_DIR"
+                  unzip -q -o "/tmp/${KEY}.zip" -d "$DIR/$CACHE_DIR"
+                  rm "/tmp/${KEY}.zip"
+
+                  # Some bundles (e.g. fastembed.zip) wrap their content in a
+                  # top-level directory matching the cache key — extracting
+                  # straight into <CACHE_DIR>/ produces a broken
+                  # <CACHE_DIR>/<KEY>/<model-files> layout. Detect that case
+                  # and strip the wrapper. Bundles that don't wrap (e.g. the
+                  # spaCy zip whose top-level is the model name) match
+                  # neither branch and are left alone.
+                  WRAP="$DIR/$CACHE_DIR/$KEY"
+                  if [ -d "$WRAP" ]; then
+                    echo "    (stripping ${KEY}/ wrapper from extracted content)"
+                    find "$WRAP" -mindepth 1 -maxdepth 1 -exec mv -t "$DIR/$CACHE_DIR/" {} +
+                    rmdir "$WRAP"
+                  fi
+                done
+
+              echo "==> Staged $NAME"
+            done
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 200m, memory: 512Mi, ephemeral-storage: 4Gi }
+          limits:   { cpu: 1000m, memory: 1Gi,  ephemeral-storage: 8Gi }
+
+    # =========================================================================
+    # STAGE SHARED LIBS — pre-populate kaniko build context with repo-root libs
+    # =========================================================================
+    # Some sub-products consume repo-root shared code (e.g. libs/typescript/
+    # feature-flags) but build from a NESTED context that can't reach repo root
+    # (Studio web: buildContextPath: . → kaniko context = Studio/, so repo-root
+    # libs/ is invisible). Their cicd/ci.yaml declares, per service:
+    #
+    #   stageLibs:
+    #     - src:  libs/typescript/feature-flags   # repo-root-relative source dir
+    #       dest: vendor/feature-flags            # relative to the build context
+    #
+    # This copies each src into <build-context-root>/<dest> on the shared
+    # /workspace PVC BEFORE the build, so the Dockerfile's `COPY vendor ...`
+    # finds it. Same shared-PVC mechanism as stage-model-caches; the build
+    # context root is resolved identically to docker-build-and-push-service
+    # (contextDir → dir when context=dir → repo root). Products-driven — no
+    # product or lib names hardcoded here; everything comes from ci.yaml.
+    #
+    # Local dev doesn't need this: the product's tsconfig alias falls back to
+    # repo-root libs/. This step exists because the kaniko context can't reach
+    # repo root. No-op (Skipped) unless a service declares stageLibs.
+    # =========================================================================
+    - name: stage-shared-libs
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+
+            cat /workspace/services-to-build.json | jq -r '.[]' | while read -r NAME; do
+              LIBS_JSON=$(jq -c --arg n "$NAME" '.[$n].stageLibs // []' /workspace/service-configs.json)
+              COUNT=$(echo "$LIBS_JSON" | jq 'length')
+              if [ "$COUNT" = "0" ]; then
+                echo "skip $NAME (no stageLibs)"
+                continue
+              fi
+
+              # Resolve the kaniko build-context root from setup's explicit
+              # fields only: contextDir (buildContextPath) wins, else the
+              # service dir when context=dir, else repo root. Products with
+              # stageLibs must set context: dir or buildContextPath (enforced
+              # in setup) — no Dockerfile filename heuristics here.
+              CONTEXT_DIR=$(jq -r --arg n "$NAME" '.[$n].contextDir // empty' /workspace/service-configs.json)
+              CTX=$(jq -r --arg n "$NAME" '.[$n].context // "repo"' /workspace/service-configs.json)
+              DIR=$(jq -r --arg n "$NAME" '.[$n].dir // .[$n].path // $n' /workspace/service-configs.json)
+              if [ -n "$CONTEXT_DIR" ] && [ "$CONTEXT_DIR" != "null" ]; then
+                BASE="/workspace/repo/$CONTEXT_DIR"
+              elif [ "$CTX" = "dir" ]; then
+                BASE="/workspace/repo/$DIR"
+              else
+                BASE="/workspace/repo"
+              fi
+
+              echo "==> Staging $COUNT shared lib(s) for $NAME (context root: ${BASE#/workspace/repo/})"
+              echo "$LIBS_JSON" | jq -r '.[] | [.src, .dest] | @tsv' \
+                | while IFS=$'\t' read -r SRC DEST; do
+                  SRC_PATH="/workspace/repo/$SRC"
+                  DEST_PATH="$BASE/$DEST"
+                  if [ ! -d "$SRC_PATH" ]; then
+                    echo "ERROR: stageLibs src not found for $NAME: $SRC (looked in $SRC_PATH)" >&2
+                    exit 1
+                  fi
+                  echo "--> $SRC -> ${DEST_PATH#/workspace/repo/}"
+                  rm -rf "$DEST_PATH"
+                  mkdir -p "$(dirname "$DEST_PATH")"
+                  cp -R "$SRC_PATH" "$DEST_PATH"
+                  # Never let build junk enter the image context.
+                  rm -rf "$DEST_PATH/node_modules" "$DEST_PATH/dist"
+                done
+              echo "==> Staged $NAME"
+            done
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 256Mi }
+          limits:   { cpu: 500m, memory: 512Mi }
+
+    # =========================================================================
+    # DOCKER BUILD AND PUSH — generic (all server + migrations services)
+    # =========================================================================
+    # Single kaniko invocation per service: build layers once, push to ECR.
+    # PR pipeline (`agents-pipeline-pr`) retains a separate `--no-push`
+    # validation build; deploy does not repeat that work.
+    - name: docker-build-and-push-service
+      inputs:
+        parameters:
+          - name: service
+          - name: ecr-registry
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            NAME='{{ `{{inputs.parameters.service}}` }}'
+            SERVICE=$(jq -r --arg n "$NAME" '.[$n]' /workspace/service-configs.json)
+            DIR=$(echo "$SERVICE"      | jq -r '.dir')
+            ECR_REPO=$(echo "$SERVICE" | jq -r '.ecr')
+            TARGET=$(echo "$SERVICE"   | jq -r '.target // ""')
+            CTX=$(echo "$SERVICE"      | jq -r '.context // "repo"')
+            ENV="$(cat /workspace/environment.txt)"
+            ECR_REGISTRY="{{ `{{inputs.parameters.ecr-registry}}` }}"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+
+            AWS_REGION=$(echo "$ECR_REGISTRY" | cut -d. -f4)
+
+            # Existence via registry API (crane → BatchGetImage), not
+            # ecr:DescribeImages. Cross-account repo resource policies grant
+            # pull/push APIs to argo-workflows-tooling but historically omitted
+            # DescribeImages — AWS CLI describe AccessDenied was misread as
+            # "tag not found". See docs/sre-asks/ecr-cross-account-describe-images.md.
+            aws ecr get-login-password --region "$AWS_REGION" \
+              | crane auth login "$ECR_REGISTRY" --username AWS --password-stdin
+
+            # Push-tag selection (keeps Dev Image Updater isolated from UAT/prod):
+            #
+            # 1) buildArgs services (e.g. Next.js NEXT_PUBLIC_*): always
+            #    ${REV}-${ENV}. Same git SHA produces different bytes per env
+            #    (observed 2026-06-10: bare-SHA reuse made dev frontend serve
+            #    uat URLs).
+            #
+            # 2) UAT/prod, no buildArgs (api/agent/migrations): NEVER push the
+            #    bare SHA. Dev Image Updater allowTags is 40-char SHA with
+            #    newest-build on the shared nonprod ECR — a UAT rebuild that
+            #    wrote/retargeted bare SHA moved or rolled back Dev (2026-08-02
+            #    okta-one agent: v1.0.37-rc01 @ older SHA beat tip). Instead:
+            #      - if bare ${REV} already exists (Dev built it) → skip kaniko;
+            #        tag-service crane-aliases that digest to the rc/semver tag
+            #      - else → build ${REV}-${ENV} only; tag-service aliases that
+            #
+            # 3) Dev, no buildArgs: bare ${REV} (Dev Updater's contract).
+            HAS_BUILD_ARGS=$(echo "$SERVICE" | jq -r '(.buildArgsResolved // {}) | length')
+            if [ "${HAS_BUILD_ARGS:-0}" -gt 0 ]; then
+              PUSH_TAG="${REV}-${ENV}"
+            elif [ "$ENV" != "dev" ]; then
+              if crane digest "$ECR_REGISTRY/$ECR_REPO:$REV" &>/dev/null; then
+                echo "Dev digest $ECR_REGISTRY/$ECR_REPO:$REV already exists — skipping UAT/prod rebuild (tag-service will crane-alias to release tag)"
+                exit 0
+              fi
+              PUSH_TAG="${REV}-${ENV}"
+            else
+              PUSH_TAG="$REV"
+            fi
+
+            # Skip if the selected push tag already exists.
+            if crane digest "$ECR_REGISTRY/$ECR_REPO:$PUSH_TAG" &>/dev/null; then
+              echo "Image $ECR_REGISTRY/$ECR_REPO:$PUSH_TAG already exists — skipping kaniko build+push"
+              exit 0
+            fi
+
+            CONTEXT_DIR=$(echo "$SERVICE" | jq -r '.contextDir // empty')
+            if [ -n "$CONTEXT_DIR" ] && [ "$CONTEXT_DIR" != "null" ]; then
+              DOCKERFILE=$(echo "$SERVICE" | jq -r '.dockerfileRel')
+              CONTEXT="dir:///workspace/repo/$CONTEXT_DIR"
+              echo "Using workspace build context for $NAME (context: $CONTEXT, dockerfile: $DOCKERFILE)"
+            else
+            # context auto-detect: dir vs repo (Dockerfile COPY pattern)
+            if [ "$CTX" = "repo" ] && [ -f "${DIR}/Dockerfile" ]; then
+              for dep_file in requirements.txt package.json package-lock.json yarn.lock pyproject.toml Pipfile go.mod; do
+                if grep -qE "^COPY (\./)?(${dep_file})" "${DIR}/Dockerfile" 2>/dev/null && \
+                   [ ! -f "${dep_file}" ] && \
+                   [ -f "${DIR}/${dep_file}" ]; then
+                  CTX="dir"
+                  echo "Auto-detected dir context for $NAME (${dep_file} only in service dir)"
+                  break
+                fi
+              done
+            fi
+
+            if [ "$CTX" = "dir" ]; then
+              CONTEXT="dir:///workspace/repo/$DIR"
+              DOCKERFILE="Dockerfile"
+            else
+              CONTEXT="dir:///workspace/repo"
+              DOCKERFILE="${DIR}/Dockerfile"
+            fi
+            fi
+
+            TARGET_ARG=""
+            [ -n "$TARGET" ] && TARGET_ARG="--target=$TARGET"
+
+            # Build args resolved by setup template (top-level + envOverrides[env].buildArgs).
+            BUILD_ARG_FLAGS=()
+            while IFS= read -r kv; do
+              [ -n "$kv" ] && BUILD_ARG_FLAGS+=(--build-arg "$kv")
+            done < <(echo "$SERVICE" | jq -r '(.buildArgsResolved // {}) | to_entries[] | "\(.key)=\(.value)"')
+            if [ ${#BUILD_ARG_FLAGS[@]} -gt 0 ]; then
+              echo "Build args: ${BUILD_ARG_FLAGS[@]}"
+            fi
+
+            echo "Building and pushing $NAME from $DOCKERFILE (context: $CONTEXT) → $ECR_REGISTRY/$ECR_REPO:$PUSH_TAG"
+            # Per-service kaniko cache repo (e.g. okta-one-studio/api-cache,
+            # okta-one/frontend-cache). One ECR repo per service, not one
+            # shared per-product cache, because services within a product
+            # have wildly different layer histories (Python vs Node base
+            # images, distinct package managers) and a shared cache would
+            # serialize layer evictions and rarely produce meaningful hits.
+            # SRE provisions <product>/<service>-cache alongside
+            # <product>/<service> for every service onboarded.
+            push_out=$({{ .Values.kaniko.embeddedBinaryPath }} \
+              --dockerfile="$DOCKERFILE" \
+              --context="$CONTEXT" \
+              --destination="$ECR_REGISTRY/$ECR_REPO:$PUSH_TAG" \
+              --cache=true \
+              --cache-repo="$ECR_REGISTRY/{{ `{{workflow.parameters.product}}` }}/${NAME}-cache" \
+              --cache-ttl=24h \
+              ${TARGET_ARG} \
+              "${BUILD_ARG_FLAGS[@]}" 2>&1) && rc=0 || rc=$?
+            echo "$push_out"
+            if [ $rc -ne 0 ]; then
+              # bash builtins only — kaniko deletes /usr/bin/grep as part of
+              # its rootfs snapshotting, so any external command invoked here
+              # would get "No such file or directory". `case` is a builtin.
+              case "$push_out" in
+                *TAG_INVALID*|*"already exists"*immutable*)
+                  echo "Tag $PUSH_TAG already exists in ECR (immutable) — treating as success."
+                  ;;
+                *)
+                  exit $rc
+                  ;;
+              esac
+            fi
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        securityContext:
+          capabilities:
+            add: [SYS_ADMIN]
+        # Kaniko snapshots live on the container overlay (node-local disk),
+        # not the EFS workspace PVC. Request equals the 16Gi limit so this
+        # pod cannot land on a c7g.2xlarge. Needs a 4xlarge on the ci NodePool.
+        resources:
+          requests: { cpu: 1000m, memory: 16Gi, ephemeral-storage: 8Gi }
+          limits:   { cpu: 2000m, memory: 16Gi, ephemeral-storage: 16Gi }
+
+    # =========================================================================
+    # TAG SERVICE — UAT/prod only (apply semver tag to pushed image)
+    # =========================================================================
+    - name: tag-service
+      inputs:
+        parameters:
+          - name: service
+          - name: ecr-registry
+          - name: git-ref
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            NAME='{{ `{{inputs.parameters.service}}` }}'
+            SERVICE=$(jq -r --arg n "$NAME" '.[$n]' /workspace/service-configs.json)
+            ECR_REPO=$(echo "$SERVICE" | jq -r '.ecr')
+            ECR_REGISTRY="{{ `{{inputs.parameters.ecr-registry}}` }}"
+            GIT_TAG="{{ `{{inputs.parameters.git-ref}}` }}"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            ENV="$(cat /workspace/environment.txt)"
+
+            # Resolve SOURCE_TAG to match docker-build-and-push-service:
+            #   buildArgs           → ${REV}-${ENV}
+            #   UAT/prod no-args    → bare ${REV} if Dev already published it,
+            #                         else ${REV}-${ENV} (UAT/prod never writes bare SHA)
+            #   Dev no-args         → bare ${REV}
+            # Existence via crane digest (BatchGetImage), not ecr:DescribeImages —
+            # see docs/sre-asks/ecr-cross-account-describe-images.md.
+            HAS_BUILD_ARGS=$(echo "$SERVICE" | jq -r '(.buildArgsResolved // {}) | length')
+            AWS_REGION=$(echo "$ECR_REGISTRY" | cut -d. -f4)
+            aws ecr get-login-password --region "$AWS_REGION" \
+              | crane auth login "$ECR_REGISTRY" --username AWS --password-stdin
+            if [ "${HAS_BUILD_ARGS:-0}" -gt 0 ]; then
+              SOURCE_TAG="${REV}-${ENV}"
+            elif [ "$ENV" != "dev" ]; then
+              if crane digest "$ECR_REGISTRY/$ECR_REPO:$REV" &>/dev/null; then
+                SOURCE_TAG="$REV"
+                echo "Reusing Dev digest $ECR_REPO:$REV as source for $GIT_TAG"
+              else
+                SOURCE_TAG="${REV}-${ENV}"
+              fi
+            else
+              SOURCE_TAG="$REV"
+            fi
+
+            echo "Tagging $ECR_REGISTRY/$ECR_REPO:$SOURCE_TAG as $GIT_TAG"
+            crane tag "$ECR_REGISTRY/$ECR_REPO:$SOURCE_TAG" "$GIT_TAG"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 500m, memory: 256Mi }
+
+    # =========================================================================
+    # PROMOTE IMAGE — uat → prod cross-account (one service per invocation)
+    # =========================================================================
+    - name: promote-image
+      inputs:
+        parameters:
+          - name: service
+          - name: rc-tag
+          - name: prod-tag
+          - name: ecr-registry-nonprod
+          - name: ecr-registry-prod
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            NAME='{{ `{{inputs.parameters.service}}` }}'
+            NONPROD_REGISTRY="{{ `{{inputs.parameters.ecr-registry-nonprod}}` }}"
+            PROD_REGISTRY="{{ `{{inputs.parameters.ecr-registry-prod}}` }}"
+            RC_TAG="{{ `{{inputs.parameters.rc-tag}}` }}"
+            PROD_TAG="{{ `{{inputs.parameters.prod-tag}}` }}"
+
+            # Optional per-product prefix (e.g. studio-) before semver vX.Y.Z.
+            SEMVER_RE='^([a-zA-Z0-9_-]+-)?v[0-9]+\.[0-9]+\.[0-9]+$'
+            SEMVER_RC_RE='^([a-zA-Z0-9_-]+-)?v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$'
+            if ! echo "$PROD_TAG" | grep -qE "$SEMVER_RE"; then
+              echo "ERROR: prod-tag '$PROD_TAG' is not [prefix]vX.Y.Z"; exit 1
+            fi
+            if ! echo "$RC_TAG" | grep -qE "$SEMVER_RC_RE"; then
+              echo "ERROR: rc-tag '$RC_TAG' is not [prefix]vX.Y.Z-rcN"; exit 1
+            fi
+
+            ECR_REPO=$(jq -r --arg n "$NAME" '.[$n].ecr // empty' /workspace/service-configs.json)
+            if [ -z "$ECR_REPO" ]; then echo "ERROR: no .ecr for '$NAME'"; exit 1; fi
+
+            NONPROD_ACCOUNT=$(echo "$NONPROD_REGISTRY" | cut -d. -f1)
+            PROD_ACCOUNT=$(echo "$PROD_REGISTRY" | cut -d. -f1)
+            AWS_REGION=$(echo "$NONPROD_REGISTRY" | cut -d. -f4)
+
+            echo "Promoting $NAME: $RC_TAG → $PROD_TAG  ($NONPROD_REGISTRY → $PROD_REGISTRY)"
+
+            TOKEN=$(aws ecr get-login-password --region "$AWS_REGION")
+            echo "$TOKEN" | crane auth login "$NONPROD_REGISTRY" --username AWS --password-stdin
+            echo "$TOKEN" | crane auth login "$PROD_REGISTRY"    --username AWS --password-stdin
+
+            SRC="$NONPROD_REGISTRY/$ECR_REPO:$RC_TAG"
+            DST="$PROD_REGISTRY/$ECR_REPO:$PROD_TAG"
+
+            # Existence via registry API (crane → BatchGetImage), not
+            # ecr:DescribeImages. Cross-account repo resource policies grant
+            # pull/push APIs to argo-workflows-tooling but historically omitted
+            # DescribeImages — AWS CLI describe failures were misreported as
+            # "tag not found". See docs/sre-asks/ecr-cross-account-describe-images.md.
+            if ! crane digest "$SRC" &>/dev/null; then
+              echo "ERROR: source $SRC missing or not readable via registry API — was the RC pipeline run?"
+              exit 1
+            fi
+
+            if crane digest "$DST" &>/dev/null; then
+              echo "✓ $NAME: $DST already exists — skipping (immutable)"
+              exit 0
+            fi
+
+            echo "Copying $NAME: $SRC → $DST"
+            crane copy "$SRC" "$DST"
+
+            SRC_DIGEST=$(crane digest "$SRC")
+            DST_DIGEST=$(crane digest "$DST")
+            if [ "$SRC_DIGEST" != "$DST_DIGEST" ]; then
+              echo "ERROR: digest mismatch for $NAME"
+              echo "  src: $SRC_DIGEST"; echo "  dst: $DST_DIGEST"
+              exit 1
+            fi
+            echo "✓ $NAME promoted — digest: $SRC_DIGEST"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 250m, memory: 256Mi }
+          limits:   { cpu: 500m, memory: 512Mi }
+
+    # =========================================================================
+    # UPDATE CI REF — pin AppSet plugin generator to deployed git tag
+    # =========================================================================
+    - name: update-ci-ref
+      inputs:
+        parameters:
+          - name: environment
+          - name: git-ref
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            ENV="{{ `{{inputs.parameters.environment}}` }}"
+            GIT_REF="{{ `{{inputs.parameters.git-ref}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+
+            if ! echo "$GIT_REF" | grep -qE '^([a-zA-Z0-9_-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$'; then
+              echo "ERROR: git-ref '$GIT_REF' is not [prefix]vX.Y.Z[-rcN] — skipping ci-ref update"
+              exit 1
+            fi
+
+            # Per-product ciRef pinning. The appset-plugin reads this CM at
+            # request time (mounted as a volume at /etc/ci-refs/) and
+            # resolves <env>:<slug> → ciRef per product. Patching only this
+            # product's key leaves siblings untouched — okta-one cutting a
+            # tag does NOT pin okta-one-studio's ciRef. RBAC for the cross-ns
+            # patch lives in k8s/base/appset-plugin/rbac.yaml.
+            CM_NS="appset-plugin"
+            CM_NAME="products-ci-refs"
+            # Underscore (not colon) separator: K8s ConfigMap data keys are
+            # validated against [-._a-zA-Z0-9]+ and reject colons. Slugs are
+            # kebab-case (no underscores) and envs are dev/uat/prod (no
+            # underscores), so `_` is unambiguous.
+            KEY="${ENV}_${PRODUCT}"
+
+            echo "Pinning ${KEY} → ${GIT_REF} in ${CM_NS}/${CM_NAME}"
+
+            # Merge patch on `data.<key>`. Strategic merge isn't needed —
+            # ConfigMap data is a flat map[string]string with no merge
+            # directives, and `--type merge` (RFC 7396) preserves all keys
+            # not in the patch payload. So sibling products' pins are not
+            # disturbed by this patch.
+            kubectl patch configmap "${CM_NAME}" \
+              -n "${CM_NS}" \
+              --type merge \
+              -p "{\"data\":{\"${KEY}\":\"${GIT_REF}\"}}"
+
+            echo "✓ ${KEY} pinned to ${GIT_REF}"
+            echo ""
+            echo "Current state of ${CM_NAME}.data:"
+            # `.data // {}` handles the first-patch case when data was
+            # previously unset — jq on a null value would otherwise emit
+            # `null` rather than `{}`. Cosmetic only; doesn't affect the
+            # patch's correctness.
+            kubectl get configmap "${CM_NAME}" -n "${CM_NS}" -o json | jq '.data // {}'
+        resources:
+          requests: { cpu: 50m, memory: 64Mi }
+          limits:   { cpu: 100m, memory: 128Mi }
+
+    # =========================================================================
+    # WAIT FOR MIGRATIONS
+    # =========================================================================
+    - name: wait-for-migrations
+      timeout: "1h"
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            ENV="$(cat /workspace/environment.txt)"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            ARGOCD_NS="{{ .Values.argocd.subInstanceNamespacePrefix }}${ENV}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+
+            GIT_REF="$(cat /workspace/git-ref.txt 2>/dev/null || echo "$REV")"
+            EXPECTED_TAG="$REV"
+            [ "$ENV" != "dev" ] && EXPECTED_TAG="$GIT_REF"
+            # Services with env-specific buildArgs push to ${TAG}-${ENV} (see
+            # docker-build-and-push-service template). Accept either form here so the
+            # check works regardless of whether the migrations image was tagged
+            # bare or env-suffixed.
+            EXPECTED_TAG_ENV="${EXPECTED_TAG}-${ENV}"
+
+            echo "Environment: $ENV  ArgoCD namespace: $ARGOCD_NS"
+            echo "Expected tag: $EXPECTED_TAG (or $EXPECTED_TAG_ENV)"
+            echo
+
+            # Single migrations Application per product: ${PRODUCT}-db-migrations.
+            # The migration-job chart renders one PreSync-hook Job per logical
+            # DB (e.g. okta-one's agent + middleware, resolved by the
+            # appset-plugin from products.yaml). Syncing this one Application
+            # runs ALL its per-DB Jobs; operationState.phase=Succeeded means
+            # every hook Job passed. The `when:` on this task already gates on
+            # has-migrations-changes, so a migrations change is implied here.
+            APP="${PRODUCT}-db-migrations"
+            echo "Migration Application: $APP"
+            echo
+
+            # Wait for Image Updater to stamp the expected tag onto the
+            # Application's helm parameters before syncing — avoids syncing a
+            # stale image. Every per-DB Job shares this one image.tag.
+            DEADLINE=$(($(date +%s) + 300))
+            while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+              IMAGE_TAG=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                -o jsonpath='{.spec.source.helm.parameters[?(@.name=="image.tag")].value}' \
+                2>/dev/null || echo "")
+              if [ "$IMAGE_TAG" = "$EXPECTED_TAG" ] || [ "$IMAGE_TAG" = "$EXPECTED_TAG_ENV" ]; then
+                echo "✓ $APP image.tag=$IMAGE_TAG"; break
+              fi
+              echo "  $APP image.tag=${IMAGE_TAG:-<unset>} — waiting..."
+              sleep 5
+            done
+
+            # UAT/prod: update-ci-ref just pinned products-ci-refs for this
+            # product. The migrations ApplicationSet (requeueAfterSeconds: 120)
+            # may not have rewritten helm.values yet — syncing immediately
+            # renders legacy Job suffixes (e.g. okta-one-db-migrations-migrations
+            # with bare `alembic upgrade head` instead of --name agent). Nudge
+            # the AppSet and wait for the Application spec to catch up.
+            if [ "$ENV" != "dev" ]; then
+              APPSET="products-migrations-${ENV}"
+              APP_GEN_BEFORE=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                -o jsonpath='{.metadata.generation}' 2>/dev/null || echo "0")
+              echo "--- Waiting for $APPSET to refresh $APP (generation=$APP_GEN_BEFORE) ---"
+              kubectl annotate applicationset "$APPSET" -n "$ARGOCD_NS" \
+                argocd.argoproj.io/application-set-refresh="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --overwrite 2>/dev/null \
+                || echo "WARN: could not annotate $APPSET (RBAC?) — polling anyway"
+
+              REFRESH_DEADLINE=$(($(date +%s) + 180))
+              while [ "$(date +%s)" -lt "$REFRESH_DEADLINE" ]; do
+                VALUES=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.spec.source.helm.values}' 2>/dev/null || echo "")
+                APP_GEN=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.metadata.generation}' 2>/dev/null || echo "0")
+                # Stale multi-DB shape: agent DB still rendered as suffix:migrations
+                # with no alembicSection:agent (chart runs bare `alembic upgrade head`).
+                STALE=false
+                if echo "$VALUES" | grep -q 'suffix: migrations' \
+                    && echo "$VALUES" | grep -q 'rdsDbName: agent' \
+                    && ! echo "$VALUES" | grep -q 'alembicSection: agent'; then
+                  STALE=true
+                fi
+                if [ "$STALE" = "false" ]; then
+                  echo "✓ $APP databases spec current (generation $APP_GEN_BEFORE → $APP_GEN)"
+                  break
+                fi
+                echo "  $APP spec still stale (legacy suffix:migrations for agent DB) — waiting..."
+                sleep 5
+              done
+
+              VALUES=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                -o jsonpath='{.spec.source.helm.values}' 2>/dev/null || echo "")
+              if echo "$VALUES" | grep -q 'suffix: migrations' \
+                  && echo "$VALUES" | grep -q 'rdsDbName: agent' \
+                  && ! echo "$VALUES" | grep -q 'alembicSection: agent'; then
+                echo "ERROR: $APP spec still has legacy agent migration shape after AppSet refresh wait"
+                echo "       (suffix:migrations, no alembicSection:agent). Aborting sync."
+                exit 1
+              fi
+            fi
+
+            echo "--- Triggering sync for $APP ---"
+            # prune=true drops chart resources removed since the last sync (e.g.
+            # legacy migration-job NetworkPolicies). BeforeHookCreation on the
+            # PreSync Jobs already recreates migration Jobs each run.
+            kubectl patch application "$APP" -n "$ARGOCD_NS" --type=merge \
+              -p='{"operation":{"initiatedBy":{"username":"ci-pipeline"},"sync":{"prune":true}}}' \
+              || echo "WARN: sync trigger non-zero (may already be syncing)"
+
+            echo "--- Waiting for $APP migration Jobs ---"
+            # operationState covers every PreSync-hook Job in the Application —
+            # it reaches Succeeded only once all per-DB Jobs complete. On
+            # failure, inspect the Application's resources / the per-DB
+            # <app>-<db> Job pods to see which DB failed.
+            while true; do
+              OP_PHASE=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                -o jsonpath='{.status.operationState.phase}' 2>/dev/null || echo "")
+              if [ "$OP_PHASE" = "Succeeded" ]; then
+                echo "✓ $APP migrations completed"; break
+              fi
+              if [ "$OP_PHASE" = "Failed" ] || [ "$OP_PHASE" = "Error" ]; then
+                echo "ERROR: $APP migration failed (phase=$OP_PHASE)"
+                # Surface ArgoCD's per-Job hook result into the workflow log
+                # (→ S3 / Slack). Full alembic stdout lives on the workload
+                # cluster (Fluent Bit → CloudWatch), not in this step.
+                OP_MSG=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.status.operationState.message}' 2>/dev/null || echo "")
+                [ -n "$OP_MSG" ] && echo "operationState.message: $OP_MSG"
+                echo "--- PreSync hook results (syncResult.resources) ---"
+                kubectl get application "$APP" -n "$ARGOCD_NS" -o json 2>/dev/null \
+                  | jq -r '
+                      (.status.operationState.syncResult.resources // [])
+                      | if length == 0 then
+                          "(no syncResult.resources — check ArgoCD UI / CloudWatch)"
+                        else
+                          .[] | "\(.kind)/\(.name)  hookPhase=\(.hookPhase // "?")  \(.message // "")"
+                        end
+                    ' || echo "(could not read syncResult.resources)"
+                echo "--- Alembic logs (workload CloudWatch) ---"
+                echo "log group: /aws/eks/platform-pipeline-eks-cluster-${ENV}/application"
+                echo "filter: k8s_pod_name like /${APP}/  container=alembic-migration"
+                exit 1
+              fi
+              echo "  $APP operationState.phase=${OP_PHASE:-<pending>} — waiting..."
+              sleep 10
+            done
+            echo "All migration Jobs completed successfully"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+
+    # =========================================================================
+    # WAIT FOR ARGOCD SYNC
+    # =========================================================================
+    - name: wait-for-sync
+      timeout: "1h"
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: app-services-json
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            ENV="$(cat /workspace/environment.txt)"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            APP_SERVICES='{{ `{{inputs.parameters.app-services-json}}` }}'
+            ARGOCD_NS="{{ .Values.argocd.subInstanceNamespacePrefix }}${ENV}"
+            echo "Environment: $ENV  ArgoCD namespace: $ARGOCD_NS"
+
+            GIT_REF="$(cat /workspace/git-ref.txt 2>/dev/null || echo "$REV")"
+            EXPECTED_TAG="$REV"
+            [ "$ENV" != "dev" ] && EXPECTED_TAG="$GIT_REF"
+            # Services with env-specific buildArgs push to ${TAG}-${ENV} (see
+            # docker-build-and-push-service template). Accept either form here so the
+            # match works regardless of whether each service was tagged bare or
+            # env-suffixed.
+            EXPECTED_TAG_ENV="${EXPECTED_TAG}-${ENV}"
+            BEFORE_REV="{{ `{{workflow.parameters.before-revision}}` }}"
+            BEFORE_REV_ENV=""
+            [ -n "$BEFORE_REV" ] && BEFORE_REV_ENV="${BEFORE_REV}-${ENV}"
+            echo "Waiting for image.tag=$EXPECTED_TAG (or $EXPECTED_TAG_ENV) — before-revision: ${BEFORE_REV:-<none>}"
+
+            APP_COUNT=$(echo "$APP_SERVICES" | jq 'length')
+            if [ "$APP_COUNT" = "0" ]; then echo "No app services to wait for"; exit 0; fi
+
+            for i in $(seq 0 $((APP_COUNT - 1))); do
+              APP=$(echo "$APP_SERVICES" | jq -r ".[$i].argoApp")
+
+              echo "--- [Phase 1] Waiting for image.tag=$EXPECTED_TAG (or $EXPECTED_TAG_ENV) on $APP ---"
+              DEADLINE=$(($(date +%s) + 300))
+              while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+                IMAGE_TAG=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.spec.source.helm.parameters[?(@.name=="image.tag")].value}' \
+                  2>/dev/null || echo "")
+                if [ "$IMAGE_TAG" = "$EXPECTED_TAG" ] || [ "$IMAGE_TAG" = "$EXPECTED_TAG_ENV" ]; then
+                  echo "✓ $APP image.tag=$IMAGE_TAG"; break
+                fi
+                echo "  image.tag=${IMAGE_TAG:-<unset>} — waiting..."
+                sleep 5
+              done
+              IMAGE_TAG=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                -o jsonpath='{.spec.source.helm.parameters[?(@.name=="image.tag")].value}' \
+                2>/dev/null || echo "")
+              if [ "$IMAGE_TAG" != "$EXPECTED_TAG" ] && [ "$IMAGE_TAG" != "$EXPECTED_TAG_ENV" ]; then
+                if [ -n "$IMAGE_TAG" ] && [ "$IMAGE_TAG" != "$BEFORE_REV" ] && [ "$IMAGE_TAG" != "$BEFORE_REV_ENV" ]; then
+                  # `continue` (not `exit 0`) — one app being superseded must
+                  # not skip the wait for sibling apps in this same deploy
+                  # batch. The bug this fixes: a UAT v1.0.2-rc01 deploy where
+                  # only okta-one-api was checked because the others got
+                  # short-circuited by the api's "superseded" verdict.
+                  echo "INFO: $APP superseded by newer deploy ($IMAGE_TAG) — moving on"
+                  continue
+                fi
+                echo "ERROR: Image Updater did not update $APP within 300s (current: ${IMAGE_TAG:-<unset>})"
+                exit 1
+              fi
+
+              echo "--- [Phase 2] Waiting for $APP terminal sync state ---"
+              while true; do
+                OP_PHASE=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.status.operationState.phase}' 2>/dev/null || echo "")
+                SYNC=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.status.sync.status}' 2>/dev/null || echo "")
+                HEALTH=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.status.health.status}' 2>/dev/null || echo "")
+                if [ "$OP_PHASE" = "Failed" ] || [ "$OP_PHASE" = "Error" ]; then
+                  echo "ERROR: $APP sync failed (op=$OP_PHASE)"; exit 1
+                fi
+                if [ "$SYNC" = "Synced" ] && [ -n "$HEALTH" ] && \
+                   [ "$HEALTH" != "Unknown" ] && [ "$HEALTH" != "Missing" ]; then
+                  echo "✓ $APP synced — canary active (health: $HEALTH)"; break
+                fi
+                echo "  op:${OP_PHASE:-<pending>} sync:${SYNC:-<pending>} health:${HEALTH:-<pending>} — waiting..."
+                sleep 10
+              done
+            done
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+
+    # =========================================================================
+    # WAIT FOR ROLLOUT COMPLETE (dev only)
+    # =========================================================================
+    - name: wait-for-rollout-complete
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: app-services-json
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            ENV="$(cat /workspace/environment.txt)"
+            APP_SERVICES='{{ `{{inputs.parameters.app-services-json}}` }}'
+            ARGOCD_NS="{{ .Values.argocd.subInstanceNamespacePrefix }}${ENV}"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            BEFORE_REV="{{ `{{workflow.parameters.before-revision}}` }}"
+
+            GIT_REF="$(cat /workspace/git-ref.txt 2>/dev/null || echo "$REV")"
+            EXPECTED_TAG="$REV"
+            [ "$ENV" != "dev" ] && EXPECTED_TAG="$GIT_REF"
+            # Services with env-specific buildArgs push to ${TAG}-${ENV} (see
+            # docker-build-and-push-service template). Accept either form here so the
+            # match works regardless of whether each service was tagged bare or
+            # env-suffixed.
+            EXPECTED_TAG_ENV="${EXPECTED_TAG}-${ENV}"
+            BEFORE_REV_ENV=""
+            [ -n "$BEFORE_REV" ] && BEFORE_REV_ENV="${BEFORE_REV}-${ENV}"
+
+            APP_COUNT=$(echo "$APP_SERVICES" | jq 'length')
+            if [ "$APP_COUNT" = "0" ]; then echo "No app services"; exit 0; fi
+
+            for i in $(seq 0 $((APP_COUNT - 1))); do
+              APP=$(echo "$APP_SERVICES" | jq -r ".[$i].argoApp")
+              echo "--- Waiting for $APP canary fully promoted (5m) ---"
+              if ! kubectl wait application/"$APP" -n "$ARGOCD_NS" \
+                --for=jsonpath='{.status.health.status}'=Healthy \
+                --timeout=300s; then
+                IMAGE_TAG=$(kubectl get application "$APP" -n "$ARGOCD_NS" \
+                  -o jsonpath='{.spec.source.helm.parameters[?(@.name=="image.tag")].value}' \
+                  2>/dev/null || echo "")
+                if [ -n "$IMAGE_TAG" ] && [ "$IMAGE_TAG" != "$EXPECTED_TAG" ] && [ "$IMAGE_TAG" != "$EXPECTED_TAG_ENV" ] && [ "$IMAGE_TAG" != "$BEFORE_REV" ] && [ "$IMAGE_TAG" != "$BEFORE_REV_ENV" ]; then
+                  # Same fix as wait-for-sync: `continue` not `exit 0`, so
+                  # one superseded app doesn't skip the rollout wait for
+                  # sibling apps in the same deploy batch.
+                  echo "INFO: $APP superseded by newer deploy ($IMAGE_TAG) — moving on"
+                  continue
+                fi
+                echo "ERROR: $APP did not reach Healthy in 5m (image.tag=${IMAGE_TAG:-<unset>})"
+                exit 1
+              fi
+              echo "✓ $APP Healthy — canary fully promoted"
+            done
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+
+    # =========================================================================
+    # POSTSYNC REGRESSION TEST — OKTA-ONE SDET SUITE (DPE-334 / DPE-665)
+    # =========================================================================
+    # Runs tdi-regression-tests-ai-agents/okta_one under sdet-test-runner.
+    # EKS Pod Identity injects AWS credentials automatically — no DinD, no
+    # docker-in-docker sidecar (blocked here by Kyverno's
+    # disallow-privileged-containers Enforce policy anyway). Mirrors
+    # external's agents-pipeline-deploy.yaml postsync-regression-test.
+    #
+    # Requires (SRE-provisioned — confirmed live 2026-07-01):
+    #   - sdet-test-runner ServiceAccount + RBAC in argo-workflows ns
+    #   - EKS Pod Identity Association binding that SA to the tooling-account
+    #     IAM role ai-platform-internal-sdet-test-runner-tooling, which can
+    #     sts:AssumeRole into .Values.postsync.testRoleArn
+    #   - ai-platform-internal-sdet-test role in SDET account (020125249763,
+    #     created 2026-06-29) — holds SecretsManager/S3/Bedrock permissions,
+    #     trust policy updated to trust the tooling role above
+    #   - tdi-regression-tests-ai-agents/okta_one:latest mirrored into
+    #     tooling ECR (414348678967) via versions.yaml + scripts/sync-images.sh
+    #     (`make sync-images-tooling ONLY=tdi-regression-tests-okta-one`)
+    # =========================================================================
+    - name: postsync-regression-test
+      podSpecPatch: |
+        serviceAccountName: sdet-test-runner
+      activeDeadlineSeconds: 300
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.postsync.image }}
+        workingDir: /app
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            ENV="$(cat /workspace/environment.txt 2>/dev/null || echo "unknown")"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            EVENT_TYPE="{{ `{{workflow.parameters.event-type}}` }}"
+
+            echo "=========================================================="
+            echo "POST-SYNC REGRESSION TEST HOOK"
+            echo "=========================================================="
+            echo "Environment: $ENV  Revision: $REV  Event Type: $EVENT_TYPE"
+            echo ""
+
+            if [ "$EVENT_TYPE" = "pull_request" ]; then
+              echo "Skipping post-sync hook for pull request"
+              exit 0
+            fi
+
+            case "$ENV" in
+              dev)  TEST_ENV="DEV" ;;
+              uat)  TEST_ENV="UAT" ;;
+              prod) TEST_ENV="PROD" ;;
+              *)    TEST_ENV="DEV" ;;
+            esac
+
+            export TEST_ENV
+            export TEST_RUN_COMMENT="okta-one ${ENV}@${REV} | {{ `{{workflow.name}}` }} | {{ .Values.workflowsUiBase }}/workflows/argo-workflows/{{ `{{workflow.name}}` }}"
+            export SECRET_NAME_LOCATOR="{{ .Values.postsync.secretNamePrefix }}_${TEST_ENV}_Credentials"
+            echo "SECRET_NAME_LOCATOR: $SECRET_NAME_LOCATOR"
+
+            # Assume SDET role for cross-account Secrets Manager + S3 access.
+            # boto3 directly (aws CLI is not in the SDET image). Written to a
+            # temp file — Python heredocs can't be used in YAML block scalars
+            # because zero-indented content terminates the block scalar early.
+            sdet_session_name="$(echo "sdet-postsync-${ENV}-${REV}" | tr -cd 'A-Za-z0-9+=,.@-' | cut -c1-64)"
+            {
+              echo 'import boto3, sys'
+              echo "sts = boto3.client('sts', region_name='us-west-2')"
+              echo 'try:'
+              printf "    resp = sts.assume_role(RoleArn='%s', RoleSessionName='%s', DurationSeconds=3600)\n" "$SDET_TEST_ROLE_ARN" "$sdet_session_name"
+              echo "    c = resp['Credentials']"
+              echo "    print('export AWS_ACCESS_KEY_ID=' + c['AccessKeyId'])"
+              echo "    print('export AWS_SECRET_ACCESS_KEY=' + c['SecretAccessKey'])"
+              echo "    print('export AWS_SESSION_TOKEN=' + c['SessionToken'])"
+              echo 'except Exception as e:'
+              echo "    print('ERROR: Failed to assume SDET role: ' + str(e), file=sys.stderr)"
+              echo '    sys.exit(1)'
+            } > /tmp/assume_sdet_role.py
+            sdet_creds="$(python3 /tmp/assume_sdet_role.py)"
+            rm -f /tmp/assume_sdet_role.py
+            eval "$sdet_creds"
+            if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ "${AWS_ACCESS_KEY_ID:-}" = "null" ]; then
+              echo "ERROR: Failed to assume SDET role — check CloudTrail for details"
+              exit 1
+            fi
+            echo "✓ Assumed SDET role"
+
+            mkdir -p /app/reports
+            echo "Running SDET Post-Deployment Test pipeline..."
+            echo "=========================================================="
+
+            python3 {{ .Values.postsync.entrypoint }} \
+              && test_rc=0 || test_rc=$?
+
+            echo "=========================================================="
+            if [ $test_rc -eq 0 ]; then
+              echo "✓ SDET eval pipeline PASSED"
+            else
+              echo "✗ SDET Post-Deployment Test pipeline FAILED (exit code: $test_rc)"
+              exit $test_rc
+            fi
+        env:
+          - name: AWS_REGION
+            value: us-west-2
+          - name: AWS_DEFAULT_REGION
+            value: us-west-2
+          - name: SDET_TEST_ROLE_ARN
+            value: {{ required "postsync.testRoleArn is required for postsync-regression-test" .Values.postsync.testRoleArn | quote }}
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+
+    # =========================================================================
+    # ROLLOUT ABORT ON TEST FAILURE (UAT/prod)
+    # =========================================================================
+    - name: rollout-abort-on-test-failure
+      inputs:
+        parameters:
+          - name: app-services-json
+          - name: has-migrations-changes
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            APP_SERVICES='{{ `{{inputs.parameters.app-services-json}}` }}'
+            HAS_MIGRATIONS='{{ `{{inputs.parameters.has-migrations-changes}}` }}'
+
+            ECR_REGISTRY="$(cat /workspace/ecr-registry.txt)"
+            ACCOUNT_ID="${ECR_REGISTRY%%.*}"
+            REGION=$(echo "$ECR_REGISTRY" | awk -F. '{print $4}')
+            FAILING_TAG="$(cat /workspace/git-ref.txt 2>/dev/null || echo "")"
+            ENV="$(cat /workspace/environment.txt)"
+
+            echo "=========================================================="
+            echo "POSTSYNC TESTS FAILED — deleting failing ECR tags"
+            echo "Environment: $ENV  Failing tag: ${FAILING_TAG:-<unknown>}"
+            echo "Has migrations: $HAS_MIGRATIONS"
+            echo "Image Updater will revert to previous tag within ~2m."
+            echo "DB schema rollback (if needed) is MANUAL — set"
+            echo "alembic.mode=downgrade on <product>-migrations and sync."
+            echo "=========================================================="
+
+            failed=0
+            APP_COUNT=$(echo "$APP_SERVICES" | jq 'length')
+            for i in $(seq 0 $((APP_COUNT - 1))); do
+              APP=$(echo "$APP_SERVICES" | jq -r ".[$i].argoApp")
+              ECR_REPO=$(echo "$APP_SERVICES" | jq -r ".[$i].ecr")
+
+              if [ -n "$FAILING_TAG" ]; then
+                echo "Deleting $FAILING_TAG from $ECR_REPO ($APP)..."
+                aws ecr batch-delete-image \
+                  --region "$REGION" --registry-id "$ACCOUNT_ID" \
+                  --repository-name "$ECR_REPO" \
+                  --image-ids imageTag="$FAILING_TAG" \
+                  && echo "✓ $ECR_REPO:$FAILING_TAG deleted" \
+                  || { echo "WARN: Could not delete $ECR_REPO:$FAILING_TAG"; failed=1; }
+              else
+                echo "WARN: Could not determine failing tag for $APP"
+              fi
+            done
+
+            if [ "$HAS_MIGRATIONS" = "true" ] && [ -n "$FAILING_TAG" ]; then
+              MIG="{{ `{{workflow.parameters.product}}` }}/migrations"
+              echo "Deleting $FAILING_TAG from $MIG..."
+              aws ecr batch-delete-image \
+                --region "$REGION" --registry-id "$ACCOUNT_ID" \
+                --repository-name "$MIG" \
+                --image-ids imageTag="$FAILING_TAG" \
+                && echo "✓ $MIG:$FAILING_TAG deleted" \
+                || echo "WARN: Could not delete $MIG:$FAILING_TAG"
+            fi
+
+            exit $failed
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+
+    # =========================================================================
+    # SET POSTSYNC FAILED FLAG
+    # =========================================================================
+    - name: set-postsync-failed
+      outputs:
+        parameters:
+          - name: postsync-failed
+            globalName: postsync-failed
+            valueFrom:
+              path: /tmp/postsync-failed
+      container:
+        image: alpine:3.21
+        command: [sh, -c]
+        args: ["echo -n 'true' > /tmp/postsync-failed"]
+        resources:
+          requests: { cpu: 10m, memory: 16Mi }
+          limits:   { cpu: 100m, memory: 32Mi }
+
+    # =========================================================================
+    # GITHUB COMMIT STATUS - FINAL + Slack notification
+    # =========================================================================
+    - name: github-status-final
+      steps:
+        - - name: generate-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"statuses":"write"}'
+        - - name: success
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.generate-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: success
+                - name: description
+                  value: All checks passed
+                - name: context
+                  value: 'ci/argo-workflows/{{ `{{workflow.parameters.product}}` }}'
+            when: '{{ `{{workflow.status}}` }} == Succeeded'
+          - name: failure
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.generate-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: failure
+                - name: description
+                  value: Some checks failed
+                - name: context
+                  value: 'ci/argo-workflows/{{ `{{workflow.parameters.product}}` }}'
+            when: '{{ `{{workflow.status}}` }} != Succeeded'
+        - - name: slack-success
+            template: slack-notify
+            arguments:
+              parameters:
+                - name: status
+                  value: success
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: actor
+                  value: '{{ `{{workflow.parameters.actor}}` }}'
+                - name: branch
+                  value: '{{ `{{workflow.parameters.branch}}` }}'
+                - name: workflow-name
+                  value: '{{ `{{workflow.name}}` }}'
+                - name: postsync-failed
+                  value: 'false'
+            when: '{{ `{{workflow.status}}` }} == Succeeded'
+          - name: slack-failure
+            template: slack-notify
+            arguments:
+              parameters:
+                - name: status
+                  value: failure
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: actor
+                  value: '{{ `{{workflow.parameters.actor}}` }}'
+                - name: branch
+                  value: '{{ `{{workflow.parameters.branch}}` }}'
+                - name: workflow-name
+                  value: '{{ `{{workflow.name}}` }}'
+                - name: postsync-failed
+                  value: '{{ `{{workflow.outputs.parameters.postsync-failed}}` }}'
+            when: '{{ `{{workflow.status}}` }} != Succeeded'
+
+    # =========================================================================
+    # SLACK NOTIFY
+    # =========================================================================
+    - name: slack-notify
+      inputs:
+        parameters:
+          - name: status
+          - name: revision
+          - name: actor
+          - name: branch
+          - name: workflow-name
+          - name: postsync-failed
+            value: 'false'
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            STATUS="{{ `{{inputs.parameters.status}}` }}"
+            POSTSYNC_FAILED="{{ `{{inputs.parameters.postsync-failed}}` }}"
+            REV="{{ `{{inputs.parameters.revision}}` }}"
+            ACTOR="{{ `{{inputs.parameters.actor}}` }}"
+            BRANCH="{{ `{{inputs.parameters.branch}}` }}"
+            WF="{{ `{{inputs.parameters.workflow-name}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            SHORT_REV="${REV:0:7}"
+            WF_URL="{{ .Values.workflowsUiBase }}/workflows/argo-workflows/${WF}"
+            ARTIFACTS_BUCKET="{{ .Values.artifactsBucket }}"
+            AWS_REGION="us-west-2"
+
+            REF="${BRANCH#refs/heads/}"; REF="${REF#refs/tags/}"
+
+            case "$BRANCH" in
+              refs/tags/*v*.*.*-rc*) ENV="uat"  ;;
+              refs/tags/*v*.*.*)     ENV="prod" ;;
+              *)                     ENV="dev"  ;;
+            esac
+
+            # DPE-680 — include the source repo. Multi-repo products (udp-rag
+            # fans out across 5 image repos) and products sharing one channel
+            # (okta-one-studio uses okta-one's webhook) are otherwise
+            # indistinguishable in the message. Org prefix stripped for
+            # readability; omitted entirely if `repo` is unset so an older
+            # Sensor that doesn't pass it degrades to the previous format
+            # rather than rendering an empty separator.
+            REPO_SHORT="${REPO#*/}"
+            if [ -n "$REPO_SHORT" ]; then
+              CONTEXT="${ACTOR} · ${REPO_SHORT} · ${REF} · ${SHORT_REV}"
+            else
+              CONTEXT="${ACTOR} · ${REF} · ${SHORT_REV}"
+            fi
+
+            if [ "$STATUS" = "success" ]; then
+              TEXT="✅ *${PRODUCT}* deployed to *${ENV}*\n${CONTEXT}\n${WF_URL}"
+            elif [ "$POSTSYNC_FAILED" = "true" ]; then
+              LOGS="https://s3.console.aws.amazon.com/s3/buckets/${ARTIFACTS_BUCKET}?region=${AWS_REGION}&prefix=argo-workflows/${WF}/"
+              TEXT="✅ *${PRODUCT}* deployed to *${ENV}*\n${CONTEXT}\n${WF_URL}\n⚠️ Post-sync regression tests failed — deployment is live but tests need attention.\nLogs: ${LOGS}"
+            else
+              LOGS="https://s3.console.aws.amazon.com/s3/buckets/${ARTIFACTS_BUCKET}?region=${AWS_REGION}&prefix=argo-workflows/${WF}/"
+              TEXT="❌ *${PRODUCT}* deploy *FAILED* on *${ENV}*\n${CONTEXT}\nWorkflow: ${WF_URL}\nLogs: ${LOGS}"
+            fi
+
+            if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+              SLACK_WEBHOOK_URL="${SLACK_WEBHOOK_URL_PRODUCT:-}"
+            fi
+
+            if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+              echo "WARN: SLACK_WEBHOOK_URL not set; printing payload only:"
+              echo "$TEXT"
+              exit 0
+            fi
+            curl -s -X POST "$SLACK_WEBHOOK_URL" \
+              -H 'Content-Type: application/json' \
+              -d "{\"text\": \"${TEXT}\"}"
+        env:
+          - name: SLACK_WEBHOOK_URL
+            valueFrom:
+              secretKeyRef:
+                # Primary lookup — `<prefix>-<webhookSlug>` from
+                # workflow.parameters.slack-webhook-slug (products.yaml
+                # `slack.webhookSlug`, default product slug). Empty when an
+                # old Sensor hasn't been synced yet — see fallback below.
+                name: {{ .Values.slack.webhookSecretNamePrefix }}-{{ `{{workflow.parameters.slack-webhook-slug}}` }}
+                key: {{ .Values.slack.webhookSecretKey }}
+                optional: true
+          - name: SLACK_WEBHOOK_URL_PRODUCT
+            valueFrom:
+              secretKeyRef:
+                # Rollout + backward-compat fallback — `<prefix>-<product>`.
+                # Keeps okta-one notifications working if the deploy template
+                # syncs before Sensors start passing slack-webhook-slug.
+                name: {{ .Values.slack.webhookSecretNamePrefix }}-{{ `{{workflow.parameters.product}}` }}
+                key: {{ .Values.slack.webhookSecretKey }}
+                optional: true
+        resources:
+          requests: { cpu: 100m, memory: 64Mi }
+          limits:   { cpu: 200m, memory: 128Mi }

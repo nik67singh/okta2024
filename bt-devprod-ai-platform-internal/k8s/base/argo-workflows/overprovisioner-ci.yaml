@@ -1,0 +1,124 @@
+---
+# =============================================================================
+# CLUSTER OVERPROVISIONER — CI NODEPOOL
+# =============================================================================
+# Keeps 2 warm (pre-provisioned) CI nodes ready at all times so Argo Workflow
+# pods don't pay Karpenter cold-start (~30-60s) at the start of each run.
+#
+# Why this exists:
+#   The `ci` NodePool's consolidationPolicy is WhenEmpty / consolidateAfter:
+#   30m. With no overprovisioner, the pool scales to zero between bursts of
+#   PR/push activity. The first workflow after a quiet stretch then waits
+#   for Karpenter to provision a node, attach EBS, and pull argo-ci before
+#   the `generate-github-token` step can even start. Observed: 58s on a
+#   cold start vs 4s on a warm node (okta-one-ci-pr-sn8cc, 2026-06-10).
+#
+# How it works:
+#   2 replicas of pause:3.9 each request 3.5 vCPU + 6.5 Gi (~87% of a
+#   c7g.xlarge). priorityClassName=overprovisioning (value -1) — every
+#   real workflow has a higher priority than this. When a CI workflow step
+#   schedules onto the ci NodePool, kube-scheduler preempts a pause pod;
+#   the workflow pod runs IMMEDIATELY on the already-warm node (image
+#   prepulled, EBS attached, CNI ready). The evicted pause pod goes
+#   Pending → Karpenter sees demand → provisions a fresh node in the
+#   background to host the pause pod. By the time the next CI burst hits,
+#   that node is warm too.
+#
+# topologySpreadConstraints with maxSkew=1 / DoNotSchedule forces 1 pause
+# pod per node — so 2 replicas means 2 separate warm nodes, not 2 pods on
+# one fat node.
+#
+# Mirrors the external-cluster pattern at
+# litellm-infra-external/k8s/overlays/tooling/karpenter/overprovisioner-ci.yaml,
+# with two adjustments for internal:
+#   - Namespace `argo-workflows` (not `kube-system`) — DevProd owns this
+#     namespace per CLAUDE.md; SRE owns kube-system. Scheduling is governed
+#     by nodeSelector+tolerations on the ci NodePool, not by namespace.
+#   - Image `public.ecr.aws/eks-distro/kubernetes/pause:3.9` (not
+#     registry.k8s.io/pause:3.9) — internal Kyverno's restrict-image-
+#     registries policy allows public.ecr.aws/* but not registry.k8s.io/*.
+#
+# Tuning: bump `replicas` if multi-product CI/CD load grows past 2 concurrent
+# warm nodes' worth of work. PR pipeline parallelism caps step pods per
+# workflow; warm-node count caps how much can run instantly across all
+# workflows.
+# =============================================================================
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: overprovisioning
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+value: -1
+globalDefault: false
+description: Low-priority placeholder pods for cluster overprovisioning (warm node capacity).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: overprovisioner-ci
+  namespace: argo-workflows
+  labels:
+    app: overprovisioner-ci
+    app.kubernetes.io/name: overprovisioner-ci
+    app.kubernetes.io/component: warm-pool
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: overprovisioner-ci
+  template:
+    metadata:
+      labels:
+        app: overprovisioner-ci
+        owner: tdi-devprod
+        environment: tooling
+    spec:
+      priorityClassName: overprovisioning
+      terminationGracePeriodSeconds: 0
+
+      nodeSelector:
+        karpenter.sh/nodepool: ci
+        kubernetes.io/arch: arm64
+
+      tolerations:
+        - key: ci
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+
+      # 1 pause pod per node — guarantees N warm nodes for N replicas, not
+      # N pods crammed onto one node.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: overprovisioner-ci
+
+      containers:
+        - name: pause
+          image: public.ecr.aws/eks-distro/kubernetes/pause:3.9
+          resources:
+            # Sized to consume ~87% of c7g.xlarge (4 vCPU / 8 GiB).
+            # Leaves ~500m CPU + 1.5Gi for DaemonSets (CrowdStrike, fluent-bit,
+            # ci-image-prepuller, etc.).
+            requests:
+              cpu: 3500m
+              memory: 6500Mi
+            limits:
+              cpu: 3500m
+              memory: 6500Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532

@@ -1,0 +1,69 @@
+{
+  "name": "frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "dev:mock": "API_INTERNAL_URL=http://127.0.0.1:8000 NEXT_PUBLIC_BASE_URL=http://127.0.0.1:3000 PORT=3000 next dev",
+    "dev:mock:with-api": "sh -c 'npm run mock:api & npm run dev:mock'",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint --fix",
+    "prettier": "npx prettier --write .",
+    "test": "jest",
+    "mock:api": "node tests/e2e/support/mock-api-server.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build"
+  },
+  "dependencies": {
+    "@okta/odyssey-design-tokens": "^1.64.0",
+    "@okta/odyssey-react-mui": "^1.64.0",
+    "next": "16.3.3",
+    "react": "18.3.1",
+    "react-compiler-runtime": "^1.0.0",
+    "react-dom": "^18",
+    "react-hook-form": "^7.81.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@chromatic-com/storybook": "^5.0.1",
+    "@storybook/addon-a11y": "^10.2.17",
+    "@storybook/addon-docs": "^10.2.17",
+    "@storybook/addon-onboarding": "^10.2.17",
+    "@storybook/addon-vitest": "^10.2.17",
+    "@storybook/nextjs-vite": "^10.2.17",
+    "@testing-library/react": "^16.3.2",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "@vitest/browser-playwright": "^4.0.18",
+    "@vitest/coverage-v8": "^4.0.18",
+    "babel-plugin-react-compiler": "1.0.0",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.3",
+    "eslint-plugin-storybook": "^10.2.17",
+    "jest": "^30.2.0",
+    "jest-environment-jsdom": "^30.3.0",
+    "jest-transformer-svg": "^2.1.0",
+    "playwright": "^1.58.2",
+    "storybook": "^10.2.17",
+    "ts-jest": "^29.4.6",
+    "typescript": "^5",
+    "vite": "^7.3.1",
+    "vitest": "^4.0.18"
+  },
+  "optionalDependencies": {
+    "@esbuild/linux-x64": "^0.28.1",
+    "@oxc-parser/binding-linux-x64-musl": "^0.127.0",
+    "@oxc-resolver/binding-linux-x64-musl": "^11.24.2",
+    "@rollup/rollup-linux-x64-musl": "^4.62.2"
+  }
+}

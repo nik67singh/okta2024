@@ -1,0 +1,49 @@
+---
+# =============================================================================
+# StorageClass: gp3 (cluster-scoped) — DevProd-owned, mirrors external pattern
+# =============================================================================
+# The internal workload clusters do NOT ship a default StorageClass out of
+# the box (verified 2026-06-02 via `FailedBinding ... no storage class is
+# set` on a PVC with empty storageClassName). EKS 1.23+ removed the
+# legacy in-tree provisioner; cluster admins are expected to author their
+# own SC against ebs.csi.aws.com.
+#
+# Mirrors `litellm-infra-external/k8s/base/argo-workflows/gp3-storageclass.yaml`
+# (the external precedent that landed before the langsmith chart needed
+# durable storage). Annotated as the cluster's default class so any future
+# PVC with empty storageClassName binds here automatically (langsmith
+# chart's other sub-services that ship with `storageClassName: ""` —
+# insights/polly Postgres + Redis added in 0.15.x — pick this up too).
+#
+# Synced by langchain-secrets-app to each workload cluster. StorageClass is
+# cluster-scoped; the App's destination.namespace=langchain is irrelevant —
+# ArgoCD applies cluster-scoped resources regardless. AppProject's
+# clusterResourceWhitelist permits `storage.k8s.io/StorageClass`.
+#
+# Sync-wave -4 ensures this lands BEFORE the langsmith chart's
+# StatefulSets (which are in the langsmith Application, sync-wave 4).
+#
+# DO NOT remove or rename without updating the chart values that pin
+# `storageClassName: gp3`:
+#   - clickhouse.statefulSet.persistence.storageClassName (base values)
+# =============================================================================
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+    argocd.argoproj.io/sync-wave: "-4"
+    # volumeBindingMode is immutable on a live SC; Replace=true forces
+    # delete+recreate when this manifest changes.
+    argocd.argoproj.io/sync-options: Replace=true
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: ai-platform-internal
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

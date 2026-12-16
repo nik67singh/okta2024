@@ -1,0 +1,50 @@
+---
+# =============================================================================
+# HELM ADDONS ROOT APPLICATION (App of Apps)
+# =============================================================================
+# Manages all Helm addon Applications in k8s/base/helm-addons/.
+# App of Apps pattern — child apps control their own sync waves.
+#
+# Mirrors external: k8s/base/argocd/applications/helm-addons-root.yaml
+#
+# The tooling overlay patches this Application's source path to point at
+# k8s/overlays/tooling/helm-addons so env-specific kustomize patches
+# (ECR registries, deleted addons, etc.) are applied per-env.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: helm-addons
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/name: helm-addons
+    app.kubernetes.io/component: app-of-apps
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/helm-addons
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

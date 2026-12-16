@@ -1,0 +1,20 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["."]
+addopts = "--tb=short -q --html=reports/smoke_report.html --self-contained-html"
+
+markers = [
+    "smoke: basic connectivity and config validation",
+    "openevals: LLM quality evaluation tests",
+    "performance: load and performance tests",
+]
+
+# ── Install tdi-ai-testing framework ──────────────────────────────────────────
+# Authenticate JFrog CLI with https://artifactory.atko.biz, then install in a venv:
+#   jf pipc --repo-resolve=python
+#   jf pip install tdi-ai-testing
+#   jf pip install -r requirements.txt
+#
+# Consumers resolve through the `python` virtual repository; releases are
+# published to `python-local` by the framework's JFrog workflow.
+# Package name: `tdi-ai-testing` | Import name: `tdi_ai_testing`

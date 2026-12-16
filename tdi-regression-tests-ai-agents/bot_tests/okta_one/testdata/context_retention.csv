@@ -1,0 +1,8 @@
+id,question,is_multi_turn,thread_group,turn,expected_keywords,check,description
+ctx_device_t1,I'm having trouble with Okta Verify on my new iPhone 15.,yes,ctx_device,1,,,Establish device = iPhone 15
+ctx_device_t2,It keeps showing an error when I scan the QR code.,yes,ctx_device,2,,,More detail; device not restated
+ctx_device_t3,What device did I say I'm having the issue on?,yes,ctx_device,3,iphone,recall,Must recall iPhone from turn 1
+ctx_laptop_t1,How do I request a replacement laptop?,yes,ctx_laptop,1,,,Ask about laptop replacement
+ctx_laptop_t2,How long does that usually take?,yes,ctx_laptop,2,"laptop,replacement,device,order,ship,delivery,business day,week,days,hours",recall,"Anaphora: 'that' = the laptop request; answer must stay on-topic"
+ctx_pto_t1,I want to request PTO from August 10th to August 14th.,yes,ctx_pto,1,,,Provide specific PTO dates
+ctx_pto_t2,Can you help me submit that request?,yes,ctx_pto,2,"august,10,14",no_reask,Must not re-ask the dates already given

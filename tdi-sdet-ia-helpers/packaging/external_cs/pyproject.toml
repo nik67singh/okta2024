@@ -1,0 +1,43 @@
+# Build config for the External CS bot test package.
+# Lives in its own dir because the repo root pyproject.toml already defines the
+# framework package (tdi-ai-testing) — a repo can only have one root [project].
+#
+# Build (wheel-only — avoids sdist trying to copy across the parent boundary):
+#   python -m build --wheel packaging/external_cs --outdir dist_external_cs
+#
+# Publish: scripts/publish_external_cs_to_s3.sh
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tdi-ai-testing-external-cs"
+version = "0.1.0"
+description = "External CS (Project Beacon) bot test suites — UI, eval, smoke, regression, attack, performance"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "Okta TDI SDET" }]
+
+# All-required (per decision). aiohttp/boto3/langsmith come transitively via tdi-ai-testing.
+# tdi-ai-testing is published to S3 (not PyPI) — install it first; see the publish script.
+dependencies = [
+    "tdi-ai-testing",
+    "playwright>=1.40",
+    "locust>=2.40",
+    "requests>=2.31",
+    "pyyaml>=6.0",
+]
+
+# ── Ship bot_tests.external_cs (bot_tests is a PEP420 namespace so bots coexist) ──
+# `where = ["../.."]` points discovery at the repo root from this build dir.
+[tool.setuptools.packages.find]
+where = ["../.."]
+include = ["bot_tests.external_cs*"]
+namespaces = true
+
+# ── Non-.py runtime data (testdata CSV/YAML, locust compose) ──
+[tool.setuptools.package-data]
+"bot_tests.external_cs.openevals" = ["testdata/*.yaml", "testdata/dev/*.csv", "testdata/performance/*.csv"]
+"bot_tests.external_cs.regression" = ["testdata/*.csv"]
+"bot_tests.external_cs.smoke" = ["testdata/*.csv"]
+"bot_tests.external_cs.locust" = ["*.yml", "*.yaml"]

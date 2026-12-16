@@ -1,0 +1,6 @@
+dependencies:
+- name: appconfig-agent
+  repository: file://../appconfig-agent
+  version: 1.0.2
+digest: sha256:df850cc80aef47fa4306c0547dde133b9154b0f437a9fa2c633edb985ff40a05
+generated: "2026-09-17T17:44:43.569048-05:00"

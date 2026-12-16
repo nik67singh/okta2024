@@ -1,0 +1,251 @@
+---
+# =============================================================================
+# ARGO WORKFLOWS HELM VALUES (tooling cluster, all products)
+# =============================================================================
+# Helm chart: argo/argo-workflows  (version pin: helm-versions.yaml)
+# ArtifactHub: https://artifacthub.io/packages/helm/argo/argo-workflows
+#
+# Deploy with:
+#   helm upgrade --install argo-workflows argo/argo-workflows \
+#     --namespace argo-workflows \
+#     --values k8s/base/argo-workflows/values.yaml \
+#     --version 2.0.11 --wait --timeout 5m
+#
+# Multi-product: this install is product-agnostic. Per-product workflow
+# templates, RBAC, sensors, and EventSources are added in TICKET-07 follow-ups.
+#
+# Server SSO is intentionally deferred — `--auth-mode=server` requires a port-
+# forward to access the UI. SSO config (Okta issuer, ExternalSecret, ALB
+# ingress) lands in a TICKET-08 follow-up once the internal Okta domain is set.
+#
+# Tolerations + nodeSelector below assume the tooling cluster has nodes tainted
+# `platform=true:NoSchedule` and labeled `workload-type: platform` (mirrors
+# external platform). If those nodes don't yet exist, controller pods will sit
+# in Pending — strip these blocks for the initial install or coordinate with
+# SRE on node provisioning.
+# =============================================================================
+
+images:
+  pullPolicy: IfNotPresent
+
+# =============================================================================
+# CONTROLLER
+# =============================================================================
+controller:
+  replicas: 2
+
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+
+  # Internal tooling cluster's `platform` Karpenter NodePool taints nodes with
+  # key=platform (no value) and labels them workload-type=platform. Use Exists
+  # to tolerate any value (or none) on the platform key. This differs from
+  # the external platform's NodePool which uses value="true".
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+
+  nodeSelector:
+    workload-type: platform
+
+  workflowDefaults:
+    spec:
+      serviceAccountName: argo-workflows-sa
+
+      ttlStrategy:
+        secondsAfterCompletion: 14400  # 4h — GC completed workflows
+        secondsAfterSuccess: 14400     # 4h — GC successful workflows
+        secondsAfterFailure: 14400     # 4h — GC failed/error workflows
+
+      podGC:
+        strategy: OnPodCompletion
+        deleteDelayDuration: 5m
+
+      activeDeadlineSeconds: 3600
+
+      templateDefaults:
+        container:
+          resources:
+            requests:
+              ephemeral-storage: 500Mi
+            limits:
+              ephemeral-storage: 1Gi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  parallelism: 100
+  namespaceParallelism: 500
+
+  retentionPolicy:
+    completed: 100  # mirrors external
+    failed: 50
+    errored: 20
+
+  metricsConfig:
+    enabled: true
+    path: /metrics
+    port: 9090
+
+  podAnnotations:
+    k8s.grafana.com/scrape: "true"
+    k8s.grafana.com/metrics.portNumber: "9090"
+    k8s.grafana.com/metrics.path: "/metrics"
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 8737
+    fsGroup: 8737
+
+  securityContext:
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+# =============================================================================
+# SERVER (UI)
+# =============================================================================
+server:
+  replicas: 2
+
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+
+  # Internal tooling cluster's `platform` Karpenter NodePool taints nodes with
+  # key=platform (no value) and labels them workload-type=platform. Use Exists
+  # to tolerate any value (or none) on the platform key. This differs from
+  # the external platform's NodePool which uses value="true".
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+
+  nodeSelector:
+    workload-type: platform
+
+  serviceType: ClusterIP
+  servicePort: 2746
+  servicePortName: web
+
+  secure: false
+  extraArgs:
+    - --auth-mode=sso
+
+  sso:
+    enabled: true
+    issuer: https://okta.okta.com/oauth2/default
+    clientId:
+      name: argo-workflows-okta-secret
+      key: clientID
+    clientSecret:
+      name: argo-workflows-okta-secret
+      key: clientSecret
+    redirectUrl: https://workflows.atko.ai/oauth2/callback
+    scopes:
+      - profile
+      - email
+    sessionExpiry: 10h
+    insecureSkipVerify: false
+    rbac:
+      enabled: true
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 8737
+    fsGroup: 8737
+
+  securityContext:
+    readOnlyRootFilesystem: false
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  # SSO RBAC requires the argo-admin SA (defined in sso-rbac.yaml with
+  # rbac-rule-precedence: "2"). Setting create: false prevents Helm from
+  # creating a competing SA that would override the SSO RBAC rules.
+  serviceAccount:
+    create: false
+    name: argo-admin
+
+# =============================================================================
+# ARTIFACT REPOSITORY (S3)
+# =============================================================================
+useStaticCredentials: false
+artifactRepository:
+  archiveLogs: true
+  s3:
+    bucket: "ai-platform-internal-argo-artifacts-tooling"
+    endpoint: s3.us-west-2.amazonaws.com
+    region: us-west-2
+    useSDKCreds: true
+    insecure: false
+    keyFormat: '{{workflow.namespace}}/{{workflow.name}}/{{pod.name}}'
+
+# =============================================================================
+# WORKFLOW SERVICE ACCOUNT (used by workflow pods)
+# =============================================================================
+# Pod Identity association on this SA is created by SRE in the tooling account
+# (TICKET-08 SRE item 2 / ECR push + S3 artifact access).
+workflow:
+  serviceAccount:
+    create: true
+    name: argo-workflows-sa
+    annotations: {}
+  rbac:
+    create: true
+
+# =============================================================================
+# CONTROLLER + SERVER SERVICE ACCOUNT
+# =============================================================================
+serviceAccount:
+  create: true
+  name: argo-workflows-controller
+
+createAggregateRoles: true
+
+# =============================================================================
+# CRDS
+# =============================================================================
+crds:
+  install: true
+  keep: true
+  # Chart 2.0.11 applies full CRDs via a pre-upgrade hook Job using
+  # quay.io/argoproj/argo-workflows-crdinstaller (tag defaults to app v4.1.4).
+  # Do not pin upgradeJob.image (that was the kubectl image in 1.x).
+  # Keep platform nodeSelector/tolerations so the hook can run when
+  # untainted nodes are gone.
+  upgradeJob:
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+
+# =============================================================================
+# POD LABELS
+# =============================================================================
+podLabels:
+  owner: tdi-devprod
+  environment: tooling

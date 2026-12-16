@@ -1,0 +1,34 @@
+---
+# LangSmith platform-backend DestinationRule — OAuth session affinity.
+# Mirrors external: k8s/base/apps/langchain/istio/destinationrule-langsmith-platform-backend.yaml
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: langsmith-platform-backend
+  namespace: langchain
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/name: langsmith
+    app.kubernetes.io/part-of: langchain-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  host: langsmith-platform-backend.langchain.svc.cluster.local
+  subsets:
+    - name: oauth-affinity
+      labels:
+        app.kubernetes.io/name: langsmith
+        app.kubernetes.io/component: langsmith-platform-backend
+      trafficPolicy:
+        loadBalancer:
+          consistentHash:
+            httpCookie:
+              name: langsmith-oauth-affinity
+              ttl: 10800s
+    - name: default
+      labels:
+        app.kubernetes.io/name: langsmith
+        app.kubernetes.io/component: langsmith-platform-backend
+      trafficPolicy:
+        loadBalancer:
+          simple: ROUND_ROBIN

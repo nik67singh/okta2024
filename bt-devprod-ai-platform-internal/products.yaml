@@ -1,0 +1,858 @@
+# Product registry for the ai-platform-internal multi-product platform.
+#
+# This file is the single source of truth for which agent products are onboarded
+# onto the internal AI agent platform. It's read by:
+#   - appset-plugin (looks up repo + slug per request)
+#   - ArgoCD ApplicationSets (matrix list generator fans out per product)
+#   - Terraform via yamldecode() / for_each over the products list
+#   - Argo Workflows generic templates (input validation)
+#   - Observability dashboards (product variable populated from Prometheus)
+#
+# Sister repo `litellm-infra-external` owns the external platform and its own
+# `products.yaml`. Schemas are intentionally identical so the two registries
+# can be reasoned about as one model. Differences are environmental, not
+# structural:
+#   - Internal AWS accounts (3): tooling 414348678967, dev/UAT 814562774165,
+#     prod 334360387253
+#   - Internal domain pattern: `<subdomain>.<env>.atko.ai` (dev/UAT) and
+#     `<subdomain>.atko.ai` apex (prod) — prod hostname is APEX of a
+#     dedicated zone, not a child of an env zone. Platform-side templating
+#     handles the env-specific suffixing.
+#
+# Adding a new product = a PR adding one entry here + creating the product's
+# GitHub repo from a template. Platform Terraform's for_each picks up the new
+# product on the next apply; CI fans out automatically.
+#
+# Precedence vs `cicd/ci.yaml` (in each product's repo):
+#   ci.yaml is authoritative for SERVICE-LEVEL config (per-service name, type,
+#   port, env vars, ingress flags, compute, rollout overrides) and ALWAYS wins
+#   where the two files share a field. Specifically:
+#     - namespace:       products.yaml provides a default (= slug); ci.yaml's
+#                        top-level `namespace:` overrides it for that product.
+#     - publicSubdomain: products.yaml carries the platform-level hostname
+#                        list; ci.yaml's per-service `subdomain:` field
+#                        overrides for that one service's ingress.
+#   products.yaml-only fields (no ci.yaml equivalent): slug, repo,
+#   nonprodAccountId, prodAccountId, secretsPrefix, tier, nodePool, quotas.
+#
+# Schema (mirrors litellm-infra-external/products.yaml; see the external repo's
+# docs/SERVICE-PREFIX-RENAME-PLAN.md "Multi-product platform model" for the
+# full design rationale):
+#   slug:              kebab-case product identifier; max 32 chars, lowercase,
+#                      no special chars. Drives K8s namespace, ECR path, IAM
+#                      role names, Secrets Manager path prefix, SSM parameter
+#                      path, ArgoCD Application names. Must be globally unique.
+#   repo:              GitHub repo (owner/name). Permanent — does NOT track
+#                      product slug. Decoupled from slug because GitHub repos
+#                      are not renamed when products rebrand.
+#   namespace:         K8s workload namespace. Defaults to slug. The chart's
+#                      namespace template adds label `agents-platform: "true"`
+#                      for label-based cross-namespace NetworkPolicies.
+#   publicSubdomain:   List of hostname prefixes the product serves traffic on.
+#                      Each entry maps to:
+#                        dev:  <prefix>.dev.atko.ai
+#                        uat:  <prefix>.uat.atko.ai
+#                        prod: <prefix>.atko.ai     (apex of a dedicated zone)
+#                      List form supports running multiple hostnames in
+#                      parallel during product migrations. ORDER MATTERS:
+#                      publicSubdomain[0] is the primary hostname; subsequent
+#                      entries are aliases / legacy hostnames during cutover.
+#   nonprodAccountId:  AWS account hosting dev + UAT clusters and resources.
+#   prodAccountId:     AWS account hosting prod cluster and resources.
+#   secretsPrefix:     Prefix for AWS Secrets Manager paths. The path
+#                      conventions reserved per env are:
+#                        ai-platform-internal/<env>/<prefix>/<service>          (workload accts)
+#                        ai-platform-internal-tooling/github-webhook/<prefix>   (tooling acct)
+#   tier:              Compute isolation tier. One of:
+#                        shared-latency   — shared on-demand pool for
+#                                           customer-facing / latency-sensitive
+#                                           workloads (api, frontend, agent UI).
+#                        shared-batch     — shared spot pool with aggressive
+#                                           consolidation for non-latency
+#                                           workloads (sandbox PR pods, jobs).
+#                        dedicated        — per-product NodePool. Reserved for
+#                                           products with specific triggers:
+#                                           GPU, oversized memory, dedicated
+#                                           tenancy compliance, architecture
+#                                           isolation, drastically different
+#                                           scaling characteristics.
+#                      Most products default to shared-latency. okta-one
+#                      hits no triggers and stays on the shared latency pool.
+#   nodePool:          Karpenter NodePool the product's pods target via
+#                      nodeSelector. Conventions:
+#                        agents-platform        — shared latency pool
+#                                                 (tier: shared-latency)
+#                        agents-platform-batch  — shared batch/spot pool
+#                                                 (tier: shared-batch)
+#                        <slug>                 — product's own pool
+#                                                 (tier: dedicated)
+#                      The chart's per-service values can override this for
+#                      specific services. NodePool definitions live at
+#                      k8s/base/karpenter/nodepool-<name>.yaml (BTDSO-164055).
+#   quotas:            Per-env Kubernetes ResourceQuota values. Rendered into
+#                      the <product>-quota ResourceQuota in the product's
+#                      namespace by the chart's resource-quota.yaml template.
+#                      Shared-pool products: tighter quotas (compete for
+#                      capacity within the shared pool — fairness primary).
+#                      Dedicated-pool products: looser quotas (the pool itself
+#                      caps; namespace quota mostly bounds pod/PVC/service
+#                      counts to prevent runaway).
+#   primaryBranch:     Default branch for dev-env deploys. Defaults to `main`
+#                      and most products will not need to set this. Override
+#                      only for products that genuinely ship from a different
+#                      branch (rare). Consumed by:
+#                        - agents-platform-sensor chart (Sensor branch filter)
+#                        - appset-plugin (default ciRef when not overridden)
+#   databases:
+#                      OPTIONAL. Map of the product's logical databases,
+#                      keyed by a logical name that ci.yaml references via
+#                      `database: <key>` (on both `type: job` migration
+#                      entries AND services with `connections: [db|langgraph]`).
+#                      ALL of a product's DBs are PEERS here — there is no
+#                      "primary": the runtime DB is just the one carrying
+#                      `runtime: true` (a role, not a rank). Multiple logical
+#                      DBs typically share one Aurora cluster (same host,
+#                      different IAM user / DB name).
+#                      Schema:
+#                        databases:
+#                          <key>:                  # logical name; ci.yaml refs by this
+#                            hostDev:  <endpoint>  # per-env Aurora endpoint (the per-env
+#                            hostUat:  <endpoint>  # split is at the cluster layer; several
+#                            hostProd: <endpoint>  # logical DBs may share one cluster)
+#                            user:     <user>      # RDS IAM user
+#                            name:     <db-name>   # logical DB name
+#                            runtime:  false       # OPTIONAL; exactly ONE entry sets true.
+#                                                   # That DB is what services with
+#                                                   # `connections: [langgraph]` (and any
+#                                                   # `type: job` / service with no explicit
+#                                                   # `database:`) connect to by default.
+#                            serviceAccountName: ""# OPTIONAL; defaults to {slug}-agent-sa.
+#                                                   # Override only when the IAM
+#                                                   # `rds-db:connect` grant for this DB
+#                                                   # user lives on a different Pod Identity
+#                                                   # Association (different SA -> role).
+#                      The appset-plugin resolves `database: <key>` against
+#                      this map: the /migrations endpoint emits each Job's
+#                      per-DB host/user/name/SA (and runs `alembic --name
+#                      <key> upgrade head` against the matching alembic.ini
+#                      section); the services path emits the per-service
+#                      langgraph.* DB target. A service / job entry with NO
+#                      `database:` field resolves to the `runtime: true` DB.
+#                      Example: okta-one's Aurora cluster hosts both `agent`
+#                      (runtime: true) and `middleware`; the migrations entry
+#                      lists both as equals.
+#                      Back-compat: a legacy entry using the old
+#                      `langgraphRdsHost<Env>` / `langgraphRdsDbUser` /
+#                      `langgraphRdsDbName` (+ optional `additionalDatabases`)
+#                      schema is still accepted — the plugin synthesizes an
+#                      equivalent `databases:` map (the langgraph* DB becomes
+#                      the `runtime: true` entry). Prefer the unified
+#                      `databases:` map for new entries.
+#   redisSecretKey:    OPTIONAL. Override the LangGraph Redis SM path. Default
+#                      (when omitted) is the shared per-env path:
+#                        ai-platform-internal/<env>/langchain/ai-agents-redis-url
+#                      pointing at DB index 4 on the shared
+#                      ai-platform-internal-<env>-redis Valkey. DB-index
+#                      isolation provides logical separation between products
+#                      without per-product cluster provisioning. Set this
+#                      ONLY if a product needs its own Valkey (compliance,
+#                      throughput, or per-product isolation requirements).
+#                      Two override forms:
+#                        a) Templated single string with `{env}` placeholder:
+#                             redisSecretKey: ai-platform-internal/{env}/<slug>/redis-uri
+#                        b) Per-env explicit keys (mirrors langgraphRdsHost<Env>):
+#                             redisSecretKeyDev:  ai-platform-internal/dev/<slug>/redis-uri
+#                             redisSecretKeyUat:  ai-platform-internal/uat/<slug>/redis-uri
+#                             redisSecretKeyProd: ai-platform-internal/prod/<slug>/redis-uri
+#                      Per-env (b) wins over templated (a) wins over default.
+#                      Resolved by appset-plugin's `_resolve_redis_secret_key`.
+#   tagPrefix:         OPTIONAL. Per-product tag namespace prefix when two
+#                      products share a single GitHub repo (e.g. okta-one-studio
+#                      lives in a subdirectory of okta-one). When set, the
+#                      product's Sensor only fires for tags matching
+#                      `<tagPrefix>v<sem>` and `<tagPrefix>v<sem>-rc<n>`,
+#                      preventing cross-product UAT/prod collisions when one
+#                      product cuts a release tag in the shared repo.
+#                      Default: empty (plain semver `v<sem>` / `v<sem>-rc<n>`).
+#                      Example: `tagPrefix: studio-` → tags must be
+#                      `studio-v1.0.1` (prod), `studio-v1.0.1-rc01` (uat).
+#                      Consumed by:
+#                        - agents-platform-sensor (body.ref filter regex,
+#                          env-detection dataTemplates)
+#                        - agents-pipeline-deploy setup step (env detection
+#                          via loosened glob `refs/tags/*v*.*.*` — matches
+#                          both prefixed and bare semver)
+#                      No effect when the product owns its repo (no
+#                      collision possible).
+#   componentTags:     OPTIONAL. Per-SERVICE release-tag scopes for a product
+#                      that ships some of its services on an independent tag
+#                      track (DPE-567). Behaves like a per-service `tagPrefix`:
+#                      each entry maps a tag prefix to the SUBSET of the
+#                      product's ci.yaml services that a matching tag deploys.
+#                      A tag matching `<prefix>v<sem>` / `<prefix>v<sem>-rc<n>`
+#                      builds + deploys ONLY the listed services; the other
+#                      services stay pinned at their last-deployed image.
+#                      ADDITIVE — bare `v<sem>` tags are unaffected and still
+#                      deploy ALL services (full release snapshot). Dev
+#                      (merge-to-primaryBranch) is unaffected. `services:`
+#                      values are ci.yaml service NAMES (e.g. `frontend`), not
+#                      paths. Schema:
+#                        componentTags:
+#                          - prefix: ui-          # ui-v1.0.0 / ui-v1.0.0-rc01
+#                            services: [frontend]
+#                      Follow the platform tag convention for the semver part
+#                      (`<prefix>v1.0.0` prod, `<prefix>v1.0.0-rc01` uat) — copy
+#                      an existing `v*-rc01` tag's style; the regex accepts both
+#                      `-rc1` and `-rc01`, but keep it consistent.
+#                      Example: okta-one ships the Next.js frontend on `ui-v*`
+#                      independently of api+agent (which stay on plain `v*`),
+#                      so a UI-only change can promote to UAT/prod without
+#                      redeploying the in-flight agent on `main`.
+#                      Consumed by (mirrors `tagPrefix`):
+#                        - agents-platform-sensor: extra per-scope tag
+#                          dependency/trigger + `services-scope` param.
+#                        - agents-pipeline-deploy setup: filters the ci.yaml
+#                          services list to the scoped subset (env/GIT_REF/
+#                          TAG_PREFIX already handle prefixed tags). A scoped
+#                          deploy also SKIPS update-ci-ref (per-product ciRef pin
+#                          would leak non-scoped services' config) and the SDET
+#                          postsync suite — so a scoped UI ship is image-only and
+#                          eval-free; a frontend config change needs a full `v*`.
+#                        - manages-{uat,prod} image-updater-cr.yaml: the scoped
+#                          services' frontend allowTags must accept the prefix
+#                          (`^(ui-)?v…`); non-scoped services stay bare `v*`.
+#                        - appset-plugin bootstrap patterns (brand-new Apps).
+#                      Regex-safe prefixes only (alphanumerics plus `-`/`_`).
+#                      Keep each prefix disjoint from the product's bare `v*`
+#                      pattern and any sibling product's `tagPrefix`.
+#                      SINGLE-REPO products only: not supported on multi-repo
+#                      (`additionalRepos`) products — the per-scope Sensor
+#                      trigger's `conditions:` would pin to a dependency name
+#                      that isn't rendered on the multi-repo path. componentTags
+#                      is silently ignored there. Fine for okta-one (one repo).
+#   slack:             OPTIONAL. Per-product Slack deploy notifications. Schema:
+#                        slack:
+#                          enabled: false        # default: true
+#                          webhookSlug: okta-one # optional; default slug.
+#                                                # Share one SM secret / channel
+#                                                # by pointing at the owner's
+#                                                # slug. Only the owner (slug
+#                                                # == webhookSlug) materializes
+#                                                # the ExternalSecret; others
+#                                                # reuse the same K8s Secret via
+#                                                # the deploy pipeline's
+#                                                # slack-webhook-slug parameter.
+#                      When omitted (or `enabled: true`), the owner entry's
+#                      ExternalSecret syncs from Secrets Manager
+#                        ai-platform-internal-tooling/slack/deploy-webhook-<webhookSlug>
+#                      into K8s Secret
+#                        argo-workflows-slack-deploy-webhook-<webhookSlug>
+#                      and the deploy pipeline's slack-notify step posts to
+#                      that webhook on success/failure (message text still uses
+#                      the deploying product's slug). The K8s Secret reference
+#                      is `optional: true` plus a runtime guard, so a missing
+#                      SM secret silently skips the post — no pipeline failures.
+#                      SRE ask for SM secret creation:
+#                      docs/sre-asks/argo-workflows-slack-deploy-webhook.md
+#   appconfig:         OPTIONAL. AWS AppConfig feature-flag wiring (epic
+#                      DPE-437). When present, the appset-plugin threads the
+#                      AppConfig Application + Configuration Profile NAMES into
+#                      each service's Helm values; the environment comes from
+#                      the AppSet env (dev/uat/prod) and the region defaults to
+#                      us-west-2 — no SSM lookup, no hardcoded slug. Omitting
+#                      the block leaves the feature disabled (backward compat).
+#                      The sidecar itself is still per-service opt-in: a service
+#                      only gets the AppConfig Agent when its cicd/ci.yaml entry
+#                      sets `appconfig: true` (or `appconfig: { enabled: true }`)
+#                      AND its product carries this block.
+#                      Schema:
+#                        appconfig:
+#                          application: <app-name>   # AppConfig Application (per slug)
+#                          profiles:
+#                            flags: <profile-name>   # feature-flag Configuration Profile
+#                      One AppConfig Application per product SLUG (not per repo):
+#                      okta-one and okta-one-studio share a git repo but are
+#                      separate slugs, so each gets its own Application.
+#                      Consumed by appset-plugin `_resolve_appconfig`.
+#
+# Per-env platform infrastructure (workload account ID, cluster name,
+# cluster URL, env domain, VPC CIDR, image-tag pattern) is NOT in this
+# file — those are platform-level constants, the same across every product
+# on the internal platform. They live inline in the per-env AppSets
+# (k8s/overlays/tooling/manages-{dev,uat,prod}/services-appset.yaml) and
+# the per-env supporting Helm-chart Applications. If a future product
+# legitimately needs a different account or cluster (e.g. compliance
+# isolation), add a per-product override field at that point — until then
+# every product shares the platform default.
+
+products:
+  - slug: okta-one
+    repo: atko-bt/okta-one
+    namespace: okta-one
+    # primaryBranch omitted — okta-one ships from `main` (the platform default).
+    # The standard refs/heads/main → dev,  v*-rc tags → uat,  v* tags → prod
+    # convention applies. Set `primaryBranch:` here only if a product truly
+    # ships from a different branch (rare; we don't have an example yet).
+    # Single hostname `one.<env>.atko.ai` (apex `one.atko.ai` in prod).
+    # Frontend (Next.js) serves at `/`; api (FastAPI) is internal-only behind
+    # the frontend's Next.js rewrite for `/api/*`. Agent (LangGraph) is
+    # deployed to LangSmith and not exposed via this hostname.
+    publicSubdomain:
+      - one
+    # product-namespace chart: egress NP to udp-rag mcp-server pods on :8080/:8090.
+    # Required for okta-one-agent skill MCP load against in-cluster
+    # udp-rag-retrieval.udp-rag.svc.cluster.local (Studio chat → agent path).
+    # Pair with udp-rag ingress NP + retrieval additionalAllowedNamespaces.
+    egressToUdpRagMcp: true
+    nonprodAccountId: "814562774165"   # dev + UAT clusters live here (BTI-1545)
+    prodAccountId: "334360387253"      # prod cluster lives here (BTI-1545)
+    secretsPrefix: okta-one
+    # Independent per-component release tracks (DPE-567 frontend, DPE-654
+    # api + agent). A `<prefix>v*` tag builds + deploys ONLY that prefix's
+    # services; the others stay pinned at their last-deployed image. ADDITIVE —
+    # a bare `v*` tag is unaffected and still ships ALL services as a full
+    # release snapshot, and dev (merge-to-main) is unaffected entirely.
+    #
+    # The point is decoupling eval exposure: a small UI or API change can
+    # promote to UAT/prod without dragging the in-flight agent on `main`
+    # through evals, and vice versa.
+    #
+    # `services:` names must match ci.yaml service names (→ okta-one-<name>
+    # Application / okta-one/<name> ECR).
+    #
+    # NOTE (DPE-654): a scoped deploy deliberately SKIPS `update-ci-ref` and the
+    # SDET postsync suite — see the componentTags schema docs above. So a scoped
+    # ship is eval-free, and any ci.yaml CONFIG change still needs a full bare
+    # `v*` release to take effect.
+    #
+    # It is NOT, however, strictly image-only: `type: job` services (okta-one's
+    # `migrations`) are never scoped out, so a scoped release still runs any
+    # changed DB migration. Without that, an `api-v*` release carrying a schema
+    # change would deploy new code against the old schema — the scope filter runs
+    # before change detection, so the migration would be silently skipped.
+    componentTags:
+      - prefix: ui-
+        services: [frontend]
+      - prefix: api-
+        services: [api]
+      - prefix: agent-
+        services: [agent]
+    # AWS AppConfig feature flags (DPE-437). Own Application per slug.
+    appconfig:
+      application: okta-one
+      profiles:
+        flags: okta-one-flags
+    # Namespace-scoped SecretStore (DPE-493). Per-env IAM role the ESO
+    # controller assumes (sts:AssumeRole) to sync this namespace's secrets.
+    # Presence of an env's roleArn flips that env from the shared
+    # ClusterSecretStore to a namespace SecretStore (appset-plugin sets the
+    # ExternalSecret kind; the product-namespace chart renders the store).
+    # Role covers the union of okta-one's reads (…/okta-one/* + langchain
+    # ai-agents-redis-url). ARNs verified on DPE-493 (dev/uat 814562774165,
+    # prod 334360387253).
+    secretStore:
+      roleArn:
+        # DPE-493 namespace-scoped store roles (per-env, per-account CMK).
+        dev:  arn:aws:iam::814562774165:role/platform-pipeline-eso-okta-one-dev
+        uat:  arn:aws:iam::814562774165:role/platform-pipeline-eso-okta-one-uat
+        prod: arn:aws:iam::334360387253:role/platform-pipeline-eso-okta-one-prod
+    # Logical databases on okta-one's Aurora cluster (SRE-provisioned per
+    # BTI-1545). All entries are PEERS — `agent` is the runtime DB only
+    # because it carries `runtime: true`, not because it outranks the
+    # others. Both share one Aurora cluster (same host per env); they
+    # differ only by IAM user / DB name. The appset-plugin resolves
+    # ci.yaml `database: <key>` references against this map for both the
+    # runtime (ai-agent chart) and migration (migration-job chart) paths.
+    #
+    #   agent:      the LangGraph runtime DB (runtime: true). Per dev-team
+    #               confirmation 2026-06-08, alembic-managed app schema
+    #               (skill_router/skill_config views), LangGraph checkpoint
+    #               state, and the agent's psycopg pool all coexist here,
+    #               authenticating as the `agent` user. (The
+    #               `langgraph_config` user/DB SRE also provisioned is
+    #               legacy carry-over and unused.)
+    #   middleware: app-tier DB for services needing a schema decoupled
+    #               from the agent runtime (e.g. the feedback table).
+    #
+    # serviceAccountName on `middleware` → okta-one-api-sa (MiddlewareApp PIA).
+    # Agent migrations default to okta-one-agent-sa (AgentApp PIA).
+    # See docs/sre-asks/okta-one-middleware-db-iam-auth.md for verification.
+    #
+    # ┌─ TRANSITIONAL DUAL-WRITE ─────────────────────────────────────────┐
+    # │ The legacy `langgraphRdsHost*` / `langgraphRdsDbUser` /            │
+    # │ `langgraphRdsDbName` / `additionalDatabases` fields below are kept │
+    # │ ALONGSIDE the unified `databases:` map ONLY during the appset-     │
+    # │ plugin cutover. An OLD plugin pod (pre-symmetry code) reads the    │
+    # │ legacy fields; the NEW plugin prefers `databases:`. Both resolve   │
+    # │ to identical runtime DB values, so services never break no matter  │
+    # │ the push/restart order. DELETE this legacy block once every        │
+    # │ appset-plugin replica is running the symmetric code (Phase E).     │
+    # └───────────────────────────────────────────────────────────────────┘
+    langgraphRdsHostDev: "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+    langgraphRdsHostUat: "okta-one-uat.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+    langgraphRdsHostProd: "okta-one-prod.cluster-cj0yaqwqkmuj.us-west-2.rds.amazonaws.com"
+    langgraphRdsDbUser: "agent"
+    langgraphRdsDbName: "agent"
+    additionalDatabases:
+      middleware:
+        hostDev:  "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostUat:  "okta-one-uat.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostProd: "okta-one-prod.cluster-cj0yaqwqkmuj.us-west-2.rds.amazonaws.com"
+        user:     "middleware"
+        name:     "middleware"
+    # ── End transitional dual-write block ──────────────────────────────
+    databases:
+      agent:
+        runtime: true
+        hostDev:  "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostUat:  "okta-one-uat.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostProd: "okta-one-prod.cluster-cj0yaqwqkmuj.us-west-2.rds.amazonaws.com"
+        user:     "agent"
+        name:     "agent"
+      middleware:
+        hostDev:  "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostUat:  "okta-one-uat.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostProd: "okta-one-prod.cluster-cj0yaqwqkmuj.us-west-2.rds.amazonaws.com"
+        user:     "middleware"
+        name:     "middleware"
+        # Migration Job SA: api-sa's PIA → MiddlewareApp-{env} grants
+        # rds-db:connect on user `middleware` on all envs (2026-07-06).
+        serviceAccountName: okta-one-api-sa
+    # okta-one runs on the shared agents-platform NodePool. No GPU /
+    # oversized-memory / compliance / architecture / scaling triggers warrant
+    # a dedicated pool for the FY27 launch. Re-evaluate post-onboarding if
+    # workload characteristics diverge from other shared-pool products.
+    # Sandbox namespaces (okta-one-pr-*) call the dev agent on port 8000
+    # cross-namespace. This flag emits:
+    #   - product-namespace ingress NP (sandbox: "true" label selector)
+    #   - ai-agent AuthZ prefix rule on the LangGraph agent (dev only;
+    #     appset-plugin → allowedNamespacePrefixes: okta-one-pr-)
+    # Optional override: sandboxIngressNamespacePrefix (default: {slug}-pr-)
+    acceptsSandboxIngress: true
+    tier: shared-latency
+    # The dedicated AI-agent NodePool SRE provisioned in `bt-sre-platform-pipeline`
+    # is named `ai-agents` (m7g/m8g, on-demand only, taint `ai-agents=true:NoSchedule`).
+    # If SRE renames this to a more product-agnostic identifier later, update here.
+    nodePool: ai-agents
+    # Opt okta-one into per-PR Storybook previews (DPE-485). Emits
+    # sensor-storybook-deploy + sensor-storybook-destroy from agents-platform-sensor.
+    # DEV ONLY until BTI-1955 (ECR repo, IAM role, DNS wildcard) is delivered for UAT/prod.
+    storybook:
+      sensorEnabled: true
+    # ResourceQuota sized to fit within the SRE-provisioned NodePool limits
+    # in `bt-sre-platform-pipeline/k8s/base/karpenter/`:
+    #   ai-agents pool: 256 cpu / 1Ti memory  (m7g/m8g, on-demand)
+    #   default pool:   120 cpu / 480 GiB     (general workload)
+    # Combined per-cluster ceiling: 376 cpu / ~1.46 Ti.
+    #
+    # Sized for okta-one/cicd/ci.yaml HPA ceilings (PR #609) + ~10% headroom.
+    # api maxReplicas>=50 trips appset-plugin heavy profile (4Gi/6Gi), same as
+    # langgraph agent — quota math uses heavy for api when max>=50.
+    #
+    #   dev  agent@10 + api@50 + fe@5  → ~43 cpu / ~255Gi req, ~279 / ~441Gi lim
+    #        → requests 50/288Gi, limits 320/512Gi
+    #   uat  agent@50 + api@50 + fe@5  → ~71 cpu / ~424Gi req, ~455 / ~729Gi lim
+    #        → requests 80/480Gi, limits 512/832Gi
+    #   prod agent@100 + api@100 + fe@10 (both heavy) → ~142 cpu / ~848Gi req,
+    #        ~910 / ~1458Gi lim → requests 160/960Gi, limits 1100/1664Gi
+    #
+    # Karpenter schedules on *requests*. Per-cluster ai-agents NodePool is
+    # 256 cpu / 1Ti. okta-one alone fits; okta-one+studio+udp-rag *request
+    # quota* sum on prod can exceed 1Ti (~1200Gi) — Path B (raise NodePool
+    # memory) if those products actually approach their caps together.
+    #
+    # These are CAPS, not allocations. Actual usage flexes via HPA / KEDA up
+    # to the cap.
+    quotas:
+      # Raised 2026-08-03 for api base min=10/max=50 (heavy) after PR #609 —
+      # prior 60 cpu limits hard-pegged at the 10-api floor (~58.8 used).
+      dev:
+        requests:
+          cpu: "50"
+          memory: 288Gi
+        limits:
+          cpu: "320"
+          memory: 512Gi
+        pods: "150"
+      uat:
+        requests:
+          cpu: "80"
+          memory: 480Gi
+        limits:
+          cpu: "512"
+          memory: 832Gi
+        pods: "300"
+      prod:
+        requests:
+          cpu: "160"
+          memory: 960Gi
+        limits:
+          cpu: "1100"
+          memory: 1664Gi
+        pods: "500"
+
+
+  - slug: okta-one-studio
+    # Studio is a sub-product living in a subdirectory of the okta-one repo
+    # (turbo monorepo: Studio/apps/web + Studio/apps/api). The `path:` field
+    # tells the appset-plugin to fetch cicd/ci.yaml from `Studio/cicd/ci.yaml`
+    # rather than the repo root. Shared-repo fan-out is NOT a Sensor path
+    # glob: the root-slug Sensor fires agents-pipeline-push-router /
+    # agents-pipeline-pr-router, which apply siblingPaths (Studio/ → this
+    # product; everything else → okta-one) plus deployIgnorePaths (e.g.
+    # .github/, config/feature-flags/) before submitting per-product CD/CI.
+    repo: atko-bt/okta-one
+    path: Studio
+    # Tag namespace prefix — prevents collision with okta-one's plain-semver
+    # tags. Studio cuts releases as `studio-v1.0.1` (prod) and
+    # `studio-v1.0.1-rc01` (uat); okta-one keeps unprefixed `v1.0.1` /
+    # `v1.0.1-rc01`. Without this, an okta-one tag push would fire studio's
+    # UAT/prod pipeline (and vice versa) since both products live in the
+    # same repo.
+    tagPrefix: studio-
+    # SRE onboarding asks met (ECR repos incl. per-service api-cache/web-cache,
+    # SM secrets populated, PIAs + IAM, ACM cert + DNS, Kyverno exception — see
+    # docs/sre-asks/okta-one-studio-onboarding.md + the dev-secrets handoff).
+    # Sensor enabled so the CD pipeline builds + pushes images on Studio pushes.
+    # (Remaining RAG-secret cross-account KMS fix is non-blocking for boot.)
+    sensor:
+      enabled: true
+    # Shares okta-one's deploy webhook (same SM key + Slack channel).
+    slack:
+      webhookSlug: okta-one
+    namespace: okta-one-studio
+    # Splunk log routing (BOT-540). The Splunk OTEL collector (bto-eks-observability)
+    # routes a namespace's container logs to a dedicated index via the
+    # `splunk.com/index` annotation the product-namespace chart stamps onto the
+    # Namespace; unannotated namespaces fall through to the collector's default
+    # index (`tdi-ai-okta-one-<env>`). Per-env map (like secretStore.roleArn),
+    # following the okta-one convention of a `-<env>` index suffix. Omitting an
+    # env leaves it on the default index; an env listed here must have its index
+    # created AND the Splunk HEC token authorized for it, or events to that index
+    # are dropped/rerouted rather than landing. dev + uat indexes exist (1TB /
+    # 1yr, BOT-540); the prod index (`tdi-ai-okta-one-studio-prod`) must be
+    # created + HEC-authorized before Studio ships to the prod cluster.
+    splunkIndex:
+      dev:  tdi-ai-okta-one-studio-dev
+      uat:  tdi-ai-okta-one-studio-uat
+      prod: tdi-ai-okta-one-studio-prod
+    # product-namespace chart: egress NP to udp-rag mcp-server pods on :8080/:8090.
+    # Required for in-cluster MCP registration URLs; legacy ALB path uses port 80.
+    egressToUdpRagMcp: true
+    # Hostname pattern: studio.one.<env>.atko.ai (apex studio.one.atko.ai in prod).
+    # Slots under the existing `one.<env>.atko.ai` zone okta-one's frontend
+    # already uses, so SRE only needs to add a CNAME/A record for `studio.one`
+    # plus an ACM cert that covers `*.one.<env>.atko.ai` (or a SAN-style cert
+    # listing the new hostname explicitly).
+    publicSubdomain:
+      - studio.one
+    nonprodAccountId: "814562774165"
+    prodAccountId: "334360387253"
+    secretsPrefix: okta-one-studio
+    # AWS AppConfig feature flags (DPE-437). Separate slug → its OWN Application
+    # (not shared with okta-one). Studio is the pilot consumer (DPE-461).
+    appconfig:
+      application: okta-one-studio
+      profiles:
+        flags: okta-one-studio-flags
+    # Namespace-scoped SecretStore (DPE-493) — see okta-one entry for the full
+    # rationale. Role covers …/okta-one-studio/* + langchain ai-agents-redis-url.
+    secretStore:
+      roleArn:
+        dev:  arn:aws:iam::814562774165:role/platform-pipeline-eso-okta-one-studio-dev
+        uat:  arn:aws:iam::814562774165:role/platform-pipeline-eso-okta-one-studio-uat
+        prod: arn:aws:iam::334360387253:role/platform-pipeline-eso-okta-one-studio-prod
+    # Studio shares the okta-one Aurora cluster and connects as the same
+    # `agent` IAM user / `agent` DB. SRE confirmed: studio-api joins the
+    # existing okta-one-AgentApp Pod Identity grant rather than getting a
+    # new RDS user. studio-web does NOT touch the DB. Single runtime DB —
+    # studio owns no migrations of its own (the agent DB schema, including
+    # studio's tables, is migrated by the okta-one product's db/ Jobs).
+    #
+    # TRANSITIONAL DUAL-WRITE (see okta-one entry above for full rationale):
+    # legacy langgraphRds* fields kept alongside `databases:` only during the
+    # appset-plugin cutover. Old plugin reads legacy; new plugin prefers
+    # `databases:`. Identical values, safe in any order. DELETE after Phase E.
+    langgraphRdsHostDev: "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+    langgraphRdsHostUat: "okta-one-uat.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+    langgraphRdsHostProd: "okta-one-prod.cluster-cj0yaqwqkmuj.us-west-2.rds.amazonaws.com"
+    langgraphRdsDbUser: "agent"
+    langgraphRdsDbName: "agent"
+    # ── End transitional dual-write block ──────────────────────────────
+    databases:
+      agent:
+        runtime: true
+        hostDev:  "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostUat:  "okta-one-uat.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+        hostProd: "okta-one-prod.cluster-cj0yaqwqkmuj.us-west-2.rds.amazonaws.com"
+        user:     "agent"
+        name:     "agent"
+    tier: shared-latency
+    nodePool: ai-agents
+    # Studio's quotas start tighter than okta-one's — exploratory product,
+    # not on the FY27 launch path. Bump per env if usage warrants.
+    #
+    # Dev limits.cpu raised 2026-06-25: 2× api (pgbouncer sidecar + Istio) +
+    # 2× web (Istio) ≈ 18 CPU at steady state; Argo Rollout maxSurge adds one
+    # extra pod (~3 CPU) during deploys, which exceeded the prior 20 CPU cap.
+    quotas:
+      dev:
+        requests:
+          cpu: "20"
+          memory: 30Gi
+        limits:
+          cpu: "40"
+          memory: 60Gi
+        pods: "60"
+      uat:
+        requests:
+          cpu: "20"
+          memory: 40Gi
+        limits:
+          cpu: "40"
+          memory: 80Gi
+        pods: "100"
+      prod:
+        requests:
+          cpu: "40"
+          memory: 80Gi
+        limits:
+          cpu: "80"
+          memory: 160Gi
+        pods: "200"
+
+
+  - slug: udp-rag
+    repo: atko-bt/rag-infra
+    namespace: udp-rag
+    publicSubdomain:
+      - udp-rag
+    nonprodAccountId: "814562774165"
+    prodAccountId: "334360387253"
+    secretsPrefix: udp-rag
+    # AWS AppConfig feature flags (DPE-437). udp-rag uses manual ArgoCD
+    # Applications (not the services-appset), so these names are threaded via
+    # k8s/overlays/tooling/manages-{dev,uat,prod}/ under DPE-456, not here.
+    appconfig:
+      application: udp-rag
+      profiles:
+        flags: udp-rag-flags
+    # Namespace-scoped SecretStore (DPE-493) — see okta-one entry for the full
+    # rationale. Role covers …/udp-rag/*. NOTE: udp-rag's ExternalSecrets are
+    # rendered via the manually-authored manages-{dev,uat,prod}/udp-rag-apps.yaml
+    # + oktaone-mcp-apps.yaml AppSets (not the services-appset), so their
+    # secretStoreRef.kind is set there directly — this block drives the
+    # product-namespace SecretStore object only.
+    secretStore:
+      roleArn:
+        dev:  arn:aws:iam::814562774165:role/platform-pipeline-eso-udp-rag-dev
+        uat:  arn:aws:iam::814562774165:role/platform-pipeline-eso-udp-rag-uat
+        prod: arn:aws:iam::334360387253:role/platform-pipeline-eso-udp-rag-prod
+    # UDP RAG uses a BYO Helm chart (rag-infra/k8s/charts/rag-platform/).
+    # ArgoCD Applications are manually authored in
+    # k8s/overlays/tooling/manages-{dev,uat,prod}/ (DPE-380), not generated
+    # by the services-appset. The sensor is disabled until the multi-repo
+    # sensor extension (DPE-381) is complete — rag-infra is the chart repo;
+    # the 5 image repos below. oktaone-mcp-server is the canonical repo for
+    # ALL MCP server services (retrieval, kendra, kendra-v2, servicenow,
+    # websearch, workday) — replaces deprecated rag-retrieval.
+    #
+    # Multi-repo CI: rag-infra is the BYO chart repo and does not build images.
+    # The 5 image-producing repos are listed in additionalRepos below.
+    # The sensor watches those repos for pushes and fires kaniko builds.
+    # ArgoCD syncs rag-infra directly via the manually authored Applications
+    # in k8s/overlays/tooling/manages-{dev,uat,prod}/ (DPE-380).
+    sensor:
+      enabled: true
+    # DPE-680 — deploy notifications enabled 2026-09-21. SRE created
+    # ai-platform-internal-tooling/slack/deploy-webhook-udp-rag in tooling SM
+    # (webhook for #tdi-ai-alerts-udp-rag, via the TDI-DevProd-BobTheBot app).
+    # Own webhookSlug (defaults to slug) rather than sharing okta-one's, so UDP
+    # deploys land in their own channel. If this secret is ever removed, set
+    # enabled: false again — the agents-platform-pipeline-secrets ExternalSecret
+    # fails sync without it and leaves that ArgoCD Application Degraded.
+    slack:
+      enabled: true
+    additionalRepos:
+      - atko-bt/rag-connectors
+      - atko-bt/rag-connector-processor
+      - atko-bt/rag-embedding
+      - atko-bt/rag-kg-builder
+      - atko-bt/oktaone-mcp-server
+    tier: shared-latency
+    nodePool: ai-agents
+    # Quotas sized for 5 runtime Deployments + ~15 connector CronJobs.
+    # Pending confirmation from UDP team (Aviral Shukla) on exact resource
+    # requirements — tune after first deploy once real usage metrics are
+    # available (DPE-359). nodePool also pending Aviral confirmation.
+    quotas:
+      dev:
+        requests:
+          cpu: "20"
+          memory: 40Gi
+        limits:
+          cpu: "40"
+          memory: 80Gi
+        pods: "100"
+      uat:
+        requests:
+          cpu: "40"
+          memory: 80Gi
+        limits:
+          cpu: "80"
+          memory: 160Gi
+        pods: "150"
+      prod:
+        requests:
+          cpu: "80"
+          memory: 160Gi
+        limits:
+          cpu: "160"
+          memory: 320Gi
+        pods: "300"
+
+  # ---------------------------------------------------------------------------
+  # Revenue AI (DPE-685)
+  # ---------------------------------------------------------------------------
+  # Single deployable service: `api` (FastAPI + uvicorn, port 8001, ai-agent
+  # chart, no `connections`). Deliberately minimal — the product owner
+  # (Alex Goryainov) confirmed scope on 2026-09-28:
+  #
+  #   - `frontend/` is NOT deployable. It is published to npm Artifactory as
+  #     `@okta-tdi-eng/revai` for okta-one to consume; `frontend/apps/web` is
+  #     local-dev only. So no frontend Application and no revenue-ai/frontend
+  #     ECR repo.
+  #   - `backend/` is out of scope (no source, no Dockerfile yet).
+  #
+  # No `databases`/`langgraphRdsHost*`/`secretStore`/`appconfig` blocks: the api
+  # has no DB, cache or LangGraph runtime (its deps are fastapi + uvicorn +
+  # the repo's shared `common` package only). Add them when that changes —
+  # each one is additive and independently optional.
+  - slug: revenue-ai
+    repo: atko-bt/revenue-ai
+    namespace: revenue-ai
+    # SENSOR DELIBERATELY OFF — flip to true only once the ECR repos exist.
+    # Omitting `sensor` entirely means ENABLED (agents-platform-sensor's
+    # _helpers.tpl defaults to true unless an explicit bool is set), which would
+    # fire a CD pipeline on the next push to a product whose
+    # revenue-ai/api + revenue-ai/api-cache repos SRE has not created yet
+    # (BTI-2089, still pending as of 2026-10-01) — every run would fail at the
+    # kaniko push with a confusing error rather than a clear "not onboarded yet".
+    #
+    # IMPORTANT: this only stops the PIPELINE. It does NOT stop ApplicationSet
+    # generation — the appset-plugin enumerates every product that has a `repo`
+    # and a reachable cicd/ci.yaml (`_fetch_all_products_params` skips only on
+    # missing repo / missing ci.yaml; there is no sensor gate). revenue-ai's
+    # ci.yaml is merged, so Applications are generated as soon as this entry
+    # lands — which is why the versions.yaml bootstrap pins below are REQUIRED,
+    # not optional: with ECR_BOOTSTRAP_ENABLED=false and no pin,
+    # `bootstrapImageTag` resolves to "" and the ai-agent chart's
+    # `required "image.tag must be set"` (_helpers.tpl:69) fails the render,
+    # leaving the Application in ComparisonError with zero pods.
+    sensor:
+      enabled: false
+    # Slack deploy notifications OFF for the same reason. This ALSO defaults to
+    # enabled ("not explicitly false" — agents-platform-pipeline-secrets'
+    # slackEnabled helper), which would render an ExternalSecret for
+    # ai-platform-internal-tooling/slack/deploy-webhook-revenue-ai. SRE has not
+    # provisioned that webhook, so the secret would never resolve and its
+    # Argo CD Application would sit Degraded. Turn on once a webhook exists, or
+    # set `webhookSlug` to share an existing channel's.
+    slack:
+      enabled: false
+    # Hostname prefix. MUST match the actual ingress host, because platform
+    # provisioning (certs/DNS asks, hostname rendering for services that do not
+    # override) reads THIS value — a per-service `subdomain:` in ci.yaml only
+    # redirects that one Application's ingress and does not correct registry
+    # consumers. revenue-ai's only service sets `subdomain: api.revai`, so the
+    # registry must say `api.revai` too or we would provision `revai.*` while the
+    # workload serves `api.revai.*`.
+    #
+    # Note `api.revai` is a TWO-label prefix → api.revai.dev.atko.ai /
+    # api.revai.uat.atko.ai / api.revai.atko.ai. A `*.dev.atko.ai` wildcard ACM
+    # cert does NOT cover that depth; the cert + DNS ask for these names is a
+    # separate SRE request, not part of BTI-2089.
+    publicSubdomain:
+      - api.revai
+    nonprodAccountId: "814562774165"   # dev + uat clusters
+    prodAccountId: "334360387253"      # prod cluster
+    secretsPrefix: revenue-ai
+    # No secrets consumed at boot today (confirmed with Alex). SRE will create
+    # the ai-platform-internal/<env>/revenue-ai/* paths unpopulated so adding
+    # one later is not a second round-trip.
+    tier: shared-latency
+    nodePool: ai-agents
+    # Quotas DERIVED from the rendered per-pod resources, not guessed.
+    #
+    # `_resource_profile` (appset-plugin/main.py) evaluates EACH ENV
+    # independently against that env's maxReplicas, and ci.yaml sets
+    # compute.overrides dev 5 / uat 10 / prod 50. The thresholds are
+    # heavy >= 50 and standard >= 10, and the api has no `langgraph`
+    # connection, so:
+    #
+    #   dev  (max  5) → standard     uat (max 10) → standard
+    #   prod (max 50) → heavy
+    #
+    # Per pod, main container + Istio sidecar (~100m/128Mi req, 2000m/1Gi lim):
+    #   standard  req ~200m / 2.13Gi   lim ~4 cpu / 3.5Gi   (2Gi / 2560Mi main)
+    #   heavy     req ~200m / 4.13Gi   lim ~4 cpu / 7Gi     (4Gi / 6Gi main)
+    # Then +25% for Argo Rollouts canary surge:
+    #
+    #   env   profile   maxReplicas  pods@surge   requests          limits
+    #   dev   standard       5            6        1.2 cpu /  13Gi   25 cpu /  22Gi
+    #   uat   standard      10           12        2.5 cpu /  27Gi   50 cpu /  44Gi
+    #   prod  heavy         50           62       12.5 cpu / 258Gi  250 cpu / 438Gi
+    #
+    # Values below round those up. All three envs keep roughly 2x the
+    # profile-need so a later maxReplicas bump (dev/uat flipping to heavy,
+    # or prod adding a frontend service) does not immediately require a
+    # quota PR. Prod memory is the large term: 62 pods × 4.13Gi ≈ 258Gi,
+    # so 512Gi request / 868Gi limit. CPU was already ~1.6x (20 vs 12.5).
+    #
+    # The original draft (prod 40 cpu / 80Gi) would have had the ResourceQuota
+    # reject pods well before the HPA reached its ceiling — the quota, not the
+    # HPA, would have been the real limit.
+    quotas:
+      dev:
+        requests:
+          cpu: "4"
+          memory: 32Gi
+        limits:
+          cpu: "32"
+          memory: 56Gi
+        pods: "30"
+      uat:
+        requests:
+          cpu: "8"
+          memory: 64Gi
+        limits:
+          cpu: "64"
+          memory: 112Gi
+        pods: "50"
+      prod:
+        requests:
+          cpu: "20"
+          memory: 512Gi
+        limits:
+          cpu: "300"
+          memory: 868Gi
+        pods: "120"
+
+  # Future product entries follow the same schema. New products default to
+  # the shared latency pool unless they hit a dedicated-pool trigger.
+  #
+  # Standard new product (default — shared latency):
+  # - slug: <product-2>
+  #   repo: atko-bt/<product-2>
+  #   namespace: <product-2>
+  #   publicSubdomain:
+  #     - <product-2>
+  #   nonprodAccountId: "814562774165"
+  #   prodAccountId: "334360387253"
+  #   secretsPrefix: <product-2>
+  #   tier: shared-latency
+  #   nodePool: agents-platform
+  #   quotas:
+  #     dev:  { ... }
+  #     uat:  { ... }
+  #     prod: { ... }

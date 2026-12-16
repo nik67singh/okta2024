@@ -1,0 +1,41 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored —
+# never commit real VPC/subnet IDs.
+#
+# The values below are the ones already proven by the Locust deployment in
+# tdi-sdet-ia (account 020125249763 / okta-bt-ia-devprod-cicd, us-west-2).
+
+aws_region = "us-west-2"
+
+vpc_id = "vpc-XXXXXXXXXXXXXXXXX"
+
+public_subnet_ids = [
+  "subnet-XXXXXXXXXXXXXXXXX",
+  "subnet-XXXXXXXXXXXXXXXXX",
+]
+
+ecs_subnet_ids = [
+  "subnet-XXXXXXXXXXXXXXXXX",
+  "subnet-XXXXXXXXXXXXXXXXX",
+]
+
+# The VPN lock. This is the spike's only access control — no SSO yet.
+allowed_cidr_blocks = ["172.24.0.0/16"]
+
+cicd_role_arn = "arn:aws:iam::XXXXXXXXXXXX:role/github-runner-oidc-role"
+
+# Optional native Performance execution; history/report access is independent.
+# Provision two distinct raw SecretString bearer tokens outside Terraform/state.
+# Set the matching portal_secret_arn on each runner stack, and allow ONLY this
+# portal's task_security_group_id on their master listener. See README rollout.
+# CI uses repository variable PORTAL_LOCUST_RUNNERS with this map as JSON.
+# locust_runners = {
+#   external_cs = {
+#     url        = "http://master.locust-external-cs.internal:8089"
+#     secret_arn = "arn:aws:secretsmanager:us-west-2:XXXXXXXXXXXX:secret:tdi-locust-portal-external-cs-XXXXXX"
+#   }
+#   okta_one = {
+#     url        = "http://master.locust-okta-one.internal:8089"
+#     secret_arn = "arn:aws:secretsmanager:us-west-2:XXXXXXXXXXXX:secret:tdi-locust-portal-okta-one-XXXXXX"
+#   }
+# }
+locust_runners = {}

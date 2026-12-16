@@ -1,0 +1,36 @@
+{
+  "name": "open-agent-platform",
+  "author": "LangChain",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "turbo:command": "turbo",
+    "format": "turbo format",
+    "lint": "turbo lint",
+    "lint:fix": "turbo lint:fix",
+    "backend-local": "bash scripts/local/start-backend-local.sh",
+    "frontend-local": "bash scripts/local/start-frontend-local.sh",
+    "storybook": "yarn workspace @open-agent-platform/web storybook",
+    "storybook:build": "yarn workspace @open-agent-platform/web storybook:build"
+  },
+  "devDependencies": {
+    "@storybook/nextjs": "10.5.10",
+    "turbo": "^2.5.0",
+    "typescript": "^5"
+  },
+  "packageManager": "yarn@3.5.1",
+  "dependencies": {
+    "react-hook-form": "^7.56.3"
+  },
+  "resolutions": {
+    "fast-xml-parser": "5.8.0",
+    "flatted": ">=3.4.2",
+    "minimatch": ">=9.0.7",
+    "path-to-regexp": ">=8.4.0",
+    "@okta/odyssey-react-mui@^1.64.0": "patch:@okta/odyssey-react-mui@npm%3A1.67.0#./.yarn/patches/@okta-odyssey-react-mui-npm-1.67.0-d979b8fe4a.patch"
+  }
+}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: worker
+description: Generic headless worker Deployment for the internal AI agent platform. No Service, no ingress, no HTTP probes — designed for background processing workloads (queue consumers, sync jobs, permission workers). command/args override supported for placeholder-CMD images.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - worker
+  - background
+  - ai-platform

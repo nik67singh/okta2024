@@ -1,0 +1,26 @@
+# Dest-dev: weekly, not genai/prod cadence. Prod keeps base schedules
+# (gallery */15, model-settings hourly). Stagger so dest-dev OWUI is not
+# hit by all three at once. UTC Sunday morning.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openwebui-gallery-sync
+  namespace: litellm
+spec:
+  schedule: '0 6 * * 0'
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openwebui-gallery-skills-sync
+  namespace: litellm
+spec:
+  schedule: '20 6 * * 0'
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openwebui-model-settings-sync
+  namespace: litellm
+spec:
+  schedule: '40 6 * * 0'

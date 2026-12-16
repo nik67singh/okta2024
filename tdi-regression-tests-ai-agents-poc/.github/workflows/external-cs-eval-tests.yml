@@ -1,0 +1,236 @@
+name: External CS Eval Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Target environment'
+        required: true
+        default: 'dev'
+        options:
+          - dev
+          - uat
+      dataset:
+        type: choice
+        description: 'Evaluation dataset'
+        required: true
+        default: 'baseline'
+        options:
+          - baseline
+          - golden
+          - business
+      limit:
+        type: string
+        description: 'Number of questions to evaluate'
+        required: false
+        default: '20'
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+  # Reusable: called by external-cs-regression.yml (the orchestrator). Inputs mirror
+  # workflow_dispatch so `inputs.*` works for both triggers. Exposes the CloudFront
+  # report URL so the orchestrator can link it in one combined Slack message.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'dev'
+      dataset:
+        type: string
+        required: false
+        default: 'baseline'
+      limit:
+        type: string
+        required: false
+        default: '20'
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for the A2A eval report'
+        value: ${{ jobs.eval-test.outputs.report_url }}
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'uat' && 'External_CS_UAT_Credentials' || 'External_CS_DEV_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'dev' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: external_cs
+  TEST_CATEGORY: openevals_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: External_CS_Eval_A2A
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  eval-test:
+    name: "External CS Eval — ${{ inputs.dataset || 'baseline' }} (limit: ${{ inputs.limit || '20' }}) [${{ inputs.environment || 'dev' }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 30
+    outputs:
+      report_url: ${{ steps.publish_report.outputs.report_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          aws-config-data: ${{ secrets.aws_config_data }}
+          environment: ${{ inputs.environment || 'dev' }}
+          install-playwright: 'true'
+          aws-profile: ${{ env.AWS_PROFILE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          DATASET="${{ inputs.dataset || 'baseline' }}"
+          LIMIT="${{ inputs.limit || '20' }}"
+          REPORT_HTML="${TEST_REPORT_NAME}_${TEST_ENV}_${DATASET}_${TEST_TIMESTAMP}.html"
+          # Enhanced consolidated report written by ConsolidatedEvalReport in the
+          # test (default filename eval_report_<bot>.html). This is the one we publish;
+          # REPORT_HTML (pytest-html) is kept only as a raw secondary artifact.
+          EVAL_REPORT="eval_report_external_cs.html"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "DATASET=${DATASET}" >> $GITHUB_ENV
+          echo "LIMIT=${LIMIT}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}" >> $GITHUB_ENV
+          echo "EVAL_REPORT=${EVAL_REPORT}" >> $GITHUB_ENV
+
+          echo "Report: ${REPORT_HTML} | Dataset: ${DATASET} | Limit: ${LIMIT}"
+
+      - name: Notify Slack — test starting
+        if: env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":info-circle: Running External CS A2A Eval [${TEST_ENV}] — dataset: ${DATASET}, limit: ${LIMIT}. ${RUN_URL}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}"
+        continue-on-error: true
+
+      - name: Run eval tests
+        shell: bash
+        run: |
+          mkdir -p reports
+          python -m pytest \
+            bot_tests/external_cs/openevals/test_eval_correctness.py::test_multi_evaluator \
+            --dataset="${DATASET}" \
+            --limit="${LIMIT}" \
+            -v -s \
+            --html="reports/${REPORT_HTML}" \
+            --self-contained-html \
+            2>&1 | tee reports/eval_test.log
+
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/external_cs/openevals/test_eval_correctness.py
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Publish report to S3
+        if: always()
+        id: publish_report
+        uses: ./.github/actions/publish-report
+        with:
+          file: reports/${{ env.EVAL_REPORT }}
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-cs-eval-report
+          path: |
+            reports/${{ env.EVAL_REPORT }}
+            reports/${{ env.REPORT_HTML }}
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## External CS Eval Report — A2A Judge"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Dataset | \`${DATASET}\` |"
+            echo "| Limit | \`${LIMIT}\` |"
+            echo "| Timestamp | \`${TEST_TIMESTAMP}\` |"
+            echo "| Report (published) | \`${EVAL_REPORT}\` |"
+            if [ -n "${{ steps.publish_report.outputs.report_url }}" ]; then
+              echo "| CloudFront URL | [View report](${{ steps.publish_report.outputs.report_url }}) |"
+            else
+              echo "| CloudFront URL | _not generated_ |"
+            fi
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack — success
+        if: success() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":greentick: ${TEST_TIMESTAMP} External CS Eval [${TEST_ENV}] passed. Dataset: ${DATASET} | Limit: ${LIMIT}. <${{ steps.publish_report.outputs.report_url }}|View report> | ${RUN_URL}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}"
+        continue-on-error: true
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/${{ env.REPORT_HTML }}
+          logs: reports/eval_test.log
+          test-files: bot_tests/external_cs/openevals/test_eval_correctness.py
+          context: "This is the External CS A2A eval test — an LLM-judged evaluation of the bot's answers over a dataset of Q&A pairs."
+        continue-on-error: true
+
+      - name: Notify Slack — failure
+        if: failure() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":error: ${TEST_TIMESTAMP} External CS Eval [${TEST_ENV}] FAILED. Dataset: ${DATASET} | Limit: ${LIMIT}. <${{ steps.publish_report.outputs.report_url }}|View report> | ${RUN_URL}"
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi
+        continue-on-error: true

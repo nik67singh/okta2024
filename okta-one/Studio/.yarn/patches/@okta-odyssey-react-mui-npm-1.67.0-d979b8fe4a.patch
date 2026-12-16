@@ -1,0 +1,74 @@
+diff --git a/dist/cjs/ui-shell/SideNav/SideNav.cjs b/dist/cjs/ui-shell/SideNav/SideNav.cjs
+index 031ac03dbe041b834ddedf140e47a4c67145482a..bafd611a348f204ddb5079931b0e4777dec880ff 100644
+--- a/dist/cjs/ui-shell/SideNav/SideNav.cjs
++++ b/dist/cjs/ui-shell/SideNav/SideNav.cjs
+@@ -539,15 +539,14 @@ const SideNav = ({
+     }));
+   };
+   const sideNavExpandClickHandler = (0, _react.useCallback)(() => {
+-    setIsSideNavCollapsed(isSideNavCollapsed => {
+-      if (isSideNavCollapsed) {
+-        onExpand?.();
+-      } else {
+-        onCollapse?.();
+-      }
+-      return !isSideNavCollapsed;
+-    });
+-  }, [onCollapse, onExpand, setIsSideNavCollapsed]);
++    const nextIsCollapsed = !isSideNavCollapsed;
++    setIsSideNavCollapsed(nextIsCollapsed);
++    if (nextIsCollapsed) {
++      onCollapse?.();
++    } else {
++      onExpand?.();
++    }
++  }, [isSideNavCollapsed, onCollapse, onExpand, setIsSideNavCollapsed]);
+   const sideNavExpandKeyHandler = (0, _react.useCallback)(event => {
+     if (event?.key === "Enter" || event?.code === "Space") {
+       event.preventDefault();
+@@ -603,7 +602,7 @@ const SideNav = ({
+         isSideNavCollapsed: isSideNavCollapsed,
+         odysseyDesignTokens: odysseyDesignTokens,
+         ...(isSideNavCollapsed ? {
+-          inert: ""
++          inert: true
+         } : {}),
+         children: (0, _jsxRuntime.jsxs)(StyledOpacityTransitionContainer, {
+           isSideNavCollapsed: isSideNavCollapsed,
+diff --git a/dist/esm/ui-shell/SideNav/SideNav.js b/dist/esm/ui-shell/SideNav/SideNav.js
+index 3afd6e385e7706f084cf5565100df0dd20d6b720..2c4854df85bea18b78660573d6fba4c70a1606ac 100644
+--- a/dist/esm/ui-shell/SideNav/SideNav.js
++++ b/dist/esm/ui-shell/SideNav/SideNav.js
+@@ -532,15 +532,14 @@ const SideNav = ({
+     }));
+   };
+   const sideNavExpandClickHandler = useCallback(() => {
+-    setIsSideNavCollapsed(isSideNavCollapsed => {
+-      if (isSideNavCollapsed) {
+-        onExpand?.();
+-      } else {
+-        onCollapse?.();
+-      }
+-      return !isSideNavCollapsed;
+-    });
+-  }, [onCollapse, onExpand, setIsSideNavCollapsed]);
++    const nextIsCollapsed = !isSideNavCollapsed;
++    setIsSideNavCollapsed(nextIsCollapsed);
++    if (nextIsCollapsed) {
++      onCollapse?.();
++    } else {
++      onExpand?.();
++    }
++  }, [isSideNavCollapsed, onCollapse, onExpand, setIsSideNavCollapsed]);
+   const sideNavExpandKeyHandler = useCallback(event => {
+     if (event?.key === "Enter" || event?.code === "Space") {
+       event.preventDefault();
+@@ -596,7 +595,7 @@ const SideNav = ({
+         isSideNavCollapsed: isSideNavCollapsed,
+         odysseyDesignTokens: odysseyDesignTokens,
+         ...(isSideNavCollapsed ? {
+-          inert: ""
++          inert: true
+         } : {}),
+         children: _jsxs(StyledOpacityTransitionContainer, {
+           isSideNavCollapsed: isSideNavCollapsed,

@@ -1,0 +1,82 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Sources should match snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-1dq241z"
+  >
+    <svg
+      aria-hidden="true"
+      class="MuiSvgIcon-root MuiSvgIcon-fontSizeMedium css-i4bv87-MuiSvgIcon-root"
+      fill="none"
+      focusable="false"
+      viewBox="0 0 16 16"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        clip-rule="evenodd"
+        d="m13.952 1.956.045.046.046.045c.263.264.459.459.599.663a2.665 2.665 0 0 1 0 3.017c-.14.204-.336.4-.6.663l-.045.046-2.682 2.682-.02.02c-.379.379-.692.692-.968.926-.287.243-.577.44-.922.553a2.67 2.67 0 0 1-1.648 0c-.345-.113-.635-.31-.922-.553a15 15 0 0 1-.8-.759l.943-.942c.304.303.528.522.72.685.223.19.36.264.471.3.268.088.556.088.824 0 .111-.036.248-.11.471-.3.23-.195.505-.47.908-.873l2.682-2.682c.33-.33.428-.431.488-.52a1.33 1.33 0 0 0 0-1.509c-.06-.088-.159-.19-.488-.52-.329-.329-.43-.427-.52-.488a1.33 1.33 0 0 0-1.508 0c-.089.061-.19.16-.52.488l-.788.788a3.4 3.4 0 0 0-.48-.198 4 4 0 0 0-1.018-.19l1.343-1.342.046-.046c.263-.264.458-.459.662-.599a2.67 2.67 0 0 1 3.018 0c.204.14.4.335.663.6M9.748 5.355c.234.199.495.454.8.759l-.943.942a13 13 0 0 0-.72-.685c-.223-.19-.36-.264-.471-.3a1.33 1.33 0 0 0-.824 0c-.111.036-.248.11-.471.3-.23.195-.505.47-.908.873L2.944 10.51c-.329.33-.427.431-.488.52a1.33 1.33 0 0 0 0 1.509c.061.088.16.19.488.52.33.329.432.427.52.488a1.33 1.33 0 0 0 1.509 0c.089-.061.19-.16.52-.488l1.372-1.372q.223.113.48.198.5.16 1.018.19l-1.927 1.927-.046.045c-.263.264-.459.459-.663.6a2.67 2.67 0 0 1-3.017 0c-.204-.141-.4-.336-.663-.6l-.045-.046-.046-.045c-.264-.263-.459-.459-.599-.663a2.67 2.67 0 0 1 0-3.017c.14-.204.336-.4.6-.663l.045-.046 3.266-3.266.02-.02c.379-.379.692-.692.968-.926.286-.243.576-.44.922-.553a2.67 2.67 0 0 1 1.648 0c.345.113.635.31.922.553"
+        fill="currentColor"
+        fill-rule="evenodd"
+      />
+    </svg>
+    <span
+      class="MuiTypography-root MuiTypography-subtitle2 css-ati914-MuiTypography-root"
+      tabindex="-1"
+    >
+      Referenced from 
+      <span
+        style="position: relative; display: inline-block; text-decoration: underline; cursor: pointer;"
+      >
+        1 source
+      </span>
+    </span>
+    <div
+      id=":r0:"
+      popover="manual"
+      style="position: fixed; inset: auto; transform: translateX(-50%) translateY(calc(-100% - 8px)); background-color: rgb(39, 39, 39); color: rgb(255, 255, 255); border-radius: 6px; padding: 0.85714286rem; min-width: max-content; width: fit-content; overflow: visible;"
+    >
+      <div
+        class="MuiBox-root css-1j6rcnx"
+      >
+        <a
+          class="MuiTypography-root MuiTypography-monochrome MuiLink-root MuiLink-underlineAlways css-1ps4owl-MuiTypography-root-MuiLink-root"
+          href="https://example.okta.com/docs/pto-policy"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          PTO Policy
+          <span
+            class="MuiBox-root css-ty8jgw"
+          >
+            Opens in a new tab
+          </span>
+          <span
+            class="Link-indicator"
+            role="presentation"
+          >
+            <svg
+              aria-hidden="true"
+              class="MuiSvgIcon-root MuiSvgIcon-fontSizeMedium css-i4bv87-MuiSvgIcon-root"
+              fill="none"
+              focusable="false"
+              viewBox="0 0 16 16"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                clip-rule="evenodd"
+                d="m5.529 9.529 6.861-6.862H6.667V1.333h6.815c.08 0 .174 0 .258.007.097.008.235.028.38.102a1 1 0 0 1 .438.437c.074.146.094.284.102.381.007.084.007.178.007.258v6.815h-1.334V3.61l-6.862 6.862zm5.163 3.827V8.124l1.333-1.361v7.926H1.349V3.977h7.886L7.874 5.311H2.683v8.045z"
+                fill="currentColor"
+                fill-rule="evenodd"
+              />
+            </svg>
+          </span>
+        </a>
+      </div>
+      <div
+        style="position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); width: 0px; height: 0px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid rgb(39, 39, 39);"
+      />
+    </div>
+  </div>
+</DocumentFragment>
+`;

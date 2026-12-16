@@ -1,0 +1,76 @@
+# =============================================================================
+# ARGO CI CONTAINER IMAGE (BT-DEVPROD-AI-PLATFORM-INTERNAL)
+# =============================================================================
+# Pre-built container image for Argo Workflows CI/CD pipelines.
+# Uses Wolfi apk packages (avoids binary download proxy issues).
+#
+# Build: make build-argo-ci
+# Tag:   argo-ci:v1-2
+
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:824f77df45397eb954dfb963db255907ee8842e3446353ce93d688e5e862f51d
+
+ARG PYYAML_VERSION=6.0.3
+
+# kubectl unversioned tracks Wolfi latest (1.37 today). Pin to the EKS
+# minor so the client stays within Kubernetes' ±1 skew of 1.35 clusters.
+RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
+    apk update && apk add --no-cache \
+    ca-certificates bash curl git make jq unzip openssl \
+    kubectl-1.35 kubectl-1.35-default \
+    aws-cli \
+    crane \
+    yq \
+    gh \
+    kaniko \
+    python-3 py3-pip \
+    docker-cli \
+    nodejs-24 npm node-gyp \
+    helm-3 \
+    && echo "Packages installed" \
+    && echo "Kaniko: $(ls -lh /usr/bin/executor 2>/dev/null || ls -lh /usr/local/bin/executor 2>/dev/null)"
+
+# Kaniko executor path: the Wolfi kaniko package installs the binary as
+# /usr/bin/executor. The CWT references /usr/local/bin/kaniko — create a symlink.
+RUN mkdir -p /usr/local/bin && ln -sf /usr/bin/executor /usr/local/bin/kaniko && ls -lh /usr/local/bin/kaniko
+
+# PyYAML is required by inline python3 in agents-pipeline-{pr,deploy} (import yaml).
+# Alembic/psycopg/SQLAlchemy are not used in this image — migrations run in
+# product migration images (migration-job / sandbox kubectl run).
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip3 install --break-system-packages \
+    pyyaml==${PYYAML_VERSION} && \
+    python3 -c "import yaml; print('pyyaml', yaml.__version__)"
+
+# =============================================================================
+# DOCKER SHIM (routes `docker build` → kaniko, `docker run` → no-op)
+# =============================================================================
+# Product repos call plain `docker build/run` from their `make ci` Makefile;
+# the shim translates those calls so kaniko (no daemon needed) handles them
+# transparently. Real docker CLI (Wolfi `docker-cli` apk package, installed
+# at /usr/bin/docker) is preserved at /usr/local/bin/docker-real for any
+# fallthrough commands the shim doesn't intercept.
+#
+# Mirrors litellm-infra-external/docker/Dockerfile.argo-ci (lines 295-310).
+# =============================================================================
+COPY docker/docker-shim.sh /usr/local/bin/docker-shim
+RUN DOCKER_REAL=$(which docker) \
+    && mv "$DOCKER_REAL" /usr/local/bin/docker-real \
+    && cp /usr/local/bin/docker-shim "$DOCKER_REAL" \
+    && chmod +x "$DOCKER_REAL" /usr/local/bin/docker-shim /usr/local/bin/docker-real \
+    && echo "Docker shim installed at $DOCKER_REAL (real CLI → /usr/local/bin/docker-real)"
+
+WORKDIR /workspace
+ENV AWS_PAGER=""
+SHELL ["/bin/bash", "-c"]
+
+RUN echo "=== Tool versions ===" && \
+    kubectl version --client --short 2>/dev/null || kubectl version --client && \
+    aws --version && yq --version && \
+    gh --version | head -1 && crane version 2>&1 | head -1 && \
+    node --version && npm --version && \
+    helm version --short && \
+    ls -lh /usr/local/bin/kaniko && \
+    ls -lh /usr/local/bin/docker-shim /usr/local/bin/docker-real && \
+    echo "All tools OK"
+
+ENTRYPOINT ["/bin/bash"]

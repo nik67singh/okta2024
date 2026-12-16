@@ -1,0 +1,15 @@
+# Build for a specific agent:
+#   docker build -f Dockerfile.locust --build-arg AGENT_SLUG=external-cs \
+#     -t tdi-locust:external-cs .
+#
+# Push to ECR (replace ACCOUNT_ID and AGENT_SLUG):
+#   docker tag tdi-locust:external-cs \
+#     <ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/tdi-locust:external-cs
+#   docker push <ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/tdi-locust:external-cs
+
+FROM locustio/locust:2.37.1
+
+RUN pip install --no-cache-dir boto3
+
+ARG AGENT_SLUG=external-cs
+COPY bot_tests/${AGENT_SLUG}/performance/locustfile.py /locustfile.py

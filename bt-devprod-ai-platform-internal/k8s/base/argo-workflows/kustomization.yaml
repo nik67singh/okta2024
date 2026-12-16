@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Base argo-workflows resources synced via ArgoCD (TICKET-01 sub-instance).
+# values.yaml in this directory is consumed by `helm upgrade --install` from
+# the CLI / Terraform — not by ArgoCD — so it is intentionally absent here.
+resources:
+  - network-policies.yaml
+  - ingress.yaml
+  - cron-rotate-argocd-helm-oci-token.yaml
+  - configmap-github-webhook-redeliver.yaml
+  - cron-redeliver-github-webhooks.yaml
+  - argocd-github-app-external-secret.yaml
+  - okta-management-oauth-external-secret.yaml
+  - ci-image-prepuller.yaml
+  - overprovisioner-ci.yaml
+  - sso-rbac.yaml
+  - rbac-ci.yaml
+  - sa-pr.yaml
+  - artifactory-oidc-test.yaml

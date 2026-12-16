@@ -1,0 +1,652 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openwebui
+  namespace: litellm
+  labels:
+    # 1.1: Asset Management - Required metadata tags
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: web-interface
+    app.kubernetes.io/version: v0.11.4
+  annotations:
+    # Strategy 3: Sync wave 0 - Deploy after secrets/configs are ready
+    argocd.argoproj.io/sync-wave: '0'
+spec:
+  revisionHistoryLimit: 3
+  # MUST equal hpa.minReplicas (24). The HPA's ignoreDifferences for
+  # /spec/replicas means the value here is only used when no HPA exists.
+  # Dev overlay patches this down for rehearsal.
+  replicas: 24
+  progressDeadlineSeconds: 900
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openwebui
+      app.kubernetes.io/component: web-interface
+  template:
+    metadata:
+      annotations:
+        proxy.istio.io/config: |
+          terminationDrainDuration: 45s
+        karpenter.sh/do-not-disrupt: "true"
+      labels:
+        # 1.1: Asset Management tags
+        owner: tdi-architecture
+        app.kubernetes.io/name: openwebui
+        app.kubernetes.io/component: web-interface
+        app.kubernetes.io/version: v0.11.4
+        # Enable Istio EnvoyFilter for security headers
+        istio-security-headers: enabled
+    spec:
+      terminationGracePeriodSeconds: 90
+      # 5.2: Use EKS Pod Identity for AWS service access
+      serviceAccountName: openwebui-sa
+      # So postgres-proxy-refresher can SIGHUP pgbouncer after IAM token rotate.
+      shareProcessNamespace: true
+      priorityClassName: agents-platform-critical
+      # Security: Run containers as non-root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # High availability: Spread pods across nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values: [openwebui]
+                topologyKey: kubernetes.io/hostname
+      # 6.2: Use approved node images (Bottlerocket)
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        # OpenWebUI application container
+        - name: openwebui
+          # 6.3: Image from approved ECR registry with version-specific tag
+          image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+          imagePullPolicy: IfNotPresent
+          # Security: Container-level security context
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: false # OpenWebUI needs to write temp files
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              echo "Waiting for postgres proxy on localhost:5432..."
+              until python3 -c "import socket; s=socket.socket(); s.settimeout(1); s.connect(('127.0.0.1', 5432)); s.close()" 2>/dev/null; do
+                sleep 1
+              done
+              echo "Postgres proxy ready, starting OpenWebUI..."
+              exec bash start.sh
+          env:
+            # Port configuration
+            - name: PORT
+              value: '8000'
+            # Home directory override (fixes psycopg2 certificate lookup)
+            - name: HOME
+              value: /tmp
+            # Database via pgbouncer sidecar (IAM token, not RDS Proxy).
+            - name: DATABASE_URL
+              value: 'postgresql://openwebui:@localhost:5432/openwebui?sslmode=disable'
+            # WebUI Secret Key
+            - name: WEBUI_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: webui_secret_key
+            # License Keys
+            - name: LICENSE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-license
+                  key: license_key
+            - name: LICENSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-license
+                  key: license_public_key
+            # Redis: full rediss:// URLs from SM (dest-dev session /6, websocket /7).
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: redis_url
+            - name: WEBSOCKET_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: websocket_redis_url
+            # Use Redis-backed StarSessionsMiddleware so MCP OAuth state survives
+            # across replicas x workers (fixes mismatching_state CSRF errors).
+            - name: ENABLE_STAR_SESSIONS_MIDDLEWARE
+              value: 'true'
+            - name: WEBSOCKET_MANAGER
+              value: redis
+            # v0.11.3+ workers do not write task expiry markers. Keep live
+            # tasks visible; enable expiry in a later release.
+            - name: REDIS_TASK_TTL
+              value: '0'
+            # LiteLLM integration
+            # Dest has no Ollama. Image default ENABLE_OLLAMA_API=true persists
+            # ollama.enable into the OWUI config DB on first boot; the 0.11
+            # picker then probes /ollama and shows no models. Keep this false
+            # so a fresh DB does not persist Ollama on. Already-persisted dest
+            # rows still need ollama.enable=false in config.
+            - name: ENABLE_OLLAMA_API
+              value: 'false'
+            - name: OPENAI_API_BASE_URL
+              value: http://litellm.litellm.svc.cluster.local:4000/v1
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: litellm_master_key
+            # Tika integration for document parsing
+            - name: TIKA_SERVER_URL
+              value: http://tika.litellm.svc.cluster.local:9998
+            # Self-hosted SearXNG (no Tavily).
+            - name: ENABLE_WEB_SEARCH
+              value: 'true'
+            - name: WEB_SEARCH_ENGINE
+              value: searxng
+            - name: SEARXNG_QUERY_URL
+              value: http://searxng.litellm.svc.cluster.local:8080/search?q=<query>
+            - name: ENABLE_RETRIEVAL_QUERY_GENERATION
+              value: 'true'
+            - name: WEB_LOADER_TIMEOUT
+              value: '30'
+            - name: RAG_TOP_K
+              value: '5'
+            - name: WEB_SEARCH_RESULT_COUNT
+              value: '10'
+            - name: WEB_SEARCH_CONCURRENT_REQUESTS
+              value: '4'
+            - name: ENABLE_WEB_LOADER_SSL_VERIFICATION
+              value: 'true'
+            - name: WEB_SEARCH_DOMAIN_FILTER_LIST
+              value: '[]'
+            - name: RAG_RERANKING_ENGINE
+              value: external
+            - name: RAG_RERANKING_MODEL
+              value: cohere.rerank-v3-5:0
+            # General WebUI settings
+            - name: CORS_ALLOW_ORIGIN
+              value: https://chat.atko.ai
+            - name: GLOBAL_LOG_LEVEL
+              value: ERROR
+            # Proxy configuration - Trust forwarded headers from ALB/Istio
+            # This ensures OAuth redirects use https:// instead of http://
+            - name: FORWARDED_ALLOW_IPS
+              value: '*'
+            - name: OAUTH_LOG_LEVEL
+              value: ERROR
+            - name: WEBUI_AUTH_COOKIE_SECURE
+              value: 'true'
+            - name: WEBUI_SESSION_COOKIE_SAME_SITE
+              value: lax
+            - name: WEBUI_SESSION_COOKIE_SECURE
+              value: 'true'
+            - name: DEFAULT_USER_ROLE
+              value: user
+            - name: JWT_EXPIRES_IN
+              value: 168h
+            - name: DATA_DIR
+              value: /app/backend/data
+            - name: WEBUI_DEBUG
+              value: 'false'
+            - name: THREAD_POOL_SIZE
+              value: '2000'
+            - name: ENABLE_REALTIME_CHAT_SAVE
+              value: 'false'
+            # Multi-replica stability: only run migrations on first pod (others skip)
+            - name: ENABLE_DB_MIGRATIONS
+              value: 'true'
+            # Prevent pip locking crashes across forked workers
+            - name: ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS
+              value: 'false'
+            # Database connection pool sizing (per replica x workers). Keep
+            # this small because HPA fan-out multiplies these pools quickly.
+            - name: DATABASE_POOL_SIZE
+              value: '2'
+            - name: DATABASE_POOL_MAX_OVERFLOW
+              value: '3'
+            - name: DATABASE_ENABLE_SESSION_SHARING
+              value: 'true'
+            # WebSocket support for multi-replica
+            - name: ENABLE_WEBSOCKET_SUPPORT
+              value: 'true'
+            - name: LOG_LEVEL
+              value: ERROR
+            - name: ENV
+              value: prod
+            - name: USER_AGENT
+              value: OpenWebUI (chat.atko.ai)
+            # Multiple workers for parallel request handling (I/O-bound workload)
+            - name: UVICORN_WORKERS
+              value: '2'
+            - name: WEBUI_URL
+              value: https://chat.atko.ai
+            - name: CUSTOM_NAME
+              value: chat.atko.ai
+            - name: WEBUI_NAME
+              value: chat.atko.ai
+            - name: DOCKER
+              value: 'true'
+            - name: ENABLE_COMPRESSION_MIDDLEWARE
+              value: 'true'
+            - name: ENABLE_API_KEYS
+              value: 'true'
+            - name: ENABLE_VERSION_UPDATE_CHECK
+              value: 'false'
+            - name: ENABLE_FORWARD_USER_INFO_HEADERS
+              value: 'true'
+            - name: ENABLE_ADMIN_CHAT_ACCESS
+              value: 'false'
+            # Image Generation
+            - name: ENABLE_IMAGE_GENERATION
+              value: 'true'
+            - name: IMAGE_GENERATION_ENGINE
+              value: gemini
+            - name: IMAGE_EDIT_ENGINE
+              value: gemini
+            - name: IMAGE_GENERATION_MODEL
+              value: gemini-3.1-flash-image
+            - name: IMAGE_EDIT_MODEL
+              value: gemini-3.1-flash-image
+            - name: IMAGES_GEMINI_API_BASE_URL
+              value: http://litellm.litellm.svc.cluster.local:4000/v1
+            - name: IMAGES_GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: litellm_master_key
+            - name: IMAGES_EDIT_GEMINI_API_BASE_URL
+              value: http://litellm.litellm.svc.cluster.local:4000/v1
+            - name: IMAGES_EDIT_GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: litellm_master_key
+            # STT
+            - name: AUDIO_STT_ENGINE
+              value: openai
+            - name: AUDIO_STT_MODEL
+              value: whisper-1
+            - name: AUDIO_STT_OPENAI_API_BASE_URL
+              value: http://litellm.litellm.svc.cluster.local:4000/v1
+            - name: AUDIO_STT_OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: litellm_master_key
+            # TTS
+            - name: AUDIO_TTS_ENGINE
+              value: openai
+            - name: AUDIO_TTS_MODEL
+              value: tts-1-hd
+            - name: AUDIO_TTS_OPENAI_API_BASE_URL
+              value: http://litellm.litellm.svc.cluster.local:4000/v1
+            - name: AUDIO_TTS_OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: litellm_master_key
+            # SCIM Configuration
+            - name: SCIM_ENABLED
+              value: 'true'
+            - name: SCIM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: scim_token
+                  optional: true
+            - name: SCIM_AUTH_PROVIDER
+              value: okta
+            # Google Drive Integration
+            - name: ENABLE_GOOGLE_DRIVE_INTEGRATION
+              value: 'true'
+            - name: GOOGLE_REDIRECT_URI
+              value: https://chat.atko.ai
+            - name: GOOGLE_DRIVE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: google_drive_api_key
+                  optional: true
+            - name: GOOGLE_DRIVE_CLIENT_ID
+              value: 685719440311-ic5pcf94a7e6d6tbp83bmvjs812m6552.apps.googleusercontent.com
+            # OAuth Advanced Settings
+            - name: ENABLE_OAUTH_PERSISTENT_CONFIG
+              value: 'true'
+            - name: ENABLE_LOGIN_FORM
+              value: 'false'
+            # OAuth configuration (if using)
+            - name: ENABLE_OAUTH_SIGNUP
+              value: 'true'
+            - name: OAUTH_REDIRECT_URI
+              value: https://chat.atko.ai/oauth/oidc/callback
+            # Match Okta Sign-out redirect URIs (origin). Unset, the UI sends /auth.
+            - name: WEBUI_AUTH_SIGNOUT_REDIRECT_URL
+              value: https://chat.atko.ai
+            - name: OAUTH_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: oauth_client_id
+                  optional: true
+            - name: OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: oauth_client_secret
+                  optional: true
+            - name: OAUTH_PROVIDER_NAME
+              value: Okta
+            - name: OPENID_PROVIDER_URL
+              value: https://okta.okta.com/oauth2/default/.well-known/openid-configuration
+            - name: OAUTH_SCOPES
+              value: openid profile email offline_access
+            - name: OAUTH_CLIENT_SECRET_METHOD
+              value: client_secret_post
+            - name: ENABLE_OAUTH_GROUP_MANAGEMENT
+              value: 'true'
+            - name: OAUTH_GROUP_CLAIM
+              value: groups
+            - name: ENABLE_OAUTH_GROUP_CREATION
+              value: 'true'
+            - name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL
+              value: 'true'
+            - name: OAUTH_UPDATE_PICTURE_ON_LOGIN
+              value: 'true'
+            - name: VECTOR_DB
+              value: pgvector
+            # v0.11.0 knobs, pinned so an upstream default flip can't move them
+            # under us. orjson is the faster encoder but is stricter about what it
+            # accepts, and upstream ships it off — leave it off until the LiteLLM
+            # path has soaked on 0.11.0, then flip and watch for serialisation
+            # errors on tool-call payloads.
+            - name: ENABLE_ORJSON
+              value: 'false'
+            # Off removes the Tools/Functions surfaces and their execution paths
+            # entirely. Upstream default is on and we depend on it.
+            - name: ENABLE_PLUGINS
+              value: 'true'
+            # The remaining new v0.11.0 knobs are DB-backed config, not plain env:
+            # subagents.enable (ENABLE_SUBAGENTS), ui.model_order_list
+            # (MODEL_ORDER_LIST) and user.permissions — which now carries both
+            # access-grants group sharing and the new chats open-sharing flag.
+            # Env vars only seed those on first boot, so adding them here would do
+            # nothing on this install. Change them in the Admin UI.
+            # Schema is owned by the openwebui-db-migration PreSync Job, never by
+            # serving pods. On 2026-07-28 the v0.11.0 upgrade took chat.atko.ai down
+            # because every pod x every uvicorn worker ran alembic at import: the
+            # 9a1b2c3d4e5f backfill (92k chat rows / 12 GB, server-side cursor, ~7
+            # min) held AccessExclusive on chat and chat_message, blew past the 630s
+            # startupProbe budget, got SIGKILLed, and restarted from scratch — while
+            # ~25 concurrent attempts queued their lock requests ahead of all normal
+            # chat traffic. run_migrations() also swallows exceptions, so a failing
+            # migration would boot the app against a stale schema instead of failing
+            # closed. One migrator, outside the request path, that fails loudly.
+            - name: ENABLE_DB_MIGRATIONS
+              value: 'false'
+          # Resource limits
+          resources:
+            requests:
+              cpu: 400m
+              # Bumped 3Gi → 6Gi: observed working set is 4.5-4.9 GiB per pod
+              # (vs the 1.4-1.6 GiB in memory/openwebui-scaling.md from
+              # 2026-04-02 — workload has grown ~3x since then). With request
+              # at 3 GiB the HPA memory ratio sat at ~150% of request and
+              # pinned the fleet to maxReplicas=120, with pods OOMKilled at
+              # the 5 GiB limit (3-9 restarts each). 6 GiB request settles
+              # HPA at ~75% of target so the fleet drifts down toward
+              # steady state — node memory pressure resolves cluster-wide.
+              memory: 6Gi
+            limits:
+              cpu: 3000m
+              # Bumped 8Gi → 12Gi: the working set has grown past the
+              # 4.5-4.9 GiB above — hot pods under uneven session load now
+              # peak at 7.1-7.6 GiB and were OOMKilled at the 8 GiB ceiling
+              # (exit 137, 3-5 restarts each). Fleet average stays ~4-5 GiB
+              # so the HPA (avg-based) never scaled to relieve the hot pods.
+              # 12 GiB gives ~4 GiB headroom over observed peaks; nodes are
+              # m7g.2xlarge (31 GiB allocatable, ~1-2 openwebui pods each).
+              memory: 12Gi
+          lifecycle:
+            preStop:
+              exec:
+                command: [/bin/sh, -c, sleep 25]
+          # Health checks
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 0
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          # Mount directories
+          volumeMounts:
+            - name: data
+              mountPath: /app/backend/data
+            - name: license-data
+              mountPath: /app/backend/data/l.data
+              subPath: l.data
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: static-dir
+              mountPath: /app/backend/open_webui/static
+
+        - name: postgres-proxy-refresher
+          image: REPLACE_ECR_REGISTRY/litellm:v1.103.2
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              HOST="${DATABASE_HOST}"
+              PORT="${DATABASE_PORT}"
+              USER="${DATABASE_USER}"
+              DBNAME="${DATABASE_NAME}"
+
+              signal_pgbouncer() {
+                PGBOUNCER_PID=$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = "pgbouncer" ] && echo ${p##*/} && break; done)
+                if [ -n "$PGBOUNCER_PID" ]; then
+                  kill -HUP "$PGBOUNCER_PID"
+                  echo "Sent SIGHUP to pgbouncer (pid ${PGBOUNCER_PID})"
+                else
+                  echo "pgbouncer not found, skipping SIGHUP"
+                fi
+              }
+
+              generate_config() {
+                TOKEN=$(python3 -c "
+              import boto3, sys
+              try:
+                c = boto3.client('rds', region_name='us-west-2')
+                t = c.generate_db_auth_token(DBHostname='${HOST}', Port=int('${PORT}'), DBUsername='${USER}')
+                print(t, end='')
+              except Exception as e:
+                print('ERROR generating IAM token: ' + str(e), file=sys.stderr)
+                sys.exit(1)
+              ") || { echo "Token generation failed, keeping existing config"; return 1; }
+                cat > /pgbouncer-config/pgbouncer.ini.tmp << PGBCONF
+              [databases]
+              ${DBNAME} = host=${HOST} port=${PORT} dbname=${DBNAME} user=${USER} password=${TOKEN}
+              PGBCONF
+                cat >> /pgbouncer-config/pgbouncer.ini.tmp << 'PGBCONF'
+              [pgbouncer]
+              listen_port = 5432
+              listen_addr = 127.0.0.1
+              auth_type = trust
+              auth_file = /pgbouncer-config/userlist.txt
+              server_tls_sslmode = require
+              server_lifetime = 300
+              server_idle_timeout = 120
+              max_client_conn = 200
+              default_pool_size = 25
+              pool_mode = transaction
+              ignore_startup_parameters = extra_float_digits,options,lock_timeout,statement_timeout,idle_in_transaction_session_timeout
+              logfile = /tmp/pgbouncer.log
+              pidfile = /tmp/pgbouncer.pid
+              PGBCONF
+                mv /pgbouncer-config/pgbouncer.ini.tmp /pgbouncer-config/pgbouncer.ini
+                echo "\"${USER}\" \"\"" > /pgbouncer-config/userlist.txt.tmp
+                mv /pgbouncer-config/userlist.txt.tmp /pgbouncer-config/userlist.txt
+              }
+
+              generate_config
+              echo "Initial pgbouncer config written"
+              signal_pgbouncer
+
+              consecutive_failures=0
+              while true; do
+                sleep 540
+                if generate_config; then
+                  consecutive_failures=0
+                  signal_pgbouncer
+                  echo "Refreshed pgbouncer IAM token"
+                else
+                  consecutive_failures=$((consecutive_failures + 1))
+                  echo "WARNING: IAM token refresh failed (${consecutive_failures} consecutive)."
+                fi
+              done
+          env:
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_name
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /pgbouncer-config
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+
+        - name: pgbouncer
+          image: REPLACE_ECR_REGISTRY/pgbouncer:v1.25.2-p0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              until [ -f /pgbouncer-config/pgbouncer.ini ] && [ -f /pgbouncer-config/userlist.txt ]; do
+                echo "Waiting for pgbouncer config..."
+                sleep 1
+              done
+              exec pgbouncer /pgbouncer-config/pgbouncer.ini
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /pgbouncer-config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+
+      volumes:
+        # OpenWebUI data - Persistent storage for ChromaDB and user data
+        - name: data
+          persistentVolumeClaim:
+            claimName: openwebui-data-pvc
+        # License payload required by Open WebUI enterprise activation
+        - name: license-data
+          secret:
+            secretName: openwebui-license
+            items:
+              - key: l.data
+                path: l.data
+        # Writable temporary directories
+        - name: tmp
+          emptyDir: {}
+        # Static assets dir — config.py wipes and repopulates this from
+        # /app/build/static on every boot, so it must be writable by UID 1000
+        - name: static-dir
+          emptyDir: {}
+        - name: pgbouncer-config
+          emptyDir: {}

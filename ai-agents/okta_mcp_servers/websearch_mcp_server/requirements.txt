@@ -1,0 +1,30 @@
+# MCP framework
+mcp
+fastmcp==2.12.5
+starlette
+
+# Google Custom Search API
+google-api-python-client==2.108.0
+google-auth==2.25.2
+google-auth-httplib2==0.2.0
+
+# Server
+uvicorn[standard]
+pydantic
+
+# AWS
+boto3
+botocore
+
+# Web Scraping
+requests==2.31.0
+beautifulsoup4==4.12.3
+readability-lxml==0.8.1
+lxml==5.3.0
+lxml_html_clean==0.4.2
+
+# Utilities
+loguru
+
+# Auth0 authentication
+python-jose[cryptography]>=3.3.1,<4.0.0

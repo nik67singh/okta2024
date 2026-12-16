@@ -1,0 +1,668 @@
+$schema: http://json-schema.org/draft-07/schema
+title: Agent Load Profile
+description: Contains parameters for running load testing for an AI agent
+type: object
+properties:
+  agent:   # Used by all .py files, `docker-compose.locust.yml`, and `ecs.tf`
+    description: Information about the agent's identity
+    type: object
+    properties:
+      slug:
+        description: Agent's identifier
+        type: string
+        default: external-cs
+      host:
+        description: Host URL
+        type: string
+        default: https://ai-agents.dev.agents.okta.com/api
+      default_endpoint:
+        description: Path to endpoint to fallback to
+        type: string
+        default: /v1/chat/wait
+      query_methods:
+        description: >
+          File path (relative to bot_tests/{agent_name}/locust) to a Python module that
+          contains functions used to query the agents
+        type: string
+        default: query_methods.py
+    required:
+      - slug
+      - host
+    additionalProperties: false
+
+  endpoints:
+    description: Endpoint paths for the agent's API, relative to agent.host
+    type: object
+    additionalProperties:
+      type: string
+
+  retrieval_k:
+    description: >
+      For agents whose query includes a "how many items to retrieve" parameter (e.g.
+      RAG search's `k`), the value to request. Consumed by the agent's query method,
+      not the framework — a query method opts in by reading config["retrieval_k"]
+      instead of hardcoding the number in its payload. Editable from the /tests page
+      without a redeploy
+    type: integer
+    minimum: 1
+    default: 5
+
+  min_results:
+    description: >
+      For agents whose response carries a result set (e.g. RAG retrieval), the minimum
+      number of items a 2xx must return to count as a success. Consumed by the agent's
+      query method, not the framework — a 200 with an empty or short payload is a failed
+      retrieval even though the transport succeeded. Leave at 1 to mean "at least one
+      item"; raise it only if a short result set genuinely indicates a fault, since
+      retrieval legitimately returns fewer than requested for narrow queries
+    type: integer
+    minimum: 0
+    default: 1
+
+  headers:
+    description: >
+      Extra HTTP headers sent with every request, as a name -> value map. Use for
+      per-agent routing or identity headers the agent's API requires (e.g. a skill or
+      agent id). An environment's own `headers` are merged over these, so a value that
+      differs per environment (a skill id registered separately in dev and uat) belongs
+      there rather than here. Query methods read this via config["headers"]; anything
+      the query method sets itself (Content-Type, X-Forwarded-For) still wins, so this
+      cannot break request framing. Editable from the /tests page without a redeploy
+    type: object
+    additionalProperties:
+      type: string
+    default: {}
+
+  environments:
+    description: Information for different environments for this agent
+    type: array
+    items:
+      type: object
+      properties:
+        name:
+          description: Name of the environment (e.g. dev, uat)
+          type: string
+        host:
+          description: Host of the environment
+          type: string
+        grafana:
+          description: Base link to the Grafana dashboard for this environment
+          type: string
+        splunk:
+          description: Base link to the Splunk dashboard for this environment
+          type: string
+        headers:
+          description: >
+            Extra HTTP headers for this environment only, merged OVER the top-level
+            `headers` (per-key, so unrelated shared headers are kept). Use for values
+            that genuinely differ per environment — e.g. a skill or agent id registered
+            separately in dev and uat, where sending uat's id at dev would silently
+            exercise the wrong target
+          type: object
+          additionalProperties:
+            type: string
+        secret:
+          description: >
+            Optional AWS Secrets Manager secret name to load for this environment
+            (sets SECRET_NAME_LOCATOR). Overrides auth.secret_name when this
+            environment is selected; falls back to auth.secret_name if omitted
+          type: string
+        auth_base_url:
+          description: >
+            Optional override of auth.auth_base_url for this environment;
+            falls back to auth.auth_base_url if omitted
+          type: string
+        login_url:
+          description: >
+            Optional override of auth.login_url for this environment;
+            falls back to auth.login_url if omitted
+          type: string
+        cookie_name:
+          description: >
+            Optional override of auth.cookie_name for this environment;
+            falls back to auth.cookie_name if omitted
+          type: string
+        login_flow:
+          description: >
+            Optional override of auth.login_flow for this environment; falls back
+            to auth.login_flow if omitted. Use when one environment's app runs a
+            different auth framework than the others
+          type: string
+          enum:
+            - dex
+            - authjs
+      required:
+        - name
+        - host
+
+  auth:
+    description: Authentication details needed for Locust users to access the agent
+    type: object
+    properties:
+      method:
+        description: "Auth method\n \
+                     none - users will be unauthenticated\n \
+                     cookie - headless login, uses a session cookie: needs TEST_USER_EMAIL, TEST_USER_PASSWORD, \
+                     AUTH_BASE, LOGIN_URL, and COOKIE_NAME env variables"
+        type: string
+        enum:
+          - none
+          - cookie
+        default: none
+      login_flow:
+        description: "For cookie auth, which app-side login flow to use when generating
+                     the session cookie. The Okta half (sessionToken exchange, authorize
+                     callback) is identical either way; only how the app starts the flow
+                     differs.\n \
+                     dex - GET {login_url} returns a redirect to Okta (Okta One)\n \
+                     authjs - Auth.js / NextAuth v5: needs a CSRF token and a form POST
+                     to {login_url}/signin/{provider}, where login_url is the Auth.js base
+                     route e.g. https://host/api/auth (Okta Studio)"
+        type: string
+        enum:
+          - dex
+          - authjs
+        default: dex
+      provider:
+        description: >
+          For authjs login_flow, the Auth.js provider id to sign in with — the flow POSTs
+          to {login_url}/signin/{provider}. List available ids at {login_url}/providers
+        type: string
+        default: okta
+      callback_url:
+        description: >
+          For authjs login_flow, the callbackUrl submitted with the signin POST. Only
+          affects where the app would redirect a browser after login, not whether the
+          cookie is issued
+        type: string
+        default: "/"
+      secret_name:
+        description: >
+          AWS Secrets Manager secret name to load into the environment (sets SECRET_NAME_LOCATOR).
+          Required when method is cookie
+        type: string
+      cookie_name:
+        description: For cookie auth, the name of the cookie to use
+        type: string
+      auth_base_url:
+        description: >
+          For cookie auth, the base URL accessed to exchange username and password
+          for a session token (accesses {auth_base_url}/api/v1/authn)
+        type: string
+      login_url:
+        description: >
+          For cookie auth, the URL accessed to redirect to the callback page after
+          obtaining a session token
+        type: string
+      use_static_cookie:
+        description: >
+          Overrides headless login to instead require the session cookie be
+          uploaded to AWS Secrets (using the refresh-cookie command); set to
+          true if headless login doesn't work (i.e. requires MFA). Applies to
+          whichever environment is selected.
+        type: boolean
+        default: false
+    allOf:
+      - if:
+          properties:
+            method:
+              const: cookie
+        then:
+          required:
+            - secret_name
+            - cookie_name
+            - auth_base_url
+            - login_url
+    additionalProperties: false
+
+  test_mode:
+    description: Executed test mode
+    type: string
+    enum:
+      - rps
+      - stress
+    default: rps
+
+  one_shot:
+    description: >
+      Burst / one-shot mode: each spawned user fires exactly one request then idles
+      for the rest of the run (no looping), so total requests approximate the
+      stage's target user/RPS count instead of being sustained throughput
+    type: boolean
+    default: false
+
+  requests_per_query:
+    description: Expected number of requests per successful query
+    type: integer
+    exclusiveMinimum: 0
+    default: 1
+
+  queries_source:
+    description: Path to the file containing query phrases, relative to bot_tests/{agent}/locust
+    type: string
+    default: testdata/load_queries.json
+
+  rps_stages:
+    description: Stages to use for RPS testing
+    type: array
+    minItems: 1
+    items:
+      type: object
+      properties:
+        target_rps:
+          description: Max RPS
+          type: number
+          exclusiveMinimum: 0
+        ramp_seconds:
+          description: How long to ramp up RPS to target
+          type: number
+          exclusiveMinimum: 0
+        hold_seconds:
+          description: How long to hold RPS at target after ramp up
+          type: number
+          exclusiveMinimum: 0
+      required:
+        - target_rps
+        - ramp_seconds
+        - hold_seconds
+    default:
+      - target_rps: 0.5
+        ramp_seconds: 10
+        hold_seconds: 180
+      - target_rps: 1
+        ramp_seconds: 15
+        hold_seconds: 180
+      - target_rps: 5
+        ramp_seconds: 30
+        hold_seconds: 120
+      - target_rps: 10
+        ramp_seconds: 30
+        hold_seconds: 120
+      - target_rps: 15
+        ramp_seconds: 20
+        hold_seconds: 60
+      - target_rps: 20
+        ramp_seconds: 20
+        hold_seconds: 60
+
+  stress_stages:
+    description: Stages to use for stress testing
+    type: array
+    minItems: 1
+    items:
+      type: object
+      properties:
+        duration:
+          description: How long to test, in seconds
+          type: number
+          exclusiveMinimum: 0
+        users:
+          description: Total number of users
+          type: integer
+          exclusiveMinimum: 0
+        spawn_rate:
+          description: Number of users to add per second
+          type: integer
+          exclusiveMinimum: 0
+      required:
+        - duration
+        - users
+        - spawn_rate
+    default:
+      - duration: 120
+        users: 1
+        spawn_rate: 1
+      - duration: 180
+        users: 5
+        spawn_rate: 2
+      - duration: 300
+        users: 10
+        spawn_rate: 2
+      - duration: 600
+        users: 100
+        spawn_rate: 10
+      - duration: 900
+        users: 500
+        spawn_rate: 20
+
+  ip_spoofing:
+    description: Determines how workers spoof IPs
+    type: object
+    properties:
+      spoof:
+        description: Toggle IP spoofing
+        type: boolean
+        default: true
+      address:
+        description: "Controls the spoofed IP addresses used by workers, if enabled; \
+                      values with a min and a max will be picked at random in the range"
+        type: object
+        properties:
+          network_1:
+            description: First octet of network ID (x in x.y.y.y)
+            type: integer
+            default: 222
+            minimum: 0
+            maximum: 255
+          network_2:
+            description: Second octet of network ID (x in y.x.y.y)
+            type: integer
+            default: 2
+            minimum: 0
+            maximum: 255
+          network_3_min:
+            description: Inclusive minimum of third octet of network ID (x in y.y.x.y)
+            type: integer
+            default: 0
+            minimum: 0
+            maximum: 255
+          network_3_max:
+            description: Inclusive maximum of third octet of network ID (x in y.y.x.y)
+            type: integer
+            default: 255
+            minimum: 0
+            maximum: 255
+          host_min:
+            description: Inclusive minimum of host ID (x in y.y.y.x)
+            type: integer
+            default: 1
+            minimum: 1
+            maximum: 254
+          host_max:
+            description: Inclusive maximum of host ID (x in y.y.y.x)
+            type: integer
+            default: 254
+            minimum: 1
+            maximum: 254
+        additionalProperties: false
+    required:
+      - spoof
+    additionalProperties: false
+
+  guardrails:
+    description: Applies guardrails to prevent runs that may overload the target system
+    type: object
+    properties:
+      abort_on_low_success:
+        description: Abort test when success rate falls below fail threshold for more than 10 seconds
+        type: boolean
+        default: true
+      fail_threshold:
+        description: Success rate threshold for test aborting
+        type: integer
+        default: 20
+        minimum: 0
+        maximum: 100
+      max_duration:
+        description: Maximum test duration, in seconds
+        type: integer
+        default: 600
+        exclusiveMinimum: 0
+      max_total_users:
+        description: Maximum number of users across all workers; capped at expected_workers * max_users_per_worker
+        type: integer
+        exclusiveMinimum: 0
+        default: 600
+      warnings:
+        description: Controls warnings on intensive test runs
+        type: object
+        properties:
+          warn:
+            description: Whether to show warnings on intensive test runs
+            type: boolean
+            default: true
+          duration_threshold:
+            description: Show a warning if warn is on and test run exceeds this duration
+            type: integer
+            default: 300
+            exclusiveMinimum: 0
+          user_threshold:
+            description: Show a warning of warn is on and test users exceeds this amount
+            type: integer
+            default: 300
+            exclusiveMinimum: 0
+        additionalProperties: false
+    additionalProperties: false
+
+  worker_pool:
+    description: Controls worker deployments
+    type: object
+    properties:
+      expected_workers:
+        description: Number of workers expected to be deployed
+        type: integer
+        exclusiveMinimum: 0
+        default: 4
+      pool_multiplier:
+        description: >
+          Users per target RPS (pool size = pool_multiplier * target_rps).
+          Must be >= expected max response time in seconds so the pool never
+          runs out of idle users (e.g. 30 for responses up to 30s).
+        type: integer
+        exclusiveMinimum: 0
+        default: 30
+      max_users_per_worker:
+        description: Maximum number of users that a single worker can maintain
+        type: integer
+        exclusiveMinimum: 0
+        default: 150
+    additionalProperties: false
+
+  rate_limit_phrases:
+    description: Phrases for rate limit detection
+    type: array
+    minItems: 1
+    items:
+      type: string
+    default:
+      - "reached the daily limit"
+      - "sign in to your account"
+      - "unlock more requests"
+      - "rate limit"
+      - "too many requests"
+      - "quota exceeded"
+
+  distributed:  # Used by `docker-compose.locust.yml`
+    description: Parameters when running in distributed mode
+    type: object
+    properties:
+      worker_replicas:
+        description: Worker instances to deploy
+        type: integer
+        minimum: 0
+        default: 4
+      external_ports:
+        description: Configures external ports, to be mapped to internal ones
+        type: object
+        properties:
+          web_ui:
+            description: Web UI external port
+            type: integer
+            default: 8089
+          worker_communication:
+            description: Worker communication external port
+            type: integer
+            default: 5557
+        additionalProperties: false
+      healthcheck:
+        description: Controls how healthchecks run
+        type: object
+        properties:
+          interval:
+            description: Time between healthchecks, in seconds
+            type: number
+            exclusiveMinimum: 0
+            default: 10
+          timeout:
+            description: How long to wait during a healthcheck until timeout, in seconds
+            type: number
+            exclusiveMinimum: 0
+            default: 5
+          retries:
+            description: How many times to retry a healthcheck until it is marked as failed
+            type: integer
+            minimum: 0
+            default: 3
+        additionalProperties: false
+
+  infrastructure:   # Used by `ecs.tf`
+    description: Configures infrastructure
+    type: object
+    properties:
+      cpu:
+        description: CPU units allocated by ECS to the task (1024 units = 1 vCPU)
+        type: object
+        properties:
+          master:
+            description: Master CPU units
+            type: integer
+            exclusiveMinimum: 0
+            default: 1024
+          worker:
+            description: Worker CPU units
+            type: integer
+            exclusiveMinimum: 0
+            default: 512
+        additionalProperties: false
+      memory:
+        description: Memory allocated by ECS to the task, in MiB
+        type: object
+        properties:
+          master:
+            description: Master memory
+            type: integer
+            exclusiveMinimum: 0
+            default: 2048
+          worker:
+            description: Worker memory
+            type: integer
+            exclusiveMinimum: 0
+            default: 1024
+        additionalProperties: false
+      oidc_secret_name:
+        description: >
+          AWS Secrets Manager secret name holding the OIDC client_id/client_secret used
+          by the ALB's authenticate-oidc listener rule. Leave blank until the SSO intake
+          form is approved and the app's CLIENT_ID/CLIENT_SECRET have been uploaded: an
+          ACM certificate is often issued days earlier, and HTTPS is provisioned from the
+          certificate alone. deploy-locust.sh derives the terraform has_sso flag from
+          this — blank means the OIDC rule is skipped rather than errored, so plan/apply
+          still works for unrelated changes, and the Locust UI is reachable over HTTPS
+          without SSO until the name is filled in.
+        type: string
+        default: ""
+
+  reporting:
+    description: Controls how reports are handled
+    type: object
+    properties:
+      bucket:   # Used by all .py files and `main.tf`
+        description: Bucket for reports
+        type: string
+        default: tdi-test-locust-reports
+      prefix:   # Used by all .py files, `outputs.tf`, `s3_cloudfront.tf`, and `sg.tf`
+        description: Prefix applied to test results
+        type: string
+        default: test-results
+      failure_threshold:
+        description: >
+          Overall success rates below this threshold are treated as a failed run —
+          shared by Slack notifications (reported as failures below this threshold)
+          and the generated HTML report's pass/fail summary
+        type: number
+        minimum: 0
+        maximum: 100
+        default: 20
+      generate_reports:
+        description: Whether to generate a human-readable HTML report on each run
+        type: boolean
+        default: true
+      slack:
+        description: Controls Slack notification rules
+        type: object
+        properties:
+          send_on_start:
+            description: Send Slack notifications on test start
+            type: boolean
+            default: false
+          mode:
+            description: >
+              Slack notification mode
+              `disabled` - never send notifications
+              `fail_only` - only send notifications on runs with overall success rates below the threshold
+              `all_runs` - send a notification after every run
+            type: string
+            enum:
+              - disabled
+              - fail_only
+              - all_runs
+            default: disabled
+          channel_id:
+            description: Target channel ID for the notification
+            type: string
+        required:
+          - mode
+        anyOf:
+        - if:
+            properties:
+              mode:
+                not:
+                  const: disabled
+              send_on_start:
+                const: true
+          then:
+            required:
+              - channel_id
+              
+  ecs_distributed_only:
+    description: >
+      Configuration for ECS distributed runs only (see tdi_ai_testing/performance/).
+      This is a near-term deprecation candidate; see the docstring in load_distributed.py.
+      Fields not specified here (bucket, queries, etc.) are taken from the rest of the .
+    type: object
+    properties: 
+      distributed_phases:
+        description: Phases to use for ECS Fargate distributed runs
+        type: array
+        minItems: 1
+        items:
+          type: object
+          properties:
+            name:
+              description: Name of the phase
+              type: string
+            workers:
+              description: Number of workers to use in the phase
+              type: integer
+              exclusiveMinimum: 0
+            duration_s:
+              description: Duration of phase, in seconds
+              type: integer
+              exclusiveMinimum: 0
+            request_interval_s:
+              description: Interval between requests, in seconds
+              type: number
+              exclusiveMinimum: 0
+              default: 3.0
+          required:
+            - name
+            - workers
+            - duration_s
+        default:
+          - name: warmup
+            workers: 10
+            duration_s: 300
+          - name: moderate
+            workers: 50
+            duration_s: 300
+          - name: peak
+            workers: 100
+            duration_s: 300
+      prefix:
+        description: Prefix to apply to test results
+        type: string
+        default: ecs-distributed-results
+
+required:
+  - agent
+  - endpoints

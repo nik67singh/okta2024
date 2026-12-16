@@ -1,0 +1,434 @@
+---
+# =============================================================================
+# ApplicationSet: products-services-prod
+# =============================================================================
+# Prod counterpart to ../manages-dev/services-appset.yaml. See that file for
+# full schema + onboarding-a-product instructions.
+#
+# Prod-specific differences (platform constants — same across all products):
+#   - workload account  334360387253     (separate from dev/UAT 814562774165)
+#   - cluster URL       prod EKS API endpoint (verified via aws eks describe-cluster)
+#   - envDomain         atko.ai          (apex — products use <slug>.atko.ai)
+#   - VPC CIDR          172.27.152.0/22
+#   - cluster name      platform-pipeline-eks-cluster-prod
+#   - Image tag pattern release semver (vMAJOR.MINOR.PATCH, no -rc)
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: products-services-prod
+  namespace: argocd-prod
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  labels:
+    app.kubernetes.io/name: products-services
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: prod
+    owner: tdi-devprod
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - "missingkey=error"
+
+  # helm.parameters: Image Updater (and manual image.tag pins) write live.
+  # syncPolicy.automated: allow UI disable of auto-sync for break-glass rollback
+  # without AppSet re-enabling it. See manages-dev/services-appset.yaml.
+  ignoreApplicationDifferences:
+    - jsonPointers:
+        - /spec/source/helm/parameters
+        - /spec/syncPolicy/automated
+
+  generators:
+    - plugin:
+        configMapRef:
+          name: appset-plugin
+        requeueAfterSeconds: 120
+        input:
+          parameters:
+            env: prod
+            # Per-product ciRef pinning is owned by the
+            # `products-ci-refs` ConfigMap in the `appset-plugin` namespace.
+            # See manages-uat/services-appset.yaml for the full design.
+
+  template:
+    metadata:
+      name: '{{ .argoApp }}'
+      namespace: argocd-prod
+      annotations:
+        argocd.argoproj.io/sync-wave: "4"
+        # ---------------------------------------------------------------------
+        # Argo CD Image Updater config — per-Application, not per-CR.
+        # ---------------------------------------------------------------------
+        # See manages-dev/services-appset.yaml for the full rationale. Short
+        # version: this env's ImageUpdater CR sets `useAnnotations: true` and
+        # selects these Applications by the `image-updater: annotations` label,
+        # carrying no per-service rows — so products.yaml, via the appset-plugin,
+        # is the single source of truth for `allowTags` instead of a
+        # hand-maintained copy per service per env.
+        #
+        # These annotations first landed INERT (#157) and were activated by the
+        # CR flip once dev had soaked. Their values were verified byte-identical
+        # to the static rows they replaced before that flip.
+        #
+        # Prod promotion is gated on release-style tags (`v<MAJOR>.<MINOR>.<PATCH>`,
+        # no -rc suffix), with an optional componentTags prefix for services in a
+        # scope (DPE-567/654). The pipeline crane-tags the manifest with the
+        # release tag during prod promotion; Image Updater writes it into the
+        # Application's `image.tag`, so the ArgoCD UI shows the deployed release
+        # version (e.g. `v1.0.2`) rather than the underlying commit SHA.
+        #
+        # Services with env-specific buildArgs push `${SHA}-${env}`, but
+        # `tag-service` then crane-aliases that manifest to the bare semver tag —
+        # Image Updater only ever sees the semver alias, so no `-prod` suffix is
+        # allowed here.
+        argocd-image-updater.argoproj.io/image-list: '{{ .argoApp }}=334360387253.dkr.ecr.us-west-2.amazonaws.com/{{ .ecr }}'
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.update-strategy: newest-build
+        # index+default (not .imageAllowTags) so this manifest is safe to land
+        # before `make build-appset-plugin` rolls the image that emits the param:
+        # direct key access under missingkey=error would fail every row's render
+        # and freeze Application generation.
+        #
+        # The default is now a REAL fallback, not a placeholder: with the CR
+        # flipped, whatever renders here is what Image Updater uses. Bare `v*`
+        # is a strict SUBSET of every row's correct value, so if the plugin ever
+        # stops emitting `imageAllowTags` (rolled back image, bad deploy) scoped
+        # and studio-prefixed releases stop updating while bare releases keep
+        # working — degraded, never wrong. It must stay a subset: widening it
+        # here would let a row accept a tag it should reject.
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.allow-tags: '{{ index . "imageAllowTags" | default `regexp:^v[0-9]+\.[0-9]+\.[0-9]+$` }}'
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.force-update: "true"
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.helm.image-name: image.repository
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.helm.image-tag: image.tag
+      labels:
+        source-type: oci-helm
+        owner: tdi-devprod
+        environment: prod
+        product: '{{ .product }}'
+        # Selected by the products-<env> ImageUpdater CR
+        # (useAnnotations: true). A LABEL, not a slug allowlist, so
+        # onboarding a product stays a products.yaml-only change —
+        # every Application these generic AppSets emit is
+        # annotation-driven by construction. Hand-authored
+        # Applications (udp-rag-apps.yaml) deliberately lack it and
+        # stay on their own static-rows CR.
+        image-updater: annotations
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+
+    spec:
+      project: ai-platform-internal
+
+      source:
+        # Helm chart from tooling ECR — see manages-dev/services-appset.yaml
+        # for rationale. Switch back to per-env workload ECR if cross-account
+        # auth is enabled later.
+        repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+        chart: '{{ .helmChart }}'
+        # Per-chart version from the appset-plugin's _CHART_VERSIONS map, NOT a
+        # single literal. This AppSet templates one `chart:` field over every
+        # chart a service may use (ai-agent, next-app, ...), so a hardcoded
+        # revision forced them all to share a version — bumping one chart would
+        # have made ArgoCD request a tag the others never published.
+        #
+        # index+default (not .helmChartVersion) so this manifest is safe to land
+        # before the new appset-plugin image rolls — see
+        # ../manages-dev/services-appset.yaml for the full rationale. Missing ⇒
+        # "1.0.0" = the currently-live state.
+        targetRevision: '{{ index . "helmChartVersion" | default "1.0.0" }}'
+        helm:
+          releaseName: '{{ .argoApp }}'
+          # Bootstrap image.tag on brand-new Applications — see manages-dev/services-appset.yaml.
+          parameters:
+            - name: image.repository
+              value: '334360387253.dkr.ecr.us-west-2.amazonaws.com/{{ .ecr }}'
+              forceString: true
+            - name: image.tag
+              value: '{{ .bootstrapImageTag }}'
+              forceString: true
+          values: |
+              name: '{{ .argoApp }}'
+              namespace: '{{ .namespace }}'
+              product: '{{ .product }}'
+              labels:
+                owner: tdi-devprod
+                environment: prod
+
+              # ----- ServiceAccount -----
+              # Empty for every normal service — the chart renders and uses its
+              # own `<name>-sa`, unchanged. Non-empty only on the synthesized
+              # `<service>-queue` tier (DPE-629), which reuses its PARENT
+              # service's SA because EKS Pod Identity associations are bound
+              # per-SA-name and provisioned by SRE outside this repo; a
+              # brand-new SA would have no association and would fail every AWS
+              # call with AccessDenied while still passing its health probe.
+              # The prod queue tier is enabled (DPE-629), so this line is live —
+              # okta-one-agent-queue renders with okta-one-agent-sa.
+              {{- if index . "serviceAccountName" }}
+              serviceAccountName: '{{ .serviceAccountName }}'
+              {{- end }}
+
+              # image.tag is owned by Argo CD Image Updater (helm parameter).
+              image:
+                repository: '334360387253.dkr.ecr.us-west-2.amazonaws.com/{{ .ecr }}'
+
+              service:
+                port: {{ .port }}
+
+              {{- if eq .hasIngress "true" }}
+              ingress:
+                enabled: true
+                gateway: istio-system/agents-gateway
+                # Prod uses the apex domain — `<subdomain>.atko.ai` (no env stem).
+                host: '{{ .subdomain }}.atko.ai'
+                # passthrough: true → catch-all VS, no /api/ rewrite (used
+                # for services that own a dedicated subdomain, e.g.
+                # okta-one's api at api.one.atko.ai). Default false
+                # preserves the legacy frontend-proxy mode. Source:
+                # ci.yaml's per-service `ingressPassthrough:` field, plumbed
+                # through the appset-plugin.
+                passthrough: {{ eq .ingressPassthrough "true" }}
+              {{- else }}
+              ingress:
+                enabled: false
+              {{- end }}
+
+              {{- if .envBlock }}
+              env:
+                {{ .envBlock | nindent 2 }}
+              {{- end }}
+
+              createNamespace: false
+
+              # ----- DB connection (pgbouncer + IAM token refresh) -----
+              # See ../manages-dev/services-appset.yaml for the full schema
+              # docs. `connections: [db]` and `connections: [langgraph]`
+              # both activate this block; `langgraph` adds the LangSmith /
+              # OIDC / `/ok` probe extras in the inner block below.
+              {{- if eq .hasDb "true" }}
+              langgraph:
+                enabled: true
+                # runtime.enabled gates LangGraph-runtime SM keys — see
+                # ../manages-dev/services-appset.yaml for full rationale.
+                runtime:
+                  enabled: {{ if eq .hasLanggraph "true" }}true{{ else }}false{{ end }}
+                redisSecretKey: '{{ .redisSecretKey }}'
+                rdsHost: '{{ .langgraphRdsHost }}'
+                rdsDbName: '{{ .langgraphRdsDbName }}'
+                rdsDbUser: '{{ .langgraphRdsDbUser }}'
+                {{- if .serverCommand }}
+                serverCommand: {{ .serverCommand | quote }}
+                {{- end }}
+                # PgBouncer sidecar — see ../manages-dev/services-appset.yaml
+                # for the full rationale. Prod uses the prod workload account
+                # ECR (334360387253), separate from dev/UAT (814562774165).
+                # The image must be mirrored separately to each account; see
+                # `make sync-images-prod` (Makefile) which runs against
+                # AWS_PROFILE_WORKLOAD_PROD.
+                pgbouncer:
+                  enabled: true
+                  image:
+                    repository: 334360387253.dkr.ecr.us-west-2.amazonaws.com/pgbouncer
+                    tag: v1.25.2-p0
+                {{- if eq .hasLanggraph "true" }}
+                # Generic OIDC env vars — see ../manages-dev/services-appset.yaml
+                # for the full rationale.
+                oidc:
+                  enabled: true
+                {{- end }}
+              {{- end }}
+
+              {{- if eq .hasLanggraph "true" }}
+              # ----- LangSmith tracing (platform self-hosted) -----
+              # See ../manages-dev/services-appset.yaml for the full rationale,
+              # including why langsmithEndpoint must be the per-env ingress URL
+              # rather than the chart's cluster-local default.
+              langsmith:
+                enabled: true
+              langsmithEndpoint: 'https://langsmith.atko.ai/api/v1'
+              langsmithProject: '{{ .product }}-prod'
+              {{- end }}
+
+              # Liveness probe path is /ok for langgraph services (pre-auth
+              # framework route) — see ../manages-dev/services-appset.yaml
+              # for the full rationale. db-only services (api, etc.) keep
+              # /healthz.
+              probes:
+                healthPath: '{{ if eq .hasLanggraph "true" }}/ok{{ else }}/healthz{{ end }}'
+
+              # ----- PriorityClass (workload isolation) -----
+              # All product runtime services (api, agent, frontend, studio, …)
+              # are critical — UI and API are one user journey. Migrations stay
+              # standard (migrations-appset); sandbox PR pods stay best-effort.
+              priorityClassName: agents-platform-critical
+
+              hpa:
+                minReplicas: {{ .computeMinReplicas }}
+                maxReplicas: {{ .computeMaxReplicas }}
+
+              # ----- Resources (from appset-plugin resourceProfile) -----
+              # See manages-dev/services-appset.yaml for rationale.
+              {{- if eq .resourceProfile "heavy" }}
+              # LangGraph agent is memory-bound: concurrent runs (N_JOBS_PER_WORKER)
+              # hold model/state in RSS. UAT OOMKilled at 3Gi under backlog drain —
+              # size for chosen concurrency with ~30% headroom under limit.
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 4Gi
+                limits:
+                  cpu: 2000m
+                  memory: 6Gi
+              {{- else if eq .resourceProfile "lightweight" }}
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              {{- else if eq .helmChart "ai-agent" }}
+              # standard ai-agent (api / studio-api): see manages-dev — 2Gi
+              # request so idle/~1.3Gi RSS does not peg HPA memory% at max.
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 2Gi
+                limits:
+                  cpu: 2000m
+                  memory: 2560Mi
+              {{- else if eq .helmChart "next-app" }}
+              # Next.js CFS bursts (SSR / app-router) trip CPUThrottlingHigh at
+              # the 1000m chart default even when HPA CPU% is idle. Match
+              # ai-agent CPU limit headroom. Memory request 768Mi so HPA 80% sits
+              # above studio-web's observed ~466Mi pod RSS. HPA utilization was
+              # 123% of app+sidecar requests (not 466/256) and pegged
+              # KubeHpaMaxedOut. Limit stays 1Gi.
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 768Mi
+                limits:
+                  cpu: 2000m
+                  memory: 1Gi
+              {{- end }}
+
+              {{- if .computeInstanceFamily }}
+              compute:
+                instanceFamily: '{{ .computeInstanceFamily }}'
+              {{- end }}
+
+              nodePool: '{{ .nodePool }}'
+              tolerations:
+                - key: ai-agents
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule
+
+              secretKey: 'ai-platform-internal/prod/{{ .product }}/{{ .name }}'
+              # Per-service opt-in: when ci.yaml sets `secretsEnvFromSm: true`,
+              # the chart's ExternalSecret pulls every JSON property of the
+              # SM blob and the deployment dumps them all as env vars.
+              # See manages-dev/services-appset.yaml for the full rationale.
+              # ----- SecretStore kind (DPE-493) -----
+              # Per-env from the appset-plugin: `SecretStore` for products with
+              # a namespace-scoped store role (products.yaml
+              # secretStore.roleArn[env]), else `ClusterSecretStore`. The
+              # namespace SecretStore itself is rendered by the product-namespace
+              # chart from the same roleArn.
+              secretStoreRef:
+                # index+default (not .secretStoreKind) so an older appset-plugin
+                # that predates DPE-493 — i.e. no secretStoreKind param — does NOT
+                # trip goTemplateOptions missingkey=error. Missing/empty ⇒
+                # ClusterSecretStore (no-op), so the manifest is safe to land
+                # before the new plugin image rolls.
+                kind: '{{ index . "secretStoreKind" | default "ClusterSecretStore" }}'
+              secrets:
+                envFromSm: {{ eq .secretsEnvFromSm "true" }}
+
+              # ----- AppConfig feature flags (DPE-437) -----
+              # Application/profile NAMES from products.yaml `appconfig`;
+              # environment = this AppSet env; `enabled` is per-service opt-in
+              # (ci.yaml `appconfig: true`). The shared appconfig-agent library
+              # (bundled into the ai-agent/next-app charts) renders the sidecar
+              # only when enabled=true — empty/false otherwise (no change).
+              appconfig:
+                enabled: {{ eq .appconfigEnabled "true" }}
+                application: '{{ .appconfigApplication }}'
+                environment: '{{ .appconfigEnvironment }}'
+                configuration: '{{ .appconfigConfiguration }}'
+                region: '{{ .appconfigRegion }}'
+
+              podAnnotations:
+                k8s.grafana.com/scrape: "true"
+                k8s.grafana.com/metrics.path: "/stats/prometheus"
+                k8s.grafana.com/metrics.portNumber: "15020"
+
+              # ----- Rollout -----
+              # Steps come from the appset-plugin's `rolloutSteps` row field
+              # (resolved per-env). Plugin default for prod is
+              # [{setWeight: 100}] (instant); per-service ci.yaml is expected
+              # to override via `rollout.overrides.prod.steps` with a
+              # multi-step canary + pause durations for any production-
+              # traffic-bearing service.
+              rollout:
+                {{- with .rolloutSteps }}
+                steps:{{ . | nindent 18 }}
+                {{- end }}
+                analysis:
+                  enabled: false
+
+              # Namespace-wide NetworkPolicies + PeerAuthentication owned
+              # by the product-namespace chart (see manages-prod/
+              # product-namespace-app.yaml).
+
+              cluster: platform-pipeline-eks-cluster-prod
+
+      destination:
+        name: platform-pipeline-eks-cluster-prod
+        namespace: '{{ .namespace }}'
+
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=false
+          - PrunePropagationPolicy=foreground
+          - PruneLast=true
+          - ServerSideApply=false
+          - ApplyOutOfSyncOnly=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 5m
+
+      ignoreDifferences:
+        - group: argoproj.io
+          kind: Rollout
+          jsonPointers:
+            - /spec/replicas
+        - group: argoproj.io
+          kind: Rollout
+          jqPathExpressions:
+            - .spec.template.metadata.annotations."kubectl.kubernetes.io/restartedAt"
+        - group: networking.istio.io
+          kind: VirtualService
+          jqPathExpressions:
+            - .spec.http[].route[].weight
+        - kind: Service
+          jqPathExpressions:
+            - .spec.selector
+        - group: networking.k8s.io
+          kind: NetworkPolicy
+          jqPathExpressions:
+            - .metadata.managedFields
+            - .metadata.annotations
+            - .metadata.labels
+        - group: security.istio.io
+          kind: PeerAuthentication
+          jqPathExpressions:
+            - .metadata.managedFields
+            - .metadata.annotations
+            - .metadata.labels

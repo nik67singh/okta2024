@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "flags": {
+    "studio_demo_flag": {
+      "name": "studio_demo_flag",
+      "description": "Studio AppConfig demo flag on GET /health (supports rollout_percent via ?user_id=)",
+      "attributes": {
+        "rollout_percent": {
+          "constraints": {
+            "type": "number",
+            "required": false
+          }
+        }
+      }
+    },
+    "studio_assume_role_enabled": {
+      "name": "studio_assume_role_enabled",
+      "description": "Role assumption is disabled in production"
+    }
+  },
+  "values": {
+    "studio_demo_flag": {
+      "enabled": true,
+      "rollout_percent": 50
+    },
+    "studio_assume_role_enabled": {
+      "enabled": false
+    }
+  }
+}

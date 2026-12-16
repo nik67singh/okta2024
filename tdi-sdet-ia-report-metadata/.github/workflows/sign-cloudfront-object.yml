@@ -1,0 +1,116 @@
+name: Sign CloudFront Object
+
+# Manual, one-off: signs an existing S3 object with its bucket's CloudFront
+# distribution signing key and prints a time-limited URL for it, via
+# infra/cloudfront_reporting/sign_object.sh. No Terraform involved — the
+# object only has to already exist in S3.
+#
+# The signing secret is auto-discovered from the bucket name (every
+# distribution created by create-cloudfront-distribution.yml registers a
+# secret named Cloudfront_S3_Distribution_<DistributionId>_<Bucket>), so
+# different S3 URIs can resolve to different buckets and different secrets
+# without the caller having to know which secret goes with which bucket.
+
+on:
+  workflow_dispatch:
+    inputs:
+      s3_uri:
+        description: 'S3 URI of the object to sign, e.g. s3://my-bucket/path/to/report.html'
+        required: true
+        type: string
+      cloudfront_secret_name:
+        description: 'Secrets Manager secret to use, skipping auto-discovery (leave blank unless a bucket has more than one signing secret)'
+        required: false
+        default: ''
+        type: string
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  sign-object:
+    name: "Sign object — ${{ inputs.s3_uri }}"
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: uv pip install --system -r requirements.txt
+
+      - name: Install AWS CLI
+        shell: bash
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "✅ AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            echo "✅ AWS CLI installed: $(aws --version)"
+          fi
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Verify AWS credentials
+        shell: bash
+        run: |
+          aws sts get-caller-identity --profile "$AWS_PROFILE" \
+            || echo "⚠️  AWS credential check failed"
+
+      - name: Sign object
+        id: sign
+        env:
+          # Passed via env rather than interpolated directly into the script
+          # body, so a crafted input value can't break out into shell syntax.
+          S3_URI: ${{ inputs.s3_uri }}
+          CLOUDFRONT_SECRET_NAME: ${{ inputs.cloudfront_secret_name }}
+        run: |
+          ARGS=(--s3-uri "$S3_URI" --region "$AWS_REGION")
+          [ -n "$CLOUDFRONT_SECRET_NAME" ] && ARGS+=(--cloudfront-secret-name "$CLOUDFRONT_SECRET_NAME")
+
+          ./infra/cloudfront_reporting/sign_object.sh "${ARGS[@]}"
+
+      - name: Job summary
+        if: always()
+        env:
+          S3_URI: ${{ inputs.s3_uri }}
+          OUTCOME: ${{ steps.sign.outcome }}
+          SIGNED_URL: ${{ steps.sign.outputs.SIGNED_URL }}
+          EXPIRES_AT: ${{ steps.sign.outputs.EXPIRES_AT }}
+          SECRET_NAME: ${{ steps.sign.outputs.SECRET_NAME }}
+        run: |
+          {
+            echo "## Sign CloudFront Object"
+            echo ""
+            echo "- S3 URI: \`${S3_URI}\`"
+            echo ""
+            if [ "$OUTCOME" = "success" ]; then
+              echo "- CloudFront secret used: \`${SECRET_NAME}\`"
+              echo ""
+              echo "✅ Signed URL (expires ${EXPIRES_AT}):"
+              echo ""
+              echo "${SIGNED_URL}"
+            else
+              echo "❌ Failed to sign object — see the 'Sign object' step log above for details."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

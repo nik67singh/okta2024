@@ -1,0 +1,30 @@
+name: Migrations
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - db/migrations/**
+      - .github/workflows/migrations.yml
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - db/migrations/**
+      - .github/workflows/migrations.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-heads:
+    runs-on: bt-arc-runner-set
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Stdlib only, no DB: fails on a duplicate revision ID, a second head,
+      # or a dangling down_revision in either Alembic chain.
+      - name: Check Alembic revision chains
+        run: python3 db/migrations/check_heads.py

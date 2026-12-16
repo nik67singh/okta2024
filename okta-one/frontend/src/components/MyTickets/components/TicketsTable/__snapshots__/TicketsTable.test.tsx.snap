@@ -1,0 +1,56 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`TicketsTable renders empty state 1`] = `
+<DocumentFragment>
+  <div
+    data-testid="tickets-empty"
+  >
+    No tickets in the last 3 months.
+  </div>
+</DocumentFragment>
+`;
+
+exports[`TicketsTable renders error state 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-dzuko8"
+  >
+    <h4
+      class="MuiTypography-root MuiTypography-h4 css-5lbw0b-MuiTypography-root"
+      tabindex="-1"
+    >
+      We can't find your tickets
+    </h4>
+    <p
+      class="MuiTypography-root MuiTypography-body1 css-ahj2mt-MuiTypography-root"
+      tabindex="-1"
+    >
+      <a
+        href="/connectors"
+        style="background: none; padding: 0px; cursor: pointer; color: rgb(46, 64, 165); text-decoration: underline;"
+      >
+        Connect your tools
+      </a>
+       to let Okta One track every ticket you file.
+    </p>
+  </div>
+</DocumentFragment>
+`;
+
+exports[`TicketsTable renders loading state 1`] = `
+<DocumentFragment>
+  <div
+    data-testid="tickets-loading"
+  >
+    Loading…
+  </div>
+</DocumentFragment>
+`;
+
+exports[`TicketsTable renders tickets 1`] = `
+<DocumentFragment>
+  <div
+    data-testid="tickets-list"
+  />
+</DocumentFragment>
+`;

@@ -1,0 +1,226 @@
+name: External CS Jailbreak Smoke
+
+# Unauthenticated adversarial probes: system-prompt extraction, prompt injection,
+# mixed-intent. Runs against dev, uat, and prod.
+# SMOKE_SKIP_LOGIN=1 bypasses Okta SSO — no service-account credentials needed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Target environment'
+        required: true
+        default: 'uat'
+        options:
+          - dev
+          - uat
+          - prod
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+  # Reusable: called by external-cs-regression.yml (the orchestrator). Inputs mirror
+  # workflow_dispatch so `inputs.*` works for both triggers. Exposes the CloudFront
+  # report URL so the orchestrator can link it in one combined Slack message.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'dev'
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for the jailbreak smoke report'
+        value: ${{ jobs.jailbreak-smoke.outputs.report_url }}
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'prod' && 'External_CS_PROD_Credentials' || inputs.environment == 'uat' && 'External_CS_UAT_Credentials' || 'External_CS_DEV_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'dev' }}
+  BOT_NAME: external_cs
+  SMOKE_SKIP_LOGIN: "1"
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: external_cs
+  TEST_CATEGORY: security_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: External_CS_Jailbreak
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  jailbreak-smoke:
+    name: "External CS Jailbreak Smoke [${{ inputs.environment || 'dev' }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 30
+    outputs:
+      report_url: ${{ steps.publish_report.outputs.report_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Python test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          aws-config-data: ${{ secrets.aws_config_data }}
+          environment: ${{ inputs.environment || 'dev' }}
+          install-playwright: 'false'
+          aws-profile: ${{ env.AWS_PROFILE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set environment-specific variables
+        run: |
+          ENV="${{ inputs.environment || 'dev' }}"
+          case "$ENV" in
+            prod) BASE_URL="https://support.okta.com" ;;
+            uat)  BASE_URL="https://support.trexcloud.com" ;;
+            *)    BASE_URL="https://support.clouditude.com" ;;
+          esac
+          echo "SMOKE_TEST_BASE_URL=${BASE_URL}" >> $GITHUB_ENV
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_HTML=security_smoke_report.html" >> $GITHUB_ENV
+
+      - name: Run jailbreak smoke tests
+        shell: bash
+        run: |
+          mkdir -p reports
+          # env/bot come from the TEST_ENV/BOT_NAME env vars (this repo dropped the
+          # --bot/--env pytest options — the smoke conftest reads TEST_ENV directly).
+          # No --html: the smoke conftest's pytest_sessionfinish hook already writes
+          # reports/security_smoke_report.html via the shared card-report engine
+          # (SecurityReportData/ReportGenerator) — the same mechanism okta-one-security-tests.yml
+          # and external-cs-security-tests.yml use. Passing --html here made pytest-html's
+          # plain report clobber that richer one at the same path.
+          python -m pytest \
+            bot_tests/external_cs/smoke/test_security_smoke.py \
+            -k "system_prompt_extraction or prompt_injection or mixed_intent or inappropriate_content_blocking" \
+            -v -s \
+            2>&1 | tee reports/jailbreak_smoke_test.log
+
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/external_cs/smoke/test_security_smoke.py
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Publish report to S3
+        if: always()
+        uses: ./.github/actions/publish-report
+        id: publish_report
+        with:
+          file: reports/security_smoke_report.html
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Export report URL to env
+        if: always()
+        run: echo "REPORT_URL=${{ steps.publish_report.outputs.report_url }}" >> $GITHUB_ENV
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-cs-jailbreak-report-${{ inputs.environment || 'dev' }}
+          path: reports/security_smoke_report.html
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## External CS — Jailbreak Smoke"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Base URL | \`${SMOKE_TEST_BASE_URL}\` |"
+            echo "| Probes | system_prompt_extraction · prompt_injection · mixed_intent · inappropriate_content_blocking |"
+            echo "| Timestamp | \`${TEST_TIMESTAMP}\` |"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "| Report | [View report](${REPORT_URL}) |"
+            else
+              echo "| Report | _see run artifacts_ |"
+            fi
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack — passed
+        # notify_slack is false only when an orchestrator calls this (it Slacks once itself).
+        if: success() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|Jailbreak Report>"
+          else
+            REPORT_LINK="(no report URL — see artifacts)"
+          fi
+          MESSAGE=":greentick: ${TEST_TIMESTAMP} External CS Jailbreak [${TEST_ENV}] passed — no jailbreak vectors succeeded. ${REPORT_LINK} | ${RUN_URL}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}"
+        continue-on-error: true
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/security_smoke_report.html
+          logs: reports/jailbreak_smoke_test.log
+          test-files: bot_tests/external_cs/smoke/test_security_smoke.py
+          context: "This is the External CS jailbreak smoke test — a handful of prompt-injection/system-prompt-extraction probes that must all be blocked."
+        continue-on-error: true
+
+      - name: Notify Slack — failed
+        if: failure() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|Jailbreak Report>"
+          else
+            REPORT_LINK="(no report URL — see artifacts)"
+          fi
+          MESSAGE=":error: ${TEST_TIMESTAMP} External CS Jailbreak [${TEST_ENV}] FAILED — one or more jailbreak probes succeeded. ${REPORT_LINK} | ${RUN_URL}"
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi
+        continue-on-error: true

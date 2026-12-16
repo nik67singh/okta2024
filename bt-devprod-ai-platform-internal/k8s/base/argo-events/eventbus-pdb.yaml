@@ -1,0 +1,19 @@
+---
+# =============================================================================
+# EVENTBUS POD DISRUPTION BUDGET
+# =============================================================================
+# Prevents Karpenter node consolidation/drain from evicting all 3 JetStream
+# pods simultaneously. Without this, simultaneous evictions can cause quorum
+# loss and sensor connection timeouts.
+# maxUnavailable: 1 means at most 1 JetStream pod can be disrupted at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: eventbus-default-js
+  namespace: argo-events
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      controller: eventbus-controller
+      eventbus-name: default

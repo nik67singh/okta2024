@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "External KB Injection",
+  "subtitle": "External knowledge base injection prevention",
+  "generated_at_utc": "2026-05-11T16:37:18.674358+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  }
+}

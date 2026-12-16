@@ -1,0 +1,18 @@
+---
+# STRICT mTLS for the namespace — same default as product-namespace chart.
+# Gateway traffic is already in-mesh (istio-ingress). The migration Job
+# disables injection and has no inbound callers.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/part-of: litellm-addon
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  mtls:
+    mode: STRICT

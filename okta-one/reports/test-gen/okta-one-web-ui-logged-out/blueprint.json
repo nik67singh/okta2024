@@ -1,0 +1,112 @@
+{
+  "intake_id": "okta-one-web-ui-logged-out",
+  "title": "Okta One chat web app: logged-out UI tests",
+  "label": "Expectations transcribed from source (main @32581a4) and confirmed by Nikhil Singh in Claude Code on 2026-11-04",
+  "project": "okta-one frontend",
+  "environment": "uat",
+  "dev_repo": {
+    "path": ".",
+    "commit": "32581a4"
+  },
+  "requirements": [
+    {
+      "id": "REQ-01",
+      "type": "ui",
+      "scenario": "A logged-out user opens /login",
+      "expected": "Title 'Okta One', logo alt 'Okta One', tagline, and 'Continue with Okta' button are visible.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-02",
+      "type": "ui",
+      "scenario": "/login?error=missing_params",
+      "expected": "Shows 'Oops! Something went wrong during login. Please try starting over.'",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-03",
+      "type": "ui",
+      "scenario": "/login?error=server_error",
+      "expected": "Shows \"We're having a little trouble on our end. Mind giving it another shot?\"",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-04",
+      "type": "ui",
+      "scenario": "/login with an unknown error value",
+      "expected": "Shows 'We hit an unexpected snag. Please try again or contact support if it keeps happening.'",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-05",
+      "type": "ui",
+      "scenario": "/login with no error parameter",
+      "expected": "None of the three login error messages is shown.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-06",
+      "type": "ui",
+      "scenario": "Logged-out visits to /, /connectors, /tickets, /thread/abc, /slack/connected, /does-not-exist",
+      "expected": "Each ends on /login with next equal to the requested path.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-07",
+      "type": "ui",
+      "scenario": "Click 'Continue with Okta'",
+      "expected": "/api/auth/login answers with a redirect to a different host; not followed.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-08",
+      "type": "ui",
+      "scenario": "GET /api/auth/logout without following redirects",
+      "expected": "302 or 307 to /login and the okta1_session cookie is expired.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-09",
+      "type": "ui",
+      "scenario": "GET /api/auth/callback with no parameters",
+      "expected": "Redirect to /login?error=missing_params.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-10",
+      "type": "ui",
+      "scenario": "GET /api/auth/callback?error=login_required",
+      "expected": "200 with JSON {\"ok\": false, \"error\": \"login_required\"}.",
+      "status": "ready to generate"
+    },
+    {
+      "id": "REQ-11",
+      "type": "ui",
+      "scenario": "Request /favicon.svg and /okta-one-text-logo.svg logged out",
+      "expected": "Both return 200 and are not redirected to /login.",
+      "status": "ready to generate"
+    }
+  ],
+  "disagreements": [],
+  "observations": [
+    "frontend/src/app/api/login/route.ts is a dummy POST with a 1 s delay and looks like dead code.",
+    "/slack/connected is not in the middleware public paths, so a logged-out visit goes to /login.",
+    "src/middleware.test.ts has a single test; MarkdownRenderer.test.tsx:7 and stream/route.test.ts:93 assert only toBeTruthy().",
+    "Redirect targets are built from NEXT_PUBLIC_BASE_URL, so a wrong value on the deployed environment would send users to the wrong host."
+  ],
+  "not_demonstrated": [
+    "Any logged-in page (chat, threads, connectors, tickets): a real Okta login is needed",
+    "Real Okta authentication: REQ-07 checks only the hand-off host",
+    "dev and prod environments, and mobile viewports",
+    "REQ-08 to REQ-10 use the browser request API, so they have no screenshots"
+  ],
+  "runs": [
+    {
+      "label": "UI logged-out (uat)",
+      "kind": "live",
+      "status": "ran",
+      "junit": "junit-ui.xml",
+      "command": "run_batch <repo> okta-one-web-ui-logged-out  ->  .venv/bin/python -B -m pytest -c pytest-isolated.ini --rootdir . --confcutdir tests/generated/okta-one-web-ui-logged-out -p pytest_asyncio.plugin -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=session -o asyncio_default_test_loop_scope=session -o addopts= -p no:cacheprovider -o junit_family=legacy --junitxml reports/test-gen/okta-one-web-ui-logged-out/junit-ui.xml -q tests/generated/okta-one-web-ui-logged-out/test_*_ui_live.py (PYTEST_DISABLE_PLUGIN_AUTOLOAD=1, run by the user outside the sandbox on 2026-11-04)"
+    }
+  ]
+}

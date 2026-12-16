@@ -1,0 +1,91 @@
+# Change this file to configure load testing for your agent.
+# Any fields omitted will fallback to the values defined in the schema.
+
+# At the minimum, define the agent slug, host, and endpoints. Other fields are optional.
+
+agent:
+  slug: my-agent            # kebab case agent identifier
+  host: https://...         # base host (not including endpoint) to query
+  default_endpoint: /v1/... # fallback endpoint if query methods don't override it
+  query_methods: my/path/my_queries.py # path to query methods, relative to LOCUST_BASE_DIR
+endpoints:      # list of endpoints, appended to the host, to query
+  chat: /v1/... 
+environments:  # list of possible environments
+  - name: dev
+    host: https://...
+    grafana: https://... # link to Grafana dashboard
+    splunk: https://... # link to Splunk dashboard
+    # overrides cookie authentication on a per-environment basis; see "auth" below for more details
+    secret_name: My_Credentials
+    cookie_name: my_cookie
+    auth_base_url: https://...
+    login_url: https://...
+auth:
+  method: cookie # auth method used by test users, none | cookie; if none, no other fields are necessary
+  secret_name: My_Credentials # name of secret containing account credentials for authentication
+  cookie_name: my_cookie # name of cookie used for authentication
+  auth_base_url: https://... # base URL accessed to start the authentication process
+  login_url: https://... # login URL used to prepare the server for the session cookie
+test_mode: rps
+queries_source: testdata/load_queries.json # location of queries, relative to LOCUST_BASE_DIR
+requests_per_query: 1 # how many requests a single query method call makes (use to keep RPS at target)
+rps_stages:  # RPS stages to use
+  - target_rps: 0.5
+    ramp_seconds: 10
+    hold_seconds: 180
+stress_stages: # stress stages to use
+  - duration: 120
+    users: 1
+    spawn_rate: 1
+ip_spoofing:
+  spoof: true # whether to make each user spoof an IP when sending requests
+  address: # address range/values for each spoofed IP
+    network_1: 222
+    network_2: 2
+    network_3_min: 0
+    network_3_max: 255
+    host_min: 1
+    host_max: 254
+worker_pool:
+  expected_workers: 4 # number of workers to deploy
+  pool_multiplier: 30 # in RPS mode, users = target RPS * pool multiplier; raise if your users can't keep up with a high RPS
+  max_users_per_worker: 150 # maximum number of users a worker can deploy
+guardrails: # protects target agent from accidental intensive tests
+  abort_on_low_success: true # whether to abort tests on high fail rates
+  fail_threshold: 20 # threshold for test aborting when abort_on_low_success is enabled
+  max_duration: 600 # prevent execution of tests longer than this
+  max_total_users: 600 # prevent execution of tests with more users than this
+  warnings:
+    warn: true # warn when trying to run tests that bypass the below thresholds
+    duration_threshold: 300 # warn if a test would run longer than this
+    user_threshold: 300 # warn if a test would have more users than this
+infrastructure:
+  cpu: # CPU allocation in CPU units (1024 CPU units = 1 vCPU)
+    master: 1024
+    worker: 512
+  memory: # memory allocation in MiB
+    master: 2048
+    worker: 1024
+  oidc_secret_name: secret # name of the secret containing the client ID and secret, for SSO infrastructure
+reporting:
+  bucket: tdi-test-locust-reports-agent # location for test results
+  prefix: test-reports # S3 prefix of test results
+  generate_reports: true # whether to generate user-friendly HTML reports with each run
+  failure_threshold: 20 # marks runs with success rates below this threshold as fails in reports/Slack notifications
+  slack: # for sending Slack notifications after test runs
+    mode: fail_only # when to send Slack notifications, disabled | fail_only | all_runs
+    channel_id: ABCDEFGHIJK # where to send the Slack notifications
+rate_limit_phrases:
+  - "reached the daily limit"
+  - "sign in to your account"
+
+# ------------ LOCAL DISTRIBUTED MODE ONLY ------------
+distributed:
+  worker_replicas: 4 # number of workers
+  external_ports:
+    web_ui: 8089 # port for web UI
+    worker_communication: 5557 # port for master-worker communication
+  healthcheck:
+    interval: 10 # interval between healthchecks
+    timeout: 5 # duration, in seconds, before a healthcheck times out
+    retries: 3 # number of times to retry the healthcheck before considering it a fail

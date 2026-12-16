@@ -1,0 +1,176 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "next-app.name" . }}
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    {{- include "next-app.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '3'
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "next-app.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      stableService: {{ include "next-app.name" . }}
+      canaryService: {{ include "next-app.name" . }}-canary
+      {{- if or .Values.ingress.enabled .Values.rollout.istio.enabled }}
+      trafficRouting:
+        istio:
+          virtualService:
+            name: {{ include "next-app.name" . }}
+            routes:
+              - primary
+      {{- end }}
+      steps:
+        {{- toYaml .Values.rollout.steps | nindent 8 }}
+      {{- if and .Values.rollout.analysis.enabled (or .Values.ingress.enabled .Values.rollout.istio.enabled) }}
+      analysis:
+        templates:
+          - templateName: {{ include "next-app.name" . }}-canary-analysis
+        startingStep: 1
+      {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "next-app.labels" . | nindent 8 }}
+      annotations:
+        sidecar.istio.io/inject: 'true'
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "next-app.name" . }}-sa
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: {{ .Values.topologySpread.zone.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "next-app.selectorLabels" . | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: {{ .Values.topologySpread.node.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "next-app.selectorLabels" . | nindent 14 }}
+      nodeSelector:
+        # AppSet sets .Values.nodePool from products.yaml (okta-one /
+        # okta-one-studio → ai-agents). Without this pin, an empty
+        # nodeSelector + ai-agents toleration lets pods land on default
+        # (often spot) OR ai-agents — the split we saw on frontends.
+        karpenter.sh/nodepool: {{ .Values.nodePool | default "ai-agents" | quote }}
+        {{- with .Values.nodeSelector }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.compute.instanceFamily }}
+        karpenter.k8s.aws/instance-family: {{ .Values.compute.instanceFamily }}
+        {{- end }}
+      {{- if .Values.tolerations }}
+      tolerations:
+        {{- toYaml .Values.tolerations | nindent 8 }}
+      {{- end }}
+      {{- /*
+      Workload isolation: priorityClassName drives scheduler preemption under
+      cluster pressure. AppSet sets agents-platform-critical for product
+      frontends and agents-platform-best-effort for sandbox PR pods.
+      Falls through silently when unset.
+      */}}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      containers:
+        - name: {{ include "next-app.name" . }}
+          image: {{ include "next-app.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Next.js standalone images set CMD to `node server.js` from
+          # /app/.next/standalone. The Dockerfile EXPOSE 3000 and CMD are
+          # honored; chart does not override the command.
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          {{- if and .Values.secrets .Values.secrets.envFromSm }}
+          # Bulk-mount every K8s Secret key as an env var. Pairs with the
+          # ExternalSecret's `dataFrom: extract:` entry. Explicit `env:`
+          # entries below override envFrom values for the same name.
+          envFrom:
+            - secretRef:
+                name: {{ include "next-app.name" . }}-secrets
+          {{- end }}
+          env:
+            {{- if and .Values.database (index .Values.database "enabled") (index .Values.database "credentialsSecretKey") }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "next-app.name" . }}-secrets
+                  key: database_url
+            {{- end }}
+            {{- if .Values.appconfig.enabled }}
+            {{- /* AppConfig flag-client env (DPE-440) — server-side flag reads
+                   in Route Handlers / Server Components via localhost:2772. */}}
+            {{- include "appconfig-agent.appEnv" . | nindent 12 }}
+            {{- end }}
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range .Values.extraSecretKeys }}
+            - name: {{ .envVar }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "next-app.name" $ }}-secrets
+                  key: {{ .secretKey }}
+            {{- end }}
+          {{- if .Values.probes.enabled }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.healthPath | default "/" }}
+              port: http
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.healthPath | default "/" }}
+              port: http
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readinessPath | default .Values.probes.healthPath | default "/" }}
+              port: http
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            successThreshold: {{ .Values.probes.readiness.successThreshold }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            # Next.js standalone writes the .next/cache directory at runtime
+            # for ISR (incremental static regeneration). readOnlyRootFilesystem
+            # would break this; if a product doesn't use ISR, override here
+            # via a chart values patch.
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+        {{- /* AppConfig Agent sidecar (DPE-447) — shared appconfig-agent
+               library. Rendered only when appconfig.enabled. */}}
+        {{- if .Values.appconfig.enabled }}
+        {{- include "appconfig-agent.container" . | nindent 8 }}
+        {{- end }}
+      {{- if .Values.appconfig.enabled }}
+      volumes:
+        {{- include "appconfig-agent.volume" . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault

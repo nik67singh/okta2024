@@ -1,0 +1,6 @@
+input,expected_output,reference
+How do I reset my password?,You can reset your password by clicking the Forgot Password link on the login page and following the instructions sent to your email.,Password reset process
+What is single sign-on?,Single sign-on (SSO) allows you to log in once and access multiple applications without re-entering credentials.,SSO definition
+How do I add a new application?,Navigate to the Applications section in the admin console and click Add Application to browse or create a new app.,Adding applications
+How do I contact support?,You can contact Okta support at support.okta.com or by calling the support number listed in your admin console.,Support contact information
+What browsers are supported?,Okta supports the latest versions of Chrome Firefox Safari and Edge.,Supported browsers

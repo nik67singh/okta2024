@@ -1,0 +1,41 @@
+# Dest-dev LiteLLM scale profile. Base/prod stays 20 replicas × 4 workers
+# at 9Gi/12Gi (genai floor). This overlay is the rehearsal contract: two
+# pods so a bounce is not an outage, one gunicorn worker so idle RSS
+# matches a quiet dest-dev.
+#
+# 1Gi/2Gi was tight: dest-dev pods sat at ~880-905Mi (~87% of request) and
+# the HPA (memory 80%) scaled min 2 → 3 with CPU still ~2%. 2Gi/4Gi puts
+# that working set at ~45% of request so HPA holds minReplicas, with ~3Gi
+# leftover to the limit before OOM. Cluster nodes were 7-52% memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: litellm
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: litellm
+          env:
+            - name: NUM_WORKERS
+              value: "1"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+              ephemeral-storage: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 4Gi
+              ephemeral-storage: 2Gi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: litellm
+  namespace: litellm
+spec:
+  minReplicas: 2
+  maxReplicas: 8

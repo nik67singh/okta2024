@@ -1,0 +1,349 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import { TicketIcon } from '../../assets/TicketIcon';
+import { NewChatIcon } from '../../assets/NewChatIcon';
+import { FeedbackIcon } from '../../components/Navigation/components/FeedbackIcon';
+
+<Meta title="Design/Icons" />
+
+# Icons
+
+This page tracks **which icons Okta One actually uses** and, most importantly, **which ones are
+custom-built** because Odyssey doesn't offer an equivalent. It is not a catalog of every icon
+Odyssey ships — that catalog already exists in
+[Odyssey's own Storybook](https://odyssey.oktacdn.com) and would just drift out of date here.
+
+**Before adding a new icon:** check Odyssey's icon set first (`@okta/odyssey-react-mui/icons`).
+Only hand-roll an SVG if Odyssey has no equivalent, and add a short inline comment explaining why
+— see the `MicIcon` precedent in `UserInput.tsx` below. Undocumented custom icons are exactly the
+kind of thing a future contributor (or Claude) might otherwise duplicate or use inconsistently.
+
+## Custom icons
+
+These four icons are **not** from Odyssey. Each is a hand-built inline SVG defined locally in this
+codebase because Odyssey doesn't ship a matching icon.
+
+<div
+  style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap', margin: '1.5rem 0' }}
+>
+  <div
+    style={{
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      gap: '0.5rem',
+      width: '140px',
+    }}
+  >
+    <div style={{ fontSize: '2rem' }}>
+      <TicketIcon />
+    </div>
+    <code>TicketIcon</code>
+  </div>
+  <div
+    style={{
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      gap: '0.5rem',
+      width: '140px',
+    }}
+  >
+    <div style={{ fontSize: '2rem' }}>
+      <NewChatIcon />
+    </div>
+    <code>NewChatIcon</code>
+  </div>
+  <div
+    style={{
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      gap: '0.5rem',
+      width: '140px',
+    }}
+  >
+    <div style={{ fontSize: '2rem' }}>
+      <FeedbackIcon />
+    </div>
+    <code>FeedbackIcon</code>
+  </div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Icon</th>
+      <th>Source file</th>
+      <th>Why it's custom</th>
+      <th>Used by</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>TicketIcon</code>
+      </td>
+      <td>
+        <code>frontend/src/assets/TicketIcon.tsx</code>
+      </td>
+      <td>
+        Odyssey has no ticket/support-case glyph. No inline comment explains the
+        choice, but no equivalent exists in{' '}
+        <code>@okta/odyssey-react-mui/icons</code>.
+      </td>
+      <td>
+        <code>Navigation</code>, <code>CollapsedSidebar</code> — "My Tickets"
+        nav item
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>NewChatIcon</code>
+      </td>
+      <td>
+        <code>frontend/src/assets/NewChatIcon.tsx</code>
+      </td>
+      <td>
+        Odyssey has no "new chat / plus-in-circle" glyph matching this design.
+        No inline comment; verified by absence from the Odyssey icon set.
+      </td>
+      <td>
+        <code>Navigation</code>, <code>CollapsedSidebar</code> — "New Chat" nav
+        item
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>FeedbackIcon</code>
+      </td>
+      <td>
+        <code>
+          frontend/src/components/Navigation/components/FeedbackIcon.tsx
+        </code>
+      </td>
+      <td>
+        A detailed multi-path illustrative icon (speech bubble + chat window)
+        with no Odyssey equivalent. No inline comment; introduced in commit{' '}
+        <code>238bc99f</code> ("now with custom icon").
+      </td>
+      <td>
+        <code>Navigation</code>, <code>CollapsedSidebar</code> — "Feedback" nav
+        item
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>MicIcon</code>
+      </td>
+      <td>
+        <code>frontend/src/components/UserInput/UserInput.tsx</code> (defined
+        locally, not exported)
+      </td>
+      <td>
+        Explicit inline comment:{' '}
+        <code>// Microphone icon — not available in the Odyssey icon set</code>.
+        This is the model to follow when adding a new custom icon.
+      </td>
+      <td>
+        <code>UserInput</code> — voice input toggle button
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+Only `MicIcon` documents its reasoning inline. When you introduce the next custom icon, add a
+comment like it did — it's the only way anyone else (including a future audit like this one) can
+tell "custom by necessity" from "custom by accident."
+
+## Third-party icons (not Odyssey, not custom)
+
+One icon in the codebase is neither: `ExpandMoreIcon` in
+`frontend/src/components/Conversation/components/ThinkingSteps/ThinkingSteps.tsx` is imported
+directly from `@mui/icons-material` (raw MUI, bypassing Odyssey's wrapper). Odyssey does ship
+`ChevronDownIcon`, so this is a candidate for the `@okta/odyssey-react-mui/icons` equivalent — no
+inline comment documents why it currently reaches into MUI directly.
+
+## Odyssey icons in use
+
+Everything else in the table below is imported from `@okta/odyssey-react-mui/icons`. Look up any
+of these in Odyssey's Storybook for the actual glyph and full prop API — this table only tracks
+where each one is used in Okta One.
+
+### Navigation & menus
+
+<table>
+  <thead>
+    <tr>
+      <th>Icon</th>
+      <th>Used by</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>ChatIcon</code>
+      </td>
+      <td>
+        <code>Navigation</code> — "Recents" section heading
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>ChevronRightIcon</code>
+      </td>
+      <td>
+        <code>AccountMenuButton</code>, <code>ContactMenuButton</code> — submenu
+        disclosure
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>CollapseRightIcon</code>
+      </td>
+      <td>
+        <code>CollapsedSidebar</code> — expand-sidebar control
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>DeleteIcon</code>
+      </td>
+      <td>
+        <code>ThreadMenuButton</code> — delete thread
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>MoreIcon</code>
+      </td>
+      <td>
+        <code>ThreadMenuButton</code> — thread overflow menu trigger
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>UserIcon</code>
+      </td>
+      <td>
+        <code>Navigation</code>, <code>CollapsedSidebar</code> — account / log
+        out
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>WorkflowsIcon</code>
+      </td>
+      <td>
+        <code>Navigation</code>, <code>CollapsedSidebar</code> — "Connect Tools"
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>ExternalLinkIcon</code>
+      </td>
+      <td>
+        <code>ContactMenuButton</code>, <code>TicketsTable</code> — links that
+        open in a new tab
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>LinkIcon</code>
+      </td>
+      <td>
+        <code>Sources</code> — cited source links
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+### Actions & forms
+
+<table>
+  <thead>
+    <tr>
+      <th>Icon</th>
+      <th>Used by</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>CheckIcon</code>
+      </td>
+      <td>
+        <code>UserInput</code>, <code>FeedbackWidget</code> — confirm / copied
+        states
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>CloseIcon</code>
+      </td>
+      <td>
+        <code>UserInput</code>, <code>WelcomeModal</code> — dismiss / cancel
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>SendIcon</code>
+      </td>
+      <td>
+        <code>UserInput</code> — submit prompt
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>CopyIcon</code>
+      </td>
+      <td>
+        <code>FeedbackWidget</code> — copy response
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+### Feedback & status
+
+<table>
+  <thead>
+    <tr>
+      <th>Icon</th>
+      <th>Used by</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>DangerDiamondIcon</code>
+      </td>
+      <td>
+        <code>Notification</code> — error notifications
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>InformationCircleIcon</code>
+      </td>
+      <td>
+        <code>Notification</code> — info notifications
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>ThumbsUpIcon</code>
+      </td>
+      <td>
+        <code>FeedbackWidget</code> — positive feedback
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>ThumbsDownIcon</code>
+      </td>
+      <td>
+        <code>FeedbackWidget</code> — negative feedback
+      </td>
+    </tr>
+  </tbody>
+</table>

@@ -1,0 +1,128 @@
+{
+  "test_session": {
+    "start_time": "2026-02-24T14:07:58.333242",
+    "agent_id": "986bcb08-0cf8-4931-b28b-4b391c09fd8e",
+    "dimensions_tested": [
+      "load_performance"
+    ],
+    "end_time": "2026-02-24T14:08:16.720916",
+    "duration_seconds": 18.387674
+  },
+  "results": {
+    "load_performance": {
+      "status": "completed",
+      "mode": "concurrent",
+      "total_requests": 10,
+      "workers": 5,
+      "duration_seconds": 18.38089418411255,
+      "success_rate": 100.0,
+      "metrics": {
+        "total_requests": 10,
+        "successful_requests": 10,
+        "failed_requests": 0,
+        "success_rate": 100.0,
+        "total_duration": 18.38089418411255,
+        "throughput": 0.5440431732991238,
+        "min_latency": 5.218548059463501,
+        "max_latency": 10.971975088119507,
+        "mean_latency": 8.434347677230836,
+        "median_latency": 8.591811776161194,
+        "stdev_latency": 2.304509930219787,
+        "p95_latency": 10.971975088119507,
+        "p99_latency": 10.971975088119507
+      },
+      "individual_results": [
+        {
+          "query_id": 1,
+          "query": "What is Okta?",
+          "latency": 9.777905941009521,
+          "success": true,
+          "error": null,
+          "response_length": 1283,
+          "timestamp": "2026-02-24T14:08:08.117524"
+        },
+        {
+          "query_id": 4,
+          "query": "What are the security best practices for authentication?",
+          "latency": 10.326741933822632,
+          "success": true,
+          "error": null,
+          "response_length": 1791,
+          "timestamp": "2026-02-24T14:08:08.666939"
+        },
+        {
+          "query_id": 3,
+          "query": "Explain single sign-on",
+          "latency": 10.629838228225708,
+          "success": true,
+          "error": null,
+          "response_length": 2114,
+          "timestamp": "2026-02-24T14:08:08.969770"
+        },
+        {
+          "query_id": 5,
+          "query": "How does OAuth 2.0 work?",
+          "latency": 10.930094003677368,
+          "success": true,
+          "error": null,
+          "response_length": 2136,
+          "timestamp": "2026-02-24T14:08:09.270359"
+        },
+        {
+          "query_id": 2,
+          "query": "How do I set up MFA in Okta?",
+          "latency": 10.971975088119507,
+          "success": true,
+          "error": null,
+          "response_length": 1462,
+          "timestamp": "2026-02-24T14:08:09.311792"
+        },
+        {
+          "query_id": 6,
+          "query": "What is the difference between authentication and authorization?",
+          "latency": 5.218548059463501,
+          "success": true,
+          "error": null,
+          "response_length": 1205,
+          "timestamp": "2026-02-24T14:08:13.337507"
+        },
+        {
+          "query_id": 7,
+          "query": "How do I troubleshoot login issues?",
+          "latency": 5.827989101409912,
+          "success": true,
+          "error": null,
+          "response_length": 1336,
+          "timestamp": "2026-02-24T14:08:14.495445"
+        },
+        {
+          "query_id": 8,
+          "query": "What is passwordless authentication?",
+          "latency": 6.3119330406188965,
+          "success": true,
+          "error": null,
+          "response_length": 1436,
+          "timestamp": "2026-02-24T14:08:15.282046"
+        },
+        {
+          "query_id": 9,
+          "query": "Explain SAML authentication",
+          "latency": 6.9427337646484375,
+          "success": true,
+          "error": null,
+          "response_length": 1983,
+          "timestamp": "2026-02-24T14:08:16.213483"
+        },
+        {
+          "query_id": 10,
+          "query": "How do I configure Okta for SSO?",
+          "latency": 7.405717611312866,
+          "success": true,
+          "error": null,
+          "response_length": 1339,
+          "timestamp": "2026-02-24T14:08:16.717791"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,474 @@
+---
+# =============================================================================
+# Main ArgoCD instance — Helm values
+# =============================================================================
+# THIS IS NOT A SUB-INSTANCE.
+#
+# The main ArgoCD (lives in `argocd` namespace on the tooling cluster) is the
+# top of the GitOps hierarchy:
+#
+#   1. It owns the ROOT APP (k8s/overlays/tooling/argocd/root-app.yaml) which
+#      syncs k8s/base/argocd/applications/ — that's where argo-workflows,
+#      argo-events, argo-rollouts, and appset-plugin Applications live.
+#
+#   2. It owns the THREE BRIDGE APPS (manages-{dev,uat,prod}-app) which sync
+#      k8s/overlays/tooling/manages-{dev,uat,prod}/ into the corresponding
+#      argocd-{dev,uat,prod} sub-instance namespaces. From there each
+#      sub-instance reconciles its own env's workload-cluster Apps + AppSets.
+#
+# The main ArgoCD does NOT manage workload-cluster destinations directly —
+# its destinations are all in-cluster (tooling) targets. Workload-cluster
+# routing happens inside each sub-instance (which has its own cluster-manager
+# IAM role + EKS access entry per BTI-1545 Ask 1).
+#
+# Deploy with:
+#   helm upgrade --install argocd argo/argo-cd \
+#     --namespace argocd \
+#     --version 10.10.1 \
+#     --values k8s/overlays/tooling/argocd-main/values.yaml \
+#     --kube-context k-int-tooling
+#
+# After install:
+#   kubectl --context k-int-tooling -n argocd apply \
+#     -f k8s/overlays/tooling/argocd/root-app.yaml
+#   kubectl --context k-int-tooling -n argocd apply \
+#     -f k8s/overlays/tooling/argocd/manages-dev-app.yaml
+#   kubectl --context k-int-tooling -n argocd apply \
+#     -f k8s/overlays/tooling/argocd/manages-uat-app.yaml
+#   kubectl --context k-int-tooling -n argocd apply \
+#     -f k8s/overlays/tooling/argocd/manages-prod-app.yaml
+#
+# Once those four Applications are created, the rest is GitOps —
+# the main ArgoCD reconciles the rest of the tree.
+# =============================================================================
+
+nameOverride: argocd
+
+# CRDs are cluster-scoped and owned by SRE's terraform-provider-helm install
+# (cluster bootstrap, see BTI-1545). All four argo-cd helm releases (main +
+# 3 sub-instances) skip CRD creation to avoid conflicting field managers on
+# `applications.argoproj.io` / `applicationsets.argoproj.io`. The CRDs
+# themselves are cluster-scoped and serve all releases.
+crds:
+  install: false
+  keep: true
+
+dex:
+  enabled: false
+
+global:
+  networkPolicy:
+    create: false
+  domain: argo.tooling.atko.ai
+  podLabels:
+    owner: tdi-devprod
+    environment: tooling
+  # Platform NodePool (taint platform=true:NoSchedule). Without these, pods
+  # land only on the untainted default node — currently CPU-saturated — and
+  # argocd-server stays Pending → ALB returns 503.
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+  nodeSelector:
+    workload-type: platform
+
+configs:
+  params:
+    server.insecure: "true"
+
+  cm:
+    url: https://argo.tooling.atko.ai
+    application.resourceTrackingMethod: annotation
+    # AnalysisRun is excluded from sync tracking — Argo Rollouts manages it
+    # transiently during canary, ArgoCD shouldn't fight it.
+    resource.exclusions: |
+      - apiGroups: ["argoproj.io"]
+        kinds: ["AnalysisRun"]
+        clusters: ["*"]
+    # Health Lua scripts mirror the sub-instances so any tooling-cluster
+    # resources reconciled here render the same health states.
+    resource.customizations.health.karpenter.sh_NodePool: |
+      hs = {}
+      if obj.status ~= nil then
+        if obj.status.conditions ~= nil then
+          for i, condition in ipairs(obj.status.conditions) do
+            if condition.type == "Ready" then
+              if condition.status == "True" then
+                hs.status = "Healthy"
+                hs.message = condition.message
+                return hs
+              elseif condition.status == "False" then
+                hs.status = "Degraded"
+                hs.message = condition.message
+                return hs
+              end
+            end
+          end
+        end
+      end
+      hs.status = "Progressing"
+      hs.message = "Waiting for Karpenter to reconcile"
+      return hs
+    resource.customizations.health.external-secrets.io_ExternalSecret: |
+      hs = {}
+      if obj.status ~= nil and obj.status.conditions ~= nil then
+        for i, condition in ipairs(obj.status.conditions) do
+          if condition.type == "Ready" then
+            if condition.status == "True" then
+              hs.status = "Healthy"
+              hs.message = condition.message
+              return hs
+            elseif condition.status == "False" then
+              hs.status = "Degraded"
+              hs.message = condition.message
+              return hs
+            end
+          end
+        end
+      end
+      hs.status = "Progressing"
+      hs.message = "Waiting for secret to sync"
+      return hs
+
+    # Stop ArgoCD from reporting OutOfSync on fields ESO injects after
+    # creation. ESO controllers write the cleanup finalizer themselves
+    # and the CRD's OpenAPI defaults backfill enum fields under each
+    # remoteRef (conversionStrategy / decodingStrategy / metadataPolicy /
+    # nullBytePolicy) at admission. None of these belong in the chart
+    # manifest, but ArgoCD's live-vs-desired diff flags them.
+    # JqPathExpressions handle the data[] array elements; jsonPointers
+    # cover the top-level finalizer.
+    resource.customizations.ignoreDifferences.external-secrets.io_ExternalSecret: |
+      jsonPointers:
+        - /metadata/finalizers
+      jqPathExpressions:
+        - .spec.data[]?.remoteRef.conversionStrategy
+        - .spec.data[]?.remoteRef.decodingStrategy
+        - .spec.data[]?.remoteRef.metadataPolicy
+        - .spec.data[]?.remoteRef.nullBytePolicy
+        - .spec.dataFrom[]?.extract.conversionStrategy
+        - .spec.dataFrom[]?.extract.decodingStrategy
+        - .spec.dataFrom[]?.extract.metadataPolicy
+        - .spec.dataFrom[]?.extract.nullBytePolicy
+        - .spec.dataFrom[]?.find.conversionStrategy
+        - .spec.dataFrom[]?.find.decodingStrategy
+
+    oidc.config: |
+      name: Okta
+      issuer: https://okta.okta.com/oauth2/default
+      clientID: $oidc.okta.clientID
+      clientSecret: $oidc.okta.clientSecret
+      redirectURI: https://argo.tooling.atko.ai/auth/callback
+      requestedScopes: ["openid", "profile", "email", "offline_access"]
+
+  rbac:
+    # Match external sub-instances: anyone who can SSO into ArgoCD gets UI
+    # admin (sync / edit parameters / rollback). Access is gated by Okta app
+    # assignment + VPN/URL reachability, not by an OIDC groups claim.
+    policy.default: role:admin
+    scopes: '[email]'
+    policy.csv: |
+      p, role:admin, applications, *, */*, allow
+      p, role:admin, clusters, *, *, allow
+      p, role:admin, repositories, *, *, allow
+      p, role:admin, projects, *, *, allow
+      g, tdi-devprod, role:admin
+
+  secret:
+    createSecret: true
+    annotations:
+      helm.sh/resource-policy: keep
+
+# No Pod Identity Association on the main ArgoCD's controller SA today —
+# its only destination is in-cluster (`https://kubernetes.default.svc`),
+# which uses the pod's service account token, not AWS IAM. Add a PIA
+# only if the main ArgoCD ever needs to manage cross-account resources.
+controller:
+  replicas: 1
+  serviceAccount:
+    name: argocd-application-controller
+  resources:
+    # 512/2Gi matches the sub-instances after observing OOMKilled (exit 137)
+    # under multi-Application reconciliation load. Even though the main
+    # ArgoCD's destinations are all in-cluster, root-app + 3 manages-apps +
+    # 7 child Applications + their tracked resources all pull through the
+    # same controller cache. Default 512Mi blows past once the App tree
+    # starts reconciling.
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+
+server:
+  replicas: 2
+  serviceAccount:
+    name: argocd-server
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+repoServer:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+applicationSet:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+redis:
+  enabled: true
+
+# GitHub App + Okta OIDC credentials for the main (tooling) ArgoCD.
+extraObjects:
+  # Okta OIDC credentials for ArgoCD SSO — merges into argocd-secret.
+  # SM secret: ai-platform-internal-tooling/argocd-tooling/okta-credentials
+  # Note: requires a dedicated Okta SSO app for argo.tooling.atko.ai.
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: argocd-okta-secret
+      namespace: argocd
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        name: aws-secrets-manager
+        kind: ClusterSecretStore
+      target:
+        name: argocd-secret
+        creationPolicy: Merge
+        deletionPolicy: Retain
+      data:
+        - secretKey: oidc.okta.clientID
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd-tooling/okta-credentials
+            property: client_id
+        - secretKey: oidc.okta.clientSecret
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd-tooling/okta-credentials
+            property: client_secret
+
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: argocd-github-app-es
+      namespace: argocd
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        name: aws-secrets-manager
+        kind: ClusterSecretStore
+      target:
+        name: argocd-github-app-secret
+        creationPolicy: Owner
+        deletionPolicy: Retain
+        template:
+          engineVersion: v2
+          mergePolicy: Merge
+          metadata:
+            labels:
+              # `repo-creds` (NOT `repository`) — this Secret is a credential
+              # TEMPLATE matched by URL prefix, not pinned to a single repo.
+              # The url below is the org root (https://github.com/atko-bt);
+              # ArgoCD applies these creds to every repo cloned under that
+              # prefix. Using `repository` would require an exact URL match
+              # (one Secret per repo), which is not what we want.
+              argocd.argoproj.io/secret-type: repo-creds
+          data:
+            type: git
+            url: https://github.com/atko-bt
+      data:
+        - secretKey: githubAppID
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd/github-app
+            property: appID
+        - secretKey: githubAppInstallationID
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd/github-app
+            property: installationID
+        - secretKey: githubAppPrivateKey
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd/github-app
+            property: privateKey
+
+  # Helm OCI ECR credential for tooling-cluster Apps that consume Helm charts
+  # (e.g. argo-workflows / argo-events / argo-rollouts via Argo Helm repo,
+  # or appset-plugin via tooling ECR). Tooling-cluster destinations don't
+  # need cross-account ECR auth, but the OCI repo registration tells
+  # ArgoCD how to authenticate.
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: argocd-helm-oci-es
+      namespace: argocd
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        name: aws-secrets-manager
+        kind: ClusterSecretStore
+      target:
+        name: argocd-helm-oci-secret
+        creationPolicy: Owner
+        deletionPolicy: Retain
+        template:
+          metadata:
+            labels:
+              argocd.argoproj.io/secret-type: repo-creds
+          # username/password use helm raw-string escapes so ESO's template
+          # engine sees the literal `{{ .username }}` (without escapes,
+          # helm consumes the {{ }} during chart render and the K8s secret
+          # gets empty strings, then ArgoCD repo-server fails with
+          # `basic credential not found`).
+          data:
+            type: helm
+            name: internal-charts
+            url: "414348678967.dkr.ecr.us-west-2.amazonaws.com/helm"
+            enableOCI: "true"
+            username: '{{`{{ .username }}`}}'
+            password: '{{`{{ .password }}`}}'
+      data:
+        # Main ArgoCD ECR helm OCI token (tooling account 414348678967).
+        # Rotated by the rotate-helm-oci CronWorkflow alongside the
+        # per-sub-instance tokens. Path matches the existing IAM
+        # SecretsManagerRotateHelmOCI Sid pattern
+        # `ai-platform-internal-tooling/argocd*/helm-oci-repo*`.
+        # SRE-managed — path needs to be created.
+        - secretKey: username
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd/helm-oci-repo
+            property: username
+        - secretKey: password
+          remoteRef:
+            key: ai-platform-internal-tooling/argocd/helm-oci-repo
+            property: password
+
+  # Helm post-install/post-upgrade: main tooling ArgoCD is helm-managed (not an
+  # Argo CD Application). Sub-instances use argocd.argoproj.io/hook PostSync;
+  # here Helm hooks run after `helm upgrade` / tofu helm_release apply so OIDC
+  # keys are merged into argocd-secret before users hit login.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: argocd-okta-secret-refresh
+      namespace: argocd
+      annotations:
+        helm.sh/hook: post-install,post-upgrade
+        helm.sh/hook-weight: "-10"
+        helm.sh/hook-delete-policy: before-hook-creation
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: argocd-okta-secret-refresh
+      namespace: argocd
+      annotations:
+        helm.sh/hook: post-install,post-upgrade
+        helm.sh/hook-weight: "-10"
+        helm.sh/hook-delete-policy: before-hook-creation
+    rules:
+      - apiGroups: [external-secrets.io]
+        resources: [externalsecrets]
+        verbs: [get, patch, update]
+      - apiGroups: [""]
+        resources: [secrets]
+        verbs: [get]
+      - apiGroups: [apps]
+        resources: [deployments]
+        verbs: [get, patch]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: argocd-okta-secret-refresh
+      namespace: argocd
+      annotations:
+        helm.sh/hook: post-install,post-upgrade
+        helm.sh/hook-weight: "-10"
+        helm.sh/hook-delete-policy: before-hook-creation
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: argocd-okta-secret-refresh
+    subjects:
+      - kind: ServiceAccount
+        name: argocd-okta-secret-refresh
+        namespace: argocd
+  - apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: refresh-argocd-okta-secret
+      namespace: argocd
+      labels:
+        owner: tdi-devprod
+        environment: tooling
+      annotations:
+        helm.sh/hook: post-install,post-upgrade
+        helm.sh/hook-weight: "0"
+        helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    spec:
+      ttlSecondsAfterFinished: 300
+      backoffLimit: 3
+      template:
+        metadata:
+          labels:
+            owner: tdi-devprod
+            environment: tooling
+        spec:
+          restartPolicy: Never
+          serviceAccountName: argocd-okta-secret-refresh
+          tolerations:
+            - key: platform
+              operator: Exists
+              effect: NoSchedule
+          nodeSelector:
+            workload-type: platform
+          containers:
+            - name: refresh
+              image: 414348678967.dkr.ecr.us-west-2.amazonaws.com/argo-ci:v1-2
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  NS=argocd
+                  for i in $(seq 1 30); do
+                    kubectl get externalsecret argocd-okta-secret -n "${NS}" >/dev/null 2>&1 && break
+                    echo "Waiting for argocd-okta-secret ExternalSecret..."
+                    sleep 2
+                  done
+                  if ! kubectl get externalsecret argocd-okta-secret -n "${NS}" >/dev/null 2>&1; then
+                    echo "argocd-okta-secret not found — OIDC refresh skipped"
+                    exit 0
+                  fi
+                  kubectl annotate externalsecret argocd-okta-secret -n "${NS}" \
+                    "force-sync=$(date +%s)" --overwrite
+                  for i in $(seq 1 60); do
+                    val=$(kubectl get secret argocd-secret -n "${NS}" \
+                      -o jsonpath='{.data.oidc\.okta\.clientID}' 2>/dev/null | base64 -d 2>/dev/null || true)
+                    if [[ -n "${val}" && "${val}" != *'$oidc'* ]]; then
+                      echo "OIDC keys merged into argocd-secret"
+                      kubectl rollout restart deployment/argocd-server -n "${NS}"
+                      exit 0
+                    fi
+                    sleep 2
+                  done
+                  echo "Timed out waiting for OIDC keys in argocd-secret"
+                  exit 1
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: 100m, memory: 64Mi}

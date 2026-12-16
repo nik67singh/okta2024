@@ -1,0 +1,1212 @@
+# LiteLLM proxy config — catalog/content from genai litellm-infra @ main
+# (DPE-642 + DPE-643 patches, catalog catch-up 30 Sep including sonnet 5.5
+# and gpt-6.1-sol). Genai-only backends (react-agent, atko-ai, headroom) are
+# omitted. apply_user_budget_to_team_keys stays as on source.
+model_list:
+  # AWS Bedrock - Claude Sonnet 5.5
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      model: bedrock/global.anthropic.claude-sonnet-5-5
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Claude Opus 5.5
+  - model_name: claude-opus-5-5
+    litellm_params:
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      model: bedrock/global.anthropic.claude-opus-5-5
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [premium]
+
+  # AWS Bedrock - Claude Fable 5.1
+  - model_name: claude-fable-5-1
+    litellm_params:
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      model: bedrock/global.anthropic.claude-fable-5-1
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [premium]
+
+  # AWS Bedrock - Claude Opus 5
+  - model_name: claude-opus-5
+    litellm_params:
+      model: bedrock/global.anthropic.claude-opus-5
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [premium]
+
+  # AWS Bedrock - Claude Fable 5
+  - model_name: claude-fable-5
+    litellm_params:
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      model: bedrock/global.anthropic.claude-fable-5
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [premium]
+
+  # AWS Bedrock - Claude Sonnet 5
+  - model_name: claude-sonnet-5
+    litellm_params:
+      model: bedrock/global.anthropic.claude-sonnet-5
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Claude Opus 4.8
+  - model_name: claude-opus-4-8
+    litellm_params:
+      model: bedrock/global.anthropic.claude-opus-4-8
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [premium]
+
+  # AWS Bedrock - Claude Opus 4.7
+  - model_name: claude-opus-4-7
+    litellm_params:
+      model: bedrock/global.anthropic.claude-opus-4-7
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [premium]
+
+  # AWS Bedrock - Claude Sonnet 4.6
+  - model_name: claude-sonnet-4-6
+    litellm_params:
+      model: bedrock/global.anthropic.claude-sonnet-4-6
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Claude Haiku 4.5
+  - model_name: claude-haiku-4-5
+    litellm_params:
+      model: bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Claude Haiku 4.5 - Legacy naming
+  - model_name: claude-haiku-4-5-20251001-v1:0
+    litellm_params:
+      model: bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Claude Haiku 5.5 - Global Inference Profile
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: bedrock/global.anthropic.claude-haiku-5-5
+      cache_control_injection_points:
+        - location: message
+          role: system
+        - location: message
+          index: -1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Llama 4 Maverick 17B Instruct
+  - model_name: llama-4-maverick-17b
+    litellm_params:
+      model: bedrock/us.meta.llama4-maverick-17b-instruct-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Llama 4 Scout 17B Instruct
+  - model_name: llama-4-scout-17b
+    litellm_params:
+      model: bedrock/us.meta.llama4-scout-17b-instruct-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Mistral Voxtral Mini 3B
+  - model_name: mistral.voxtral-mini-3b-2507
+    litellm_params:
+      model: bedrock/mistral.voxtral-mini-3b-2507
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Mistral Voxtral Small 24B
+  - model_name: mistral.voxtral-small-24b-2507
+    litellm_params:
+      model: bedrock/mistral.voxtral-small-24b-2507
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Mistral Pixtral Large 25.02
+  - model_name: mistral-pixtral-large-25-02
+    litellm_params:
+      model: bedrock/us.mistral.pixtral-large-2502-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Titan Text Express v1
+  - model_name: titan-text-express-v1
+    litellm_params:
+      model: bedrock/amazon.titan-text-express-v1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Titan Text Lite v1
+  - model_name: titan-text-lite-v1
+    litellm_params:
+      model: bedrock/amazon.titan-text-lite-v1
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Titan Embeddings G1
+  - model_name: titan-embed-g1-text-02
+    litellm_params:
+      model: bedrock/amazon.titan-embed-g1-text-02
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Titan Image Generator v2
+  - model_name: titan-image-generator-v2
+    litellm_params:
+      model: bedrock/amazon.titan-image-generator-v2:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Cohere Command R+ v1
+  - model_name: command-r-plus-v1
+    litellm_params:
+      model: bedrock/cohere.command-r-plus-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Cohere Command R v1
+  - model_name: command-r-v1
+    litellm_params:
+      model: bedrock/cohere.command-r-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Cohere Embed
+  - model_name: cohere-embed
+    litellm_params:
+      model: bedrock/global.cohere.embed-v4:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Cohere Rerank v3.5 (for OpenWebUI external reranking)
+  - model_name: cohere.rerank-v3-5:0
+    litellm_params:
+      model: bedrock/arn:aws:bedrock:us-west-2::foundation-model/cohere.rerank-v3-5:0
+      aws_region_name: us-west-2
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Nova Micro
+  - model_name: nova-micro
+    litellm_params:
+      model: bedrock/us.amazon.nova-micro-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Nova Lite
+  - model_name: nova-lite
+    litellm_params:
+      model: bedrock/us.amazon.nova-lite-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Nova Pro
+  - model_name: nova-pro
+    litellm_params:
+      model: bedrock/us.amazon.nova-pro-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - Amazon Nova Premier
+  - model_name: nova-premier
+    litellm_params:
+      model: bedrock/us.amazon.nova-premier-v1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - OpenAI GPT OSS 120B
+  - model_name: gpt-oss-120b
+    litellm_params:
+      model: bedrock/openai.gpt-oss-120b-1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # AWS Bedrock - OpenAI GPT OSS 20B
+  - model_name: gpt-oss-20b
+    litellm_params:
+      model: bedrock/openai.gpt-oss-20b-1:0
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI ChatGPT Models
+  - model_name: chat-latest
+    litellm_params:
+      model: openai/chat-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: gpt-5-chat-latest
+    litellm_params:
+      model: openai/gpt-5-chat-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.1-chat-latest
+    litellm_params:
+      model: openai/gpt-5.1-chat-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.2-chat-latest
+    litellm_params:
+      model: openai/gpt-5.2-chat-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.3-chat-latest
+    litellm_params:
+      model: openai/gpt-5.3-chat-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Daybreak Models
+  - model_name: gpt-daybreak-blue-latest
+    litellm_params:
+      model: openai/gpt-daybreak-blue-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+
+  # OpenAI Platform GPT 6 Model(s)
+  - model_name: gpt-6.1-sol
+    litellm_params:
+      model: openai/gpt-6.1-sol
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-6-sol
+    litellm_params:
+      model: openai/gpt-6-sol
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-6-luna
+    litellm_params:
+      model: openai/gpt-6-luna
+      timeout: 1800
+      stream_timeout: 1800
+      keepalive_seconds: 15
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-6-astra
+    litellm_params:
+      model: openai/gpt-6-astra
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+
+  # OpenAI Platform GPT 5.6 Model(s)
+  - model_name: gpt-5.6-sol
+    litellm_params:
+      model: openai/gpt-5.6-sol
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: gpt-5.6-terra
+    litellm_params:
+      model: openai/gpt-5.6-terra
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.6-luna
+    litellm_params:
+      model: openai/gpt-5.6-luna
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Platform GPT 5.5 Pro Model(s)
+  - model_name: gpt-5.5-pro
+    litellm_params:
+      model: openai/gpt-5.5-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+
+  # OpenAI Platform GPT 5.5 Model(s)
+  - model_name: gpt-5.5
+    litellm_params:
+      model: openai/gpt-5.5
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  # OpenAI Platform GPT 5.4 Model(s)
+  - model_name: gpt-5.4-mini
+    litellm_params:
+      model: openai/gpt-5.4-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.4-nano
+    litellm_params:
+      model: openai/gpt-5.4-nano
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.4-pro
+    litellm_params:
+      model: openai/gpt-5.4-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: gpt-5.4
+    litellm_params:
+      model: openai/gpt-5.4
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Platform GPT 5.3 Model(s)
+  - model_name: gpt-5.3-codex
+    litellm_params:
+      model: openai/gpt-5.3-codex
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Platform GPT 5.2 Model(s)
+  - model_name: gpt-5.2
+    litellm_params:
+      model: openai/gpt-5.2
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.2-pro
+    litellm_params:
+      model: openai/gpt-5.2-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: gpt-5.2-codex
+    litellm_params:
+      model: openai/gpt-5.2-codex
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  # OpenAI Platform GPT 5.1 Model(s)
+  - model_name: gpt-5.1
+    litellm_params:
+      model: openai/gpt-5.1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.1-codex-max
+    litellm_params:
+      model: openai/gpt-5.1-codex-max
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.1-codex
+    litellm_params:
+      model: openai/gpt-5.1-codex
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5.1-codex-mini
+    litellm_params:
+      model: openai/gpt-5.1-codex-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  # OpenAI Platform GPT 5 Model(s)
+  - model_name: gpt-5
+    litellm_params:
+      model: openai/gpt-5
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5-mini
+    litellm_params:
+      model: openai/gpt-5-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5-nano
+    litellm_params:
+      model: openai/gpt-5-nano
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5-pro
+    litellm_params:
+      model: openai/gpt-5-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: gpt-5-codex
+    litellm_params:
+      model: openai/gpt-5-codex
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-5-search-api
+    litellm_params:
+      model: openai/gpt-5-search-api
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Platform GPT 4 Model(s)
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-4-turbo
+    litellm_params:
+      model: openai/gpt-4-turbo
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+
+  # OpenAI Embedding Models
+  - model_name: text-embedding-ada-002
+    litellm_params:
+      model: openai/text-embedding-ada-002
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: text-embedding-3-small
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: text-embedding-3-large
+    litellm_params:
+      model: openai/text-embedding-3-large
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Reasoning Models
+  - model_name: o1
+    litellm_params:
+      model: openai/o1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: o1-pro
+    litellm_params:
+      model: openai/o1-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: o3-mini
+    litellm_params:
+      model: openai/o3-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: o3
+    litellm_params:
+      model: openai/o3
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: o3-pro
+    litellm_params:
+      model: openai/o3-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: o4-mini
+    litellm_params:
+      model: openai/o4-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: o3-deep-research
+    litellm_params:
+      model: openai/o3-deep-research
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+  - model_name: o4-mini-deep-research
+    litellm_params:
+      model: openai/o4-mini-deep-research
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Image Models
+  - model_name: gpt-image-2.5-sunburst
+    litellm_params:
+      model: openai/gpt-image-2.5-sunburst
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-image-2.5-flare
+    litellm_params:
+      model: openai/gpt-image-2.5-flare
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-image-2
+    litellm_params:
+      model: openai/gpt-image-2
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-image-1.5
+    litellm_params:
+      model: openai/gpt-image-1.5
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-image-1
+    litellm_params:
+      model: openai/gpt-image-1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-image-1-mini
+    litellm_params:
+      model: openai/gpt-image-1-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: chatgpt-image-latest
+    litellm_params:
+      model: openai/chatgpt-image-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: dall-e-3
+    litellm_params:
+      model: openai/dall-e-3
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Video Models
+  - model_name: sora-2
+    litellm_params:
+      model: openai/sora-2
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: sora-2-pro
+    litellm_params:
+      model: openai/sora-2-pro
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Moderation Models
+  - model_name: omni-moderation-latest
+    litellm_params:
+      model: openai/omni-moderation-latest
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Speech Models
+  - model_name: tts-1
+    litellm_params:
+      model: openai/tts-1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: tts-1-hd
+    litellm_params:
+      model: openai/tts-1-hd
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: whisper-1
+    litellm_params:
+      model: openai/whisper-1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # OpenAI Audio / Realtime Models
+  - model_name: gpt-audio
+    litellm_params:
+      model: openai/gpt-audio
+      _skip_responses_api_bridge: true
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-audio-mini
+    litellm_params:
+      model: openai/gpt-audio-mini
+      _skip_responses_api_bridge: true
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-audio-1.5
+    litellm_params:
+      model: openai/gpt-audio-1.5
+      _skip_responses_api_bridge: true
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gpt-realtime-2
+    litellm_params:
+      model: openai/gpt-realtime-2
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime-1.5
+    litellm_params:
+      model: openai/gpt-realtime-1.5
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime-translate
+    litellm_params:
+      model: openai/gpt-realtime-translate
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime-whisper
+    litellm_params:
+      model: openai/gpt-realtime-whisper
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime
+    litellm_params:
+      model: openai/gpt-realtime
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime-mini
+    litellm_params:
+      model: openai/gpt-realtime-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime-2.1
+    litellm_params:
+      model: openai/gpt-realtime-2.1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-realtime-2.1-mini
+    litellm_params:
+      model: openai/gpt-realtime-2.1-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+  - model_name: gpt-transcribe
+    litellm_params:
+      model: openai/gpt-transcribe
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+      mode: realtime
+  - model_name: gpt-live-transcribe
+    litellm_params:
+      model: openai/gpt-live-transcribe
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [premium]
+      mode: realtime
+  - model_name: gpt-live-1
+    litellm_params:
+      model: openai/gpt-live-1
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      access_groups: [capped-standard, premium]
+      mode: realtime
+
+  # Auto Router
+  - model_name: smart-router
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        tiers:
+          SIMPLE: claude-haiku-4-5
+          MEDIUM: claude-sonnet-5
+          COMPLEX: claude-opus-5
+          REASONING: claude-opus-5
+        classifier_type: heuristic
+      complexity_router_default_model: claude-sonnet-5
+    model_info:
+      access_groups: [premium]
+
+  # Google Vertex AI - Gemini Models
+  # use_in_pass_through: true lets the /vertex_ai/* passthrough route mint
+  # upstream Google credentials from this entry's vertex_project + the pod's
+  # GOOGLE_APPLICATION_CREDENTIALS service account when callers arrive with
+  # an sk- virtual key. Required for tools like Gemini CLI that speak the
+  # Vertex AI wire protocol natively.
+  - model_name: gemini-3-flash-preview
+    litellm_params:
+      model: vertex_ai/gemini-3-flash-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3-pro-preview
+    litellm_params:
+      model: vertex_ai/gemini-3-pro-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.1-pro-preview
+    litellm_params:
+      model: vertex_ai/gemini-3.1-pro-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.1-flash-lite-preview
+    litellm_params:
+      model: vertex_ai/gemini-3.1-flash-lite-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.1-flash-lite
+    litellm_params:
+      model: vertex_ai/gemini-3.1-flash-lite
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.5-flash
+    litellm_params:
+      model: vertex_ai/gemini-3.5-flash
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.6-flash
+    litellm_params:
+      model: vertex_ai/gemini-3.6-flash
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.5-flash-lite
+    litellm_params:
+      model: vertex_ai/gemini-3.5-flash-lite
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.7-flash
+    litellm_params:
+      model: vertex_ai/gemini-3.7-flash
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.8-flash
+    litellm_params:
+      model: vertex_ai/gemini-3.8-flash
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-omni-1.1-flash-preview
+    litellm_params:
+      model: vertex_ai/gemini-omni-1.1-flash-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # Google Vertex AI - Transcription Models
+  - model_name: gemini-3.5-transcribe-preview
+    litellm_params:
+      model: vertex_ai/gemini-3.5-transcribe-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.5-transcribe-live-preview
+    litellm_params:
+      model: vertex_ai/gemini-3.5-transcribe-live-preview
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # Google Vertex AI - Image Generation Models
+  - model_name: gemini-3-pro-image
+    litellm_params:
+      model: vertex_ai/gemini-3-pro-image
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-3.1-flash-image
+    litellm_params:
+      model: vertex_ai/gemini-3.1-flash-image
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # Google Vertex AI - Embedding Models
+  - model_name: embeddinggemma-300m
+    litellm_params:
+      model: vertex_ai/embeddinggemma-300m
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+  - model_name: gemini-embedding-001
+    litellm_params:
+      model: vertex_ai/gemini-embedding-001
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+
+  # Google Vertex AI - Gemma Models
+  - model_name: gemma-4-26b-a4b-it-maas
+    litellm_params:
+      model: vertex_ai/gemma-4-26b-a4b-it-maas
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: global
+      use_in_pass_through: true
+    model_info:
+      access_groups: [capped-standard, premium]
+
+# Left behind on genai (DPE-638): in-cluster backends that do not exist on
+# the internal platform. Re-enable only if those services are ported.
+# - model_name: langgraph-react-agent
+# - model_name: ai-governance-assistant
+# headroom-compression is also left behind (headroom is not moving).
+# Bedrock Guardrails Configuration (Comprehensive Guardrail)
+guardrails:
+  - guardrail_name: bedrock-comprehensive
+    litellm_params:
+      guardrail: bedrock
+      mode: pre_call
+      guardrailIdentifier: os.environ/BEDROCK_GUARDRAIL_ID
+      guardrailVersion: DRAFT
+      aws_region_name: os.environ/AWS_REGION
+      aws_role_name: os.environ/BEDROCK_GUARDRAILS_ROLE_ARN
+      default_on: true
+      # NOTE: experimental_use_latest_role_message_only is intentionally
+      # NOT set. On LiteLLM v1.84.0 it mutates data["messages"] inside
+      # async_pre_call_hook, which on the /v1/responses path produces a
+      # hybrid input+messages payload that breaks tool_choice: "required"
+      # against the OpenAI Responses API (Codex CLI shape). See
+      # scripts/probe-litellm-responses.py for the regression test.
+  - guardrail_name: mcp-write-guardrail
+    litellm_params:
+      guardrail: mcp_guardrail.MCPWriteGuardrail
+      mode: pre_mcp_call
+      default_on: true
+  # headroom-compression is not moving (no headroom service on internal).
+# Search tools are not used: web search is the SearXNG pre-injection hook
+# (websearch_hook.py), not Tavily.
+# General settings
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # genai litellm-infra#728. Dashboard login is Okta SSO or a DB proxy_admin,
+  # not UI_USERNAME / UI_PASSWORD / the master key.
+  disable_env_credential_login: true
+  database_url: os.environ/DATABASE_URL
+  # Per-pod Prisma pool. Traffic to Aurora goes through the pgbouncer sidecar
+  # (localhost:5432), not RDS Proxy. Keep this small so 20 pods do not open
+  # hundreds of server connections through pgbouncer's default_pool_size.
+  database_connection_pool_limit: 5
+  database_connection_timeout: 15
+  # LiteLLM's direct multi-pod spend writer is lock-prone under load. Buffer
+  # deltas in Redis so one elected writer commits aggregated updates to DB.
+  use_redis_transaction_buffer: true
+  default_guardrails:
+    - bedrock-comprehensive
+    - mcp-write-guardrail
+  store_model_in_db: true  # Required for MCP servers to function properly
+  store_prompts_in_spend_logs: false
+  # Each entry lets a caller name the end user it is acting for, so spend lands
+  # on that person instead of the API key. The value is trusted verbatim --
+  # add_internal_user_from_user_mapping() assigns it straight to user_id with no
+  # check against the authenticating key -- so this is attribution, never authz.
+  user_header_mappings:
+    - header_name: X-OpenWebUI-User-Email
+      litellm_user_role: internal_user
+    - header_name: X-Maestro-User-Email
+      litellm_user_role: internal_user
+    - header_name: X-idDB-User-Email
+      litellm_user_role: internal_user
+    # Generic header for atko.ai-provisioned service accounts, which have no
+    # gateway of their own to stamp attribution. See README "Service account
+    # keys and user attribution".
+    - header_name: X-Atko-User-Email
+      litellm_user_role: internal_user
+  proxy_batch_write_at: 60
+  # Enforce a user's personal max_budget on requests made with a team-scoped key.
+  # Upstream defaults this off (BerriAI/litellm 12905), so a team key is governed
+  # by the team and team-member budgets alone and the caller's own budget does not
+  # apply — every MCP team key was an uncapped path around per-user limits.
+  #
+  # Replaced the two monkey patches in patches/patch_user_budget.py, removed
+  # 2026-09-04. They wrapped only two of the three call sites this flag reaches
+  # (the pre-call hook and the budget reservation, not
+  # auth_checks._user_max_budget_check) and the reservation wrapper additionally
+  # STRIPPED the Team and TeamMember counters, so the user budget was the only
+  # constraint. With the flag, user and team budgets are enforced together, which
+  # is the intended behaviour: whichever cap is hit first rejects.
+  #
+  # Must stay HERE and not be set from the admin UI. proxy_server.py only takes
+  # the DB value for this key when it is absent from the yaml general_settings, so
+  # the presence of this line is what makes the setting authoritative.
+  apply_user_budget_to_team_keys: true
+  allow_requests_on_db_unavailable: false
+  disable_error_logs: true
+  enable_mcp_registry: true
+  # Trust X-Forwarded-Proto from the Istio sidecar (127.0.0.6) so the OAuth
+  # discovery metadata returns https:// URLs instead of the literal http://
+  # request.base_url. Without these two together, get_request_base_url() in
+  # mcp_server/discoverable_endpoints.py ignores X-Forwarded-Proto and Claude
+  # Code follows the http:// authorization_endpoint to a connection failure.
+  use_x_forwarded_for: true
+  mcp_trusted_proxy_ranges: [127.0.0.0/8]
+  # Destinations validate_url() may resolve past its blocked-network check.
+  # Every MCP server here is registered by its cluster-local url but advertises
+  # its OAuth metadata on its PUBLIC host (WORKSPACE_EXTERNAL_URL etc), so the
+  # metadata fetch is cross-authority, goes through async_safe_get, and gets
+  # refused: llm.atko.ai resolves to the internal ALB in 172.27.0.0/16. That
+  # leaves authorization_url unresolved and every /register 400s. The refusal is
+  # in the proxy logs as "MCP OAuth discovery: refusing to fetch resource
+  # metadata from ... (rejected by SSRF guard)".
+  #
+  # This is wider than OAuth discovery: the same allowlist governs every
+  # user-supplied URL litellm fetches (image_url, file_url, OpenAPI spec urls),
+  # so a caller can aim those at any in-cluster service on these suffixes. The
+  # blocklist still covers every host outside them.
+  #
+  # Leading-dot suffixes need patch_url_allowlist.py (mounted). Exact hosts
+  # still match stock matching. No apex llm.atko.ai: that is the proxy origin.
+  user_url_allowed_hosts:
+    - .svc.cluster.local
+    - .llm.atko.ai
+    - llm.dev.atko.ai
+    - llm.prod.atko.ai
+  enable_jwt_auth: true
+  litellm_jwtauth:
+    # patch_jwt_email_fallback prefers email for these four sub-based lookups
+    # when LITELLM_JWT_EMAIL_FALLBACK=true. Keep sub as the virtual-key mapping
+    # name so existing mappings survive the access-token -> ID-token migration.
+    user_id_jwt_field: sub
+    user_email_jwt_field: sub
+    end_user_id_jwt_field: sub
+    virtual_key_claim_field: sub
+    team_id_jwt_field: team_id
+    team_alias_jwt_field: team_alias
+    object_id_jwt_field: team
+    team_ids_jwt_field: team_ids
+    user_allowed_roles: [proxy_admin, proxy_admin_viewer, internal_user]
+    roles_jwt_field: roles
+    user_roles_jwt_field: roles
+    user_id_upsert: true
+    team_id_upsert: true
+    enforce_rbac: true
+    enforce_team_based_model_access: true
+    user_allowed_email_domain: okta.com
+    team_allowed_routes:
+      - llm_api_routes
+      - info_routes
+      - management_routes
+      - spend_tracking_routes
+      - global_spend_tracking_routes
+    sync_user_role_and_teams: true
+    # Two role tables, two different value enums.
+    #
+    # role_mappings (used by sync_user_role_and_teams to seed/refresh the
+    # proxy's user records when a JWT comes in) — the `internal_role`
+    # field is restricted by LiteLLM_JWTAuth pydantic schema to ONLY
+    # proxy_admin, team, or internal_user. Setting proxy_admin_viewer
+    # here makes the proxy fail to boot:
+    #   pydantic_core.ValidationError: 1 validation error for
+    #   LiteLLM_JWTAuth.role_mappings.*.internal_role
+    #   Input should be 'proxy_admin', 'team', or 'internal_user'
+    # So a `viewer` upstream role MUST seed users as plain `internal_user`
+    # in this table — actual viewer-only privilege is enforced through
+    # jwt_litellm_role_map below, which has the wider value enum.
+    #
+    # jwt_litellm_role_map (used by per-request JWT auth-claim extraction
+    # to decide what role applies for that specific token) — accepts
+    # proxy_admin_viewer and is where read-only admin is enforced.
+    role_mappings:
+      - role: litellm.api.admin
+        internal_role: proxy_admin
+      - role: litellm.api.admin.viewer
+        internal_role: internal_user
+      - role: litellm.api.user
+        internal_role: internal_user
+    jwt_litellm_role_map:
+      - jwt_role: litellm.api.admin
+        litellm_role: proxy_admin
+      - jwt_role: litellm.api.admin.viewer
+        litellm_role: proxy_admin_viewer
+      - jwt_role: litellm.api.user
+        litellm_role: internal_user
+  forward_client_headers_to_llm_api:
+    - openai/*
+    - anthropic/*
+    - bedrock/*
+# LiteLLM settings
+litellm_settings:
+  set_verbose: false
+  drop_params: true
+  modify_params: true
+  store_audit_logs: true
+  max_internal_user_budget: 1000
+  internal_user_budget_duration: 30d
+  # Dest-dev: do not pin the genai default team UUID. That row is not in
+  # the empty Prisma DB; SSO upsert would attach to a missing team. Prod
+  # CDC restores LiteLLM_TeamTable + memberships for existing users. New
+  # SSO upserts land as internal_user until assigned. JWT role_mappings
+  # (litellm.api.admin → proxy_admin) still apply to API JWTs.
+  default_internal_user_params:
+    user_role: internal_user
+    max_budget: 1000
+    budget_duration: 30d
+    models: [all-proxy-models]
+  default_team_params:
+    models: [all-proxy-models]
+  key_generation_settings:
+    personal_key_generation:
+      allowed_user_roles: []
+  success_callback: [s3_v2]
+  failure_callback: [s3_v2]
+  callbacks: ["patches.user_attribution.callback", "websearch_hook.WebSearchPreInjectionHook"]
+  s3_callback_params:
+    s3_bucket_name: os.environ/LITELLM_USAGE_LOGS_BUCKET
+    s3_region_name: os.environ/AWS_REGION
+    s3_path: os.environ/LITELLM_USAGE_LOGS_PATH
+  turn_off_message_logging: false
+  json_logs: true
+  # Redis cache configuration
+  cache: true
+  redis_host: os.environ/REDIS_HOST
+  redis_port: os.environ/REDIS_PORT
+  redis_password: os.environ/REDIS_PASSWORD
+  redis_ssl: true
+  # Must not be 0 (OpenWebUI) or 3 (LangSmith). See BTSRE-4160 Redis table.
+  redis_db: 2
+  cache_params:
+    type: redis
+    ttl: 3600  # 1 hour cache TTL
+    namespace: litellm
+    supported_call_types: [embedding, aembedding]
+  route_all_chat_openai_to_responses: true
+# Router settings
+router_settings:
+  routing_strategy: simple-shuffle
+  timeout: 1800
+  stream_timeout: 1800
+  num_retries: 2
+  max_fallbacks: 5
+  default_litellm_params:
+    timeout: 1800  # 30 minutes
+    merge_reasoning_content_in_choices: true  # For reasoning
+  optional_pre_call_checks: [prompt_caching]

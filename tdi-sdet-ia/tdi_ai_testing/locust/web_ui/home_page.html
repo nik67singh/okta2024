@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>TDI Locust Load Testing</title>
+  <link rel="stylesheet" href="/assets/base.css">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+           background: var(--bg); color: var(--text); padding: 2rem; min-height: 100vh; }
+    h1 { text-align: center; margin-bottom: .5rem; font-size: 1.8rem; color: #fff; }
+    .subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; font-size: 0.95rem; }
+    .card { background: var(--bg-card); border-radius: 12px; padding: 2rem; border: 1px solid var(--border);
+            max-width: 700px; margin: 0 auto; }
+    .card p { color: #ccc; font-size: 0.95rem; line-height: 1.6; margin-bottom: 1rem; }
+    .card ul { color: #ccc; font-size: 0.95rem; line-height: 1.6; margin: 0 0 0 1.2rem; }
+    .card li { margin-bottom: .6rem; }
+    .card a { color: var(--accent); text-decoration: none; }
+    .card a:hover { text-decoration: underline; }
+    .card strong { color: #fff; }
+  </style>
+</head>
+<body>
+  <h1>TDI Locust Load Testing</h1>
+  <p class="subtitle">Home of TDI's AI agent Locust load testing platform.</p>
+
+  <div class="card">
+    <p>The TDI Locust load testing platform is designed to launch load tests for AI agents. This instance is configured for the <strong>${agent_slug}</strong> agent.</p>
+    <p>The platform supports two testing modes: <strong>RPS</strong> and <strong>stress</strong>. RPS mode sends a specific number of requests per second to the agent, while stress mode creates a specific number of users that each send approximately one request per second to the agent. Both modes support staged configurations with full customization options.</p>
+    <p>Using this platform:</p>
+    <ul>
+      <li>Launch tests on the <a href="/tests">Tests</a> page. Values such as stages, queries, and hosts can be changed at runtime on this page. Changing infrastructure (memory, number of workers, etc.) requires a redeployment.</li>
+      <li>View live statistics for test runs on the <a href="/stats">Stats</a> page.</li>
+      <li>View a history of past runs on the <a href="/history">History</a> page. Individual runs can be viewed to analyze their stats.</li>
+      <li>View live logs on the <a href="/logs">Logs</a> page. These logs show what the Locust master and workers are observing.</li>
+    </ul>
+  </div>
+
+  <div class="nav">
+    <a href="/tests">Run Tests</a>
+    <a href="/stats">Live Stats</a>
+    <a href="/history">History</a>
+    <a href="/logs">Logs</a>
+  </div>
+</body>
+</html>

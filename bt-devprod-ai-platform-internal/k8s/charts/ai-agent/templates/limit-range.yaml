@@ -1,0 +1,38 @@
+{{- /*
+LimitRange — default request/limit values for pods that don't explicitly
+specify them. Catches misconfigured pods that would otherwise schedule
+without limits and consume more than their share of NodePool capacity.
+
+Most chart pods set their own resources.requests/limits via the deployment
+template, so LimitRange acts as a safety net rather than a primary
+controller. Defaults align with a "standard" service profile (api/backend/etc).
+
+Only emitted when the api Application owns the namespace
+(`createNamespace=true`) to avoid ArgoCD multi-owner conflicts —
+matches the gating logic on namespace.yaml.
+*/ -}}
+{{- if and .Values.createNamespace .Values.limitRange }}
+{{- if .Values.limitRange.enabled }}
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ include "ai-agent.namespace" . }}-defaults
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '-2'
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: {{ .Values.limitRange.defaultLimit.cpu      | default "500m" | quote }}
+        memory: {{ .Values.limitRange.defaultLimit.memory | default "512Mi" | quote }}
+      defaultRequest:
+        cpu: {{ .Values.limitRange.defaultRequest.cpu    | default "100m" | quote }}
+        memory: {{ .Values.limitRange.defaultRequest.memory | default "128Mi" | quote }}
+      max:
+        cpu: {{ .Values.limitRange.max.cpu               | default "8000m" | quote }}
+        memory: {{ .Values.limitRange.max.memory          | default "16Gi"  | quote }}
+{{- end }}
+{{- end }}

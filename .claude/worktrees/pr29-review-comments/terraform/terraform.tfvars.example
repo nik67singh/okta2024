@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored —
+# never commit real VPC/subnet IDs.
+#
+# The values below are the ones already proven by the Locust deployment in
+# tdi-sdet-ia (account 020125249763 / okta-bt-ia-devprod-cicd, us-west-2).
+
+aws_region = "us-west-2"
+
+vpc_id = "vpc-XXXXXXXXXXXXXXXXX"
+
+public_subnet_ids = [
+  "subnet-XXXXXXXXXXXXXXXXX",
+  "subnet-XXXXXXXXXXXXXXXXX",
+]
+
+ecs_subnet_ids = [
+  "subnet-XXXXXXXXXXXXXXXXX",
+  "subnet-XXXXXXXXXXXXXXXXX",
+]
+
+# The VPN lock. This is the spike's only access control — no SSO yet.
+allowed_cidr_blocks = ["172.24.0.0/16"]
+
+cicd_role_arn = "arn:aws:iam::XXXXXXXXXXXX:role/github-runner-oidc-role"

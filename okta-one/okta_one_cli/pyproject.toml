@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "okta-one-cli"
+version = "0.1.0"
+description = "Okta One CLI — interact with the Okta One agent."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3==1.42.84",
+    "keyring>=25.0",
+    "psycopg[binary]==3.3.4",
+    "python-dotenv==1.2.2",
+    "httpx==0.28.1",
+    "python_on_whales==0.81.0",
+    "rich==15.0.0",
+    "pyreadline3; sys_platform == 'win32'",
+]
+
+[project.scripts]
+okta-one = "okta_one_cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["okta_one_cli*"]
+namespaces = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

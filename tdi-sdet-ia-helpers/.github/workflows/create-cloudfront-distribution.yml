@@ -1,0 +1,121 @@
+name: Create CloudFront Reporting Distribution
+
+# Manual, one-off provisioning: creates a new CloudFront distribution fronting
+# a given S3 report bucket, a brand-new RSA signing key pair for it, and a
+# brand-new Secrets Manager secret (Cloudfront_S3_Distribution_<DistId>_<Bucket>)
+# holding cloudfront-private-key/cloudfront-public-key-id/distribution-domain-name/
+# expire-after-days (infra/cloudfront_reporting/create_distribution.sh).
+#
+# This does NOT touch any other existing distribution, bucket, or secret —
+# safe to run without affecting already-issued report links elsewhere.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bucket:
+        description: 'S3 bucket to serve reports from (must already exist)'
+        required: true
+        type: string
+      expire_after_days:
+        description: 'Signed-URL expiry window in days, stored in the new secret as expire-after-days'
+        required: false
+        default: '90'
+        type: string
+      prefix:
+        description: 'Optional S3 key prefix to scope the origin to (leave blank to serve the whole bucket)'
+        required: false
+        default: ''
+        type: string
+      comment:
+        description: 'Distribution comment shown in the CloudFront console'
+        required: false
+        default: 'Regression test reports'
+        type: string
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  create-distribution:
+    name: "Create distribution — ${{ inputs.bucket }}"
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Install AWS CLI
+        shell: bash
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "✅ AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            echo "✅ AWS CLI installed: $(aws --version)"
+          fi
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Verify AWS credentials
+        shell: bash
+        run: |
+          aws sts get-caller-identity --profile "$AWS_PROFILE" \
+            || echo "⚠️  AWS credential check failed"
+
+      - name: Create CloudFront distribution + signing secret
+        id: create
+        env:
+          # Passed via env rather than interpolated directly into the script
+          # body, so a crafted input value can't break out into shell syntax.
+          BUCKET: ${{ inputs.bucket }}
+          PREFIX: ${{ inputs.prefix }}
+          COMMENT: ${{ inputs.comment }}
+          EXPIRE_AFTER_DAYS: ${{ inputs.expire_after_days }}
+        run: |
+          ARGS=(--bucket "$BUCKET" --auto-approve --expire-after-days "$EXPIRE_AFTER_DAYS")
+
+          [ -n "$PREFIX" ] && ARGS+=(--prefix "$PREFIX")
+          [ -n "$COMMENT" ] && ARGS+=(--comment "$COMMENT")
+
+          ./infra/cloudfront_reporting/create_distribution.sh "${ARGS[@]}"
+
+      - name: Job summary
+        if: always()
+        env:
+          BUCKET: ${{ inputs.bucket }}
+          PREFIX: ${{ inputs.prefix }}
+          EXPIRE_AFTER_DAYS: ${{ inputs.expire_after_days }}
+        run: |
+          {
+            echo "## CloudFront Reporting Distribution"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Bucket | \`${BUCKET}\` |"
+            echo "| Prefix | \`${PREFIX:-(whole bucket)}\` |"
+            echo "| Signed-URL expiry | \`${EXPIRE_AFTER_DAYS} days\` |"
+            echo ""
+            echo "See the 'Create CloudFront distribution + signing secret' step log above for"
+            echo "the new distribution ID/domain and the new secret name"
+            echo "(Cloudfront_S3_Distribution_<DistributionId>_${BUCKET})."
+            echo ""
+            echo "New distributions take ~15-20 minutes to fully deploy globally before"
+            echo "signed report URLs against it will reliably resolve."
+          } >> "$GITHUB_STEP_SUMMARY"

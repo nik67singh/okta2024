@@ -1,0 +1,73 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-ingress-and-mesh-{{ include "ai-agent.name" . }}
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "ai-agent.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+spec:
+  rules:
+    # Same-namespace traffic — derived from the chart's release namespace so
+    # the policy is product-portable. Renders `[okta-one]` for okta-one
+    # deployments and `[<slug>]` for any future product onboarded via
+    # products.yaml. NEVER hardcode a product slug here.
+    - from:
+        - source:
+            namespaces: [{{ include "ai-agent.namespace" . }}]
+    # Istio IngressGateway data plane (in istio-ingress, separate from
+    # istio-system control plane).
+    - from:
+        - source:
+            namespaces: [istio-ingress]
+    - from:
+        - source:
+            namespaces: [kube-system]
+    - from:
+        - source:
+            namespaces: [monitoring]
+    {{- range .Values.additionalAllowedNamespaces }}
+    - from:
+        - source:
+            namespaces: [{{ . }}]
+    {{- end }}
+    {{- range .Values.allowedNamespacePrefixes }}
+    {{- if . }}
+    # Sandbox PR preview namespaces ({prefix}{N}) call the shared dev LangGraph
+    # agent cross-namespace. Istio from.source.namespaces is explicit-only (no
+    # wildcards); prefix match uses a when condition. `namespaces: ["*"]` is a
+    # presence match (requires mTLS peer namespace); when narrows to {prefix}*.
+    # Do NOT use `from.source: {}` — Istio validation rejects it as empty.
+    - from:
+        - source:
+            namespaces: ["*"]
+      when:
+        - key: source.namespace
+          values: ["{{ . }}*"]
+    {{- end }}
+    {{- end }}
+{{- if .Values.metricsService.enabled }}
+---
+# Allow unauthenticated scraping of the metrics port from Alloy (no mTLS principal).
+# Istio's namespace-based RBAC requires mTLS to verify source identity, so non-mesh
+# clients (Alloy in monitoring namespace) always fail the namespace check. This policy
+# explicitly permits port {{ .Values.metricsService.port }} without requiring a principal.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-metrics-scrape-{{ include "ai-agent.name" . }}
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  selector:
+    matchLabels:
+      {{- include "ai-agent.selectorLabels" . | nindent 6 }}
+  rules:
+    - to:
+        - operation:
+            ports: ["{{ .Values.metricsService.port }}"]
+{{- end }}

@@ -1,0 +1,58 @@
+{
+  "repo": "okta-one",
+  "commit": "32581a4",
+  "scope": "UI projects only (backend, db, cli not scanned: user asked for UI tests)",
+  "projects": [
+    {
+      "path": "frontend",
+      "kind": "web-ui",
+      "stack": "Next.js 16 app router, Odyssey MUI",
+      "hosts": {"dev": "https://one.dev.atko.ai", "uat": "https://one.uat.atko.ai", "prod": "https://one.atko.ai"},
+      "areas": [
+        {"id": "fe-login-page", "title": "Login page content and ?error= messages", "types": ["ui"], "surfaces": 5,
+         "existing": "no logged-out e2e; Jest component tests only", "gap": "deployed login page untested",
+         "blocked": null, "effort": "S"},
+        {"id": "fe-auth-redirects", "title": "Protected routes redirect to /login?next=<path>", "types": ["ui"], "surfaces": 6,
+         "existing": "middleware.test.ts has one test", "gap": "redirects, next param, unknown paths untested",
+         "blocked": null, "effort": "S"},
+        {"id": "fe-login-click", "title": "Continue with Okta leads to the Okta host (no login)", "types": ["ui"], "surfaces": 1,
+         "existing": "none", "gap": "login hand-off untested",
+         "blocked": "live run needs the deployed login-url endpoint; assert host only", "effort": "S"},
+        {"id": "fe-auth-endpoints", "title": "/api/auth/logout, /api/auth/callback and public assets via the browser", "types": ["ui"], "surfaces": 5,
+         "existing": "Jest route tests only", "gap": "deployed behaviour untested",
+         "blocked": null, "effort": "S"},
+        {"id": "fe-logged-in", "title": "Chat shell, threads, connectors, tickets", "types": ["ui"], "surfaces": 10,
+         "existing": "5 mock-stack Playwright specs (fake cookie)", "gap": "none against deployed envs",
+         "blocked": "needs real Okta login (credentials, MFA) and AWS secret access; out of scope for logged-out choice", "effort": "L"}
+      ]
+    },
+    {
+      "path": "Studio/apps/web",
+      "kind": "web-ui",
+      "stack": "Next.js app router, next-auth v5, Odyssey MUI",
+      "hosts": {"dev": "https://studio.one.dev.atko.ai", "uat": "https://studio.one.uat.atko.ai", "prod": "https://studio.one.atko.ai"},
+      "areas": [
+        {"id": "st-signin-page", "title": "Sign-in page content and titles", "types": ["ui"], "surfaces": 4,
+         "existing": "signin.spec.ts (one test, mocks session)", "gap": "title, image, button, no overflow on deployed env",
+         "blocked": null, "effort": "S"},
+        {"id": "st-auth-redirects", "title": "App routes redirect to /signin?returnTo=<path+query>", "types": ["ui"], "surfaces": 10,
+         "existing": "middleware-auth-gate unit tests only", "gap": "no browser test for any route or query preservation",
+         "blocked": null, "effort": "M"},
+        {"id": "st-returnto-sanitisation", "title": "Unsafe returnTo (//evil.com, https://...) falls back to /", "types": ["ui"], "surfaces": 2,
+         "existing": "unit test of safe-navigation-url", "gap": "browser behaviour untested",
+         "blocked": null, "effort": "S"},
+        {"id": "st-signin-click", "title": "Continue with Okta leads to the Okta host (no login)", "types": ["ui"], "surfaces": 1,
+         "existing": "none", "gap": "login hand-off untested",
+         "blocked": "assert host only; do not log in", "effort": "S"},
+        {"id": "st-logged-in", "title": "Dashboard, skills, tools, UDP RAG, datasets, observability, access states", "types": ["ui"], "surfaces": 20,
+         "existing": "many specs, most test.skip off localhost or without NEXTAUTH_SECRET", "gap": "never run against deployed envs",
+         "blocked": "needs real Okta login; forged cookie needs the env's NEXTAUTH_SECRET (must not be used)", "effort": "L"}
+      ]
+    }
+  ],
+  "notes": [
+    "Existing Playwright configs start local web servers unconditionally (frontend) or optionally (Studio); generated tests use their own config driven by a base-URL env var and start nothing.",
+    "frontend redirects are built from NEXT_PUBLIC_BASE_URL on the server, so on a deployed env the target host is the app's own configured host.",
+    "Studio: unauthenticated /api/* (other than /api/auth) redirects with 302 HTML, not 401; /api/health logged-out also redirects."
+  ]
+}

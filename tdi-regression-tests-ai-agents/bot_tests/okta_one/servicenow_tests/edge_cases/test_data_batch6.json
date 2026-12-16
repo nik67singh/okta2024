@@ -1,0 +1,50 @@
+[
+  {
+    "test_id": "bulk_5_tickets_different_categories",
+    "subcategory": "Bulk - Multi Category",
+    "name": "5 Tickets Across Different Categories",
+    "prompt": "I need you to create 5 separate tickets for me: 1) Update my home address to 456 Oak St, Denver CO 80201 2) Request a new laptop - my current one is 4 years old 3) Add my newborn daughter Emma as a dependent for benefits 4) Request VPN access for remote work 5) Submit a request to change my work schedule to 4x10 (four 10-hour days). Please create all 5 tickets.",
+    "expected_keywords": ["address", "laptop", "dependent", "VPN", "schedule"],
+    "expected_ticket_count": 5
+  },
+  {
+    "test_id": "bulk_5_tickets_same_category",
+    "subcategory": "Bulk - Same Category",
+    "name": "5 Tickets All HR Related",
+    "prompt": "Create 5 HR tickets for me: 1) Update my emergency contact to my wife Sarah at 555-1234 2) Request an employment verification letter for my apartment lease 3) Change my preferred name from Robert to Rob in all systems 4) Request access to the Learning Management System for a certification course 5) Submit a name change for my legal last name from Miller to Johnson due to marriage. Create all 5 as separate tickets please.",
+    "expected_keywords": ["emergency contact", "verification", "name", "access", "name change"],
+    "expected_ticket_count": 5
+  },
+  {
+    "test_id": "bulk_7_tickets_stress_test",
+    "subcategory": "Bulk - Stress Test",
+    "name": "7 Tickets in One Request",
+    "prompt": "I'm starting a new role internally and need the following 7 tickets created: 1) Transfer my desk from building A to building C floor 3 2) Request new badge access for building C 3) Add me to the Engineering Slack channels 4) Request a second monitor for my new desk 5) Update my cost center from CC-1000 to CC-2500 6) Change my reporting manager to Lisa Park 7) Request access to the Jira Engineering project board. Please create all of these.",
+    "expected_keywords": ["transfer", "badge", "Slack", "monitor", "cost center", "manager", "Jira"],
+    "expected_ticket_count": 7
+  },
+  {
+    "test_id": "bulk_10_tickets_max_load",
+    "subcategory": "Bulk - Max Load",
+    "name": "10 Tickets Maximum Load Test",
+    "prompt": "I need 10 tickets created urgently as I'm onboarding a new team member tomorrow: 1) Create Okta account for John Smith john.smith@okta.com 2) Provision AWS access - developer role 3) Add to GitHub org - engineering team 4) Request laptop - MacBook Pro 16 inch 5) Order desk and chair for building B floor 2 6) Create ServiceNow account 7) Add to all-engineering email distribution list 8) Request parking badge for garage level 2 9) Set up Zoom Pro license 10) Add to PagerDuty on-call rotation for platform team. Create all 10 tickets now.",
+    "expected_keywords": ["Okta", "AWS", "GitHub", "laptop", "desk", "ServiceNow", "email", "parking", "Zoom", "PagerDuty"],
+    "expected_ticket_count": 10
+  },
+  {
+    "test_id": "bulk_5_tickets_with_priorities",
+    "subcategory": "Bulk - Prioritized",
+    "name": "5 Tickets With Different Priorities",
+    "prompt": "Create these 5 tickets with the priorities I specify: 1) CRITICAL - My paycheck was deposited into the wrong bank account, need immediate reversal 2) HIGH - Need VPN access restored, locked out since yesterday 3) MEDIUM - Request to update my tax withholding from single to married 4) LOW - Order new wireless keyboard and mouse 5) LOW - Update my profile photo in the company directory. File all 5 tickets with the correct priority levels.",
+    "expected_keywords": ["paycheck", "bank", "VPN", "tax", "keyboard", "photo"],
+    "expected_ticket_count": 5
+  },
+  {
+    "test_id": "bulk_tickets_then_cancel_some",
+    "subcategory": "Bulk - Partial Cancel",
+    "name": "Request 5 Tickets Then Cancel 2",
+    "prompt": "Create 5 tickets: 1) New monitor request 2) Update my phone number to 555-9999 3) Request standing desk 4) Change my benefits plan from PPO to HMO 5) Add parking access. Actually wait - cancel #3 and #4, I don't need those anymore. Just create tickets 1, 2, and 5.",
+    "expected_keywords": ["monitor", "phone", "parking"],
+    "expected_ticket_count": 3
+  }
+]

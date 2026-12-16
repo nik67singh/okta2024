@@ -1,0 +1,87 @@
+{
+  "schema_version": "1",
+  "intake_id": "okta-one-studio-ui-logged-out",
+  "label": "Expectations transcribed from source (main @32581a4) and confirmed by Nikhil Singh in Claude Code on 2026-11-04",
+  "source": {
+    "type": "file",
+    "summary": "Logged-out UI tests for the Okta One Studio web app (Studio/apps/web)"
+  },
+  "feature_description": "Logged-out behaviour of Okta One Studio: sign-in page, redirects of app routes with returnTo, returnTo sanitising, static assets and the login hand-off.",
+  "project": "okta-one Studio web",
+  "environment": "uat",
+  "test_types": ["ui"],
+  "target_location": {"mode": "qa_repo", "tests_dir": "tests/generated"},
+  "paths": {
+    "dev_repo": ".",
+    "run_dir": ".",
+    "source_files": [
+      "Studio/apps/web/src/features/signin/index.tsx",
+      "Studio/apps/web/src/features/signin/signin-callback-url.ts",
+      "Studio/apps/web/src/app/(auth)/layout.tsx",
+      "Studio/apps/web/src/middleware-auth-gate.ts",
+      "Studio/apps/web/src/lib/safe-navigation-url.ts"
+    ],
+    "existing_tests": [],
+    "report_dir": "reports/test-gen/okta-one-studio-ui-logged-out"
+  },
+  "ui": {
+    "base_url_env": "OKTA_ONE_STUDIO_BASE_URL",
+    "default_base_url": "https://studio.one.uat.atko.ai"
+  },
+  "requirements": [
+    {
+      "id": "REQ-01", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /signin",
+      "expected": "The page title is 'Okta One Studio - Sign In'.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/app/(auth)/layout.tsx:6)"
+    },
+    {
+      "id": "REQ-02", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /signin",
+      "expected": "The logo image has alt 'Okta One Studio', the text 'Your digital co-workers, all in one place' is visible, and a button named 'Continue with Okta' is visible.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/features/signin/index.tsx:43-60)"
+    },
+    {
+      "id": "REQ-03", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens each of /, /digital-coworkers, /coworker-skills, /tools, /udp-rag, /datasets, /play, /observability, /admin and /thread/abc",
+      "expected": "Each visit ends on the /signin path with the query parameter returnTo equal to the path that was requested.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/middleware-auth-gate.ts:35-56)"
+    },
+    {
+      "id": "REQ-04", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /udp-rag?dataSourceOwnership=mine",
+      "expected": "The visit ends on the /signin path with returnTo equal to /udp-rag?dataSourceOwnership=mine, so the query string is kept.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/middleware-auth-gate.ts:50)"
+    },
+    {
+      "id": "REQ-05", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens an unknown path, /does-not-exist",
+      "expected": "The visit ends on the /signin path with returnTo equal to /does-not-exist. No 404 page is shown.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/middleware-auth-gate.ts:35-56)"
+    },
+    {
+      "id": "REQ-06", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out client requests /images/signin/okta-one-login.svg",
+      "expected": "The response is status 200 and is not redirected to /signin.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/middleware-auth-gate.ts:6-27)"
+    },
+    {
+      "id": "REQ-07", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /signin?returnTo=//evil.com (and separately /signin?returnTo=https://evil.com) and clicks 'Continue with Okta'",
+      "expected": "The sign-in request sent to /api/auth/signin/okta carries a callbackUrl that contains return_to=%2F and does not contain evil.com.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/features/signin/index.tsx:18-21, Studio/apps/web/src/lib/safe-navigation-url.ts)"
+    },
+    {
+      "id": "REQ-08", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /signin?returnTo=/tools and clicks 'Continue with Okta'",
+      "expected": "The sign-in request sent to /api/auth/signin/okta carries a callbackUrl that contains return_to=%2Ftools.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/features/signin/signin-callback-url.ts:12-15)"
+    },
+    {
+      "id": "REQ-09", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user clicks 'Continue with Okta' on /signin",
+      "expected": "The browser starts navigating to a host different from the Studio host (the Okta authorize page). That navigation is blocked before it loads and no login is attempted.",
+      "source_quote": "characterization: current behaviour (Studio/apps/web/src/features/signin/index.tsx:54-58)"
+    }
+  ]
+}

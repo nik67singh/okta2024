@@ -1,0 +1,81 @@
+---
+# =============================================================================
+# Application: langsmith (argocd-prod)
+# =============================================================================
+# Installs the LangSmith self-hosted Helm chart into the prod workload cluster
+# (account 334360387253). Synced by the argocd-prod sub-instance on the
+# tooling cluster.
+#
+# See manages-dev/langsmith-app.yaml for the architecture overview; this is
+# the env-specific peer that targets the prod cluster + prod overlay values.
+#
+# Chart history: 0.15.13 (app 0.15.18) → 0.16.13 (app 0.16.47) via DPE-636,
+# last of the three internal envs after dev (DPE-564) and uat. syncPolicy
+# below is automated + selfHeal, so a targetRevision change here reaches prod
+# on the next reconcile with no separate apply step. Downgrade is NOT
+# supported — 0.16 runs one-way PG + ClickHouse migrations. Take an Aurora
+# snapshot and a ClickHouse PVC snapshot before merging any bump to this file.
+#
+# Prerequisites (SRE-provisioned per BTI-1545):
+#   - Aurora PostgreSQL  ai-platform-internal-prod
+#   - ElastiCache Valkey ai-platform-internal-prod-redis
+#   - S3                 ai-platform-internal-langchain-artifacts-prod-334360387253
+#   - Pod Identity       langchain/langsmith-app → ai-platform-internal-LangSmithApp-prod
+#   - ACM cert           langsmith.atko.ai (apex of dedicated zone)
+#   - Route53 zone       langsmith.atko.ai (dedicated zone for prod)
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: langsmith
+  namespace: argocd-prod
+  labels:
+    app.kubernetes.io/name: langsmith
+    app.kubernetes.io/component: helm-addon
+    app.kubernetes.io/part-of: langchain-platform
+    helm.sh/values-source: git
+    environment: prod
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  sources:
+    - repoURL: https://langchain-ai.github.io/helm/
+      chart: langsmith
+      targetRevision: "0.16.13"
+      helm:
+        releaseName: langsmith
+        valueFiles:
+          - $values/k8s/base/addons/langsmith-values.yaml
+          - $values/k8s/overlays/prod/addons/langsmith-values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+  destination:
+    name: platform-pipeline-eks-cluster-prod
+    namespace: langchain
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      name: langsmith-clickhouse
+      namespace: langchain
+      jqPathExpressions:
+        - .spec.volumeClaimTemplates
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

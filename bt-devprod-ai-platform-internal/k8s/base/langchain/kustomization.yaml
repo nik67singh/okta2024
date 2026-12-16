@@ -1,0 +1,18 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# base/langchain — shared, env-agnostic langchain-namespace resources
+# =============================================================================
+# Currently just the Namespace manifest. Future env-agnostic langchain-stack
+# resources (e.g. shared NetworkPolicy if not chart-owned) can land here.
+# Per-env overlays (k8s/overlays/{dev,uat,prod}/langchain/) layer on the
+# ExternalSecrets that point at ai-platform-internal/<env>/langchain/* SM
+# paths.
+# =============================================================================
+
+resources:
+  - namespace.yaml
+  - network-policies.yaml
+  - gp3-storageclass.yaml

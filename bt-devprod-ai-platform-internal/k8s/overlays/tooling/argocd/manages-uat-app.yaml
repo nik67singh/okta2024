@@ -1,0 +1,59 @@
+---
+# =============================================================================
+# Application: manages-uat-app
+# =============================================================================
+# UAT counterpart to manages-dev-app.yaml. See that file for full context.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: manages-uat-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: manages-uat-app
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: uat
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/tooling/manages-uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd-uat
+  # ciRef storage moved out of the AppSet input.parameters and into the
+  # `products-ci-refs` ConfigMap in the `appset-plugin` namespace (Pass 5
+  # multi-product hardening). The pipeline patches that CM directly; the
+  # ConfigMap's git-side ignoreDifferences lives on the appset-plugin
+  # Application's syncPolicy, NOT here — ciRef needs no ignore on this app.
+  # Image Updater helm-parameter write-backs DO need ignoreDifferences here
+  # (same block as manages-dev-app). Prefer helm.values for GitOps-owned
+  # settings; the ignore covers the whole helm.parameters array.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jsonPointers:
+        - /metadata/finalizers
+        - /spec/source/helm/parameters
+        - /spec/source/kustomize/images
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

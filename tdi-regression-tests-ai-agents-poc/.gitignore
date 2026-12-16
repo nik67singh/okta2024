@@ -1,0 +1,31 @@
+*.pyc
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.vscode/
+.idea/
+.venv/
+.venv_verify/
+
+# Reports (generated at runtime — don't commit)
+/reports/
+
+# Environment files
+config/.env
+!config/.env.example
+
+# Cached Playwright login cookies (written to /tmp at runtime, but guard anyway)
+*okta_one_ui_test_cookies.json
+
+# Local corporate-proxy TLS chain for Slack (network/machine-specific; generated
+# by scripts/refresh_slack_cert.sh). Never commit — it's per-network, not shared.
+slackCerts.pem
+
+# OS
+.DS_Store
+
+# Advisory lock files created beside a selector cache during AI healing
+# (see bot_tests/*/self_healing/selector_cache.py). The cache itself IS committed —
+# a healed entry in a PR diff is the signal to fix the real selector — but the lock
+# is per-run scratch.
+*.json.lock

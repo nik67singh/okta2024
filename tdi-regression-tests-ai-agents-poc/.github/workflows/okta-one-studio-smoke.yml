@@ -1,0 +1,360 @@
+name: Okta One Studio - Smoke Tests
+
+# ============================================================================
+# The Studio suite's smoke home: runs everything marked `smoke` under
+# bot_tests/okta_one_studio/. @team — add new Studio smoke tests by marking them
+# @pytest.mark.smoke and they join this workflow automatically; no YAML change needed.
+#
+# Currently selected by `-m smoke`:
+#   • Expert Agents inventory — walks EVERY page of the listing and checks the agents
+#     collected against the total the UI reports about itself ("Expert agents (67)" /
+#     "1-10 of 67 rows"). Comparing two independent numbers is what makes it a real
+#     assertion; counting only the rows it found could never notice a dropped page.
+#   • The P0 listing check (test_expert_agents_list.py) also carries `smoke`, so it
+#     runs here too — cheap, and it makes a smoke failure easy to attribute.
+#
+# This is NOT the hourly gate. okta-one-studio-canary.yml owns that (`-m canary`,
+# every :23, dev+uat) and deliberately excludes the slow inventory walk.
+#
+# Single environment per run (no matrix), so the job can expose a scalar report_url
+# for okta-one-studio-regression.yml to link in its combined Slack message.
+#
+# Note on `if: always()` steps that reference a local `./.github/actions/...`
+# composite: they are additionally gated on `steps.checkout.outcome == 'success'`.
+# A local action is resolved from the runner's filesystem when the step starts, so
+# if checkout fails an always()-guarded step dies with a misleading
+# "Can't find 'action.yml' ... Did you forget to run actions/checkout" and masks the
+# real error.
+# ============================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Environment to test'
+        required: true
+        default: 'dev'
+        options:
+          - dev
+          - uat
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+      deploy_sha:
+        description: 'Test-code revision to check out (optional; defaults to this branch). Does NOT pin the deployed Studio build.'
+        required: false
+        type: string
+
+  # Reusable: called by okta-one-studio-regression.yml (the orchestrator). Inputs
+  # mirror workflow_dispatch so `inputs.*` resolves for both triggers.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'dev'
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+      # Revision of the TEST CODE to run. The Studio suite drives a deployed remote app,
+      # so this pins which version of the tests runs, NOT which version of Studio is
+      # under test — nothing in this repo can pin that. Empty ⇒ github.sha.
+      deploy_sha:
+        type: string
+        required: false
+        default: ''
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for the Studio smoke report'
+        value: ${{ jobs.smoke-test.outputs.report_url }}
+      summary:
+        description: 'Short pass/fail counts string, e.g. "1/1 passed"'
+        value: ${{ jobs.smoke-test.outputs.summary }}
+
+# Shared baseline env: keys every suite workflow carries — enforced by
+# validate-workflow-env-pattern.yml on every PR.
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  # Studio authenticates via NextAuth+Okta against its own credentials container,
+  # not the okta_one app's SSO.
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'uat' && 'Okta_One_Studio_UAT_Credentials' || 'Okta_One_Studio_DEV_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'dev' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: okta_one_studio
+  TEST_CATEGORY: smoke_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Studio_Smoke
+  PLAYWRIGHT_HEADLESS: "1"
+  STUDIO_BASE_URL: "https://studio.one.${{ inputs.environment || 'dev' }}.atko.ai"
+  PYTHON_VERSION: '3.13'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  smoke-test:
+    name: "Studio Smoke [${{ inputs.environment || 'dev' }}]"
+    runs-on: bt-arc-runner-set
+    # The inventory test pages through the whole listing, so this is roomier than
+    # the canary's 15 and than the siblings' 5-minute caps. Raise it if the team
+    # adds more smoke tests here.
+    timeout-minutes: 25
+    outputs:
+      report_url: ${{ steps.publish.outputs.report_url }}
+      summary: ${{ steps.counts.outputs.summary }}
+
+    steps:
+      - name: Checkout code
+        id: checkout
+        uses: actions/checkout@v6
+        with:
+          # Empty falls back to the triggering ref.
+          ref: ${{ inputs.deploy_sha || github.sha }}
+
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          environment: ${{ inputs.environment || 'dev' }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          # Real browser — unlike the browserless UDP smoke.
+          install-playwright: 'true'
+          verify-aws-creds: 'true'
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "Report timestamp: ${TEST_TIMESTAMP}"
+
+      # Browserless (~6s) — reports WHICH stage broke (host / nextauth / credentials /
+      # login / session) so a broken environment is not triaged as a UI regression.
+      # Diagnostic, not a gate: the tests themselves skip cleanly on an auth failure.
+      - name: Pre-flight (Studio reachable + auth working)
+        id: preflight
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        run: python -m bot_tests.okta_one_studio.utils.preflight_check
+
+      - name: Run Studio smoke tests
+        id: run_tests
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          mkdir -p reports
+          echo "=========================================="
+          echo "Okta One Studio — Smoke  [${TEST_ENV}]"
+          echo "Studio URL: ${STUDIO_BASE_URL}"
+          echo "Path:       bot_tests/okta_one_studio/  (-m smoke)"
+          echo "=========================================="
+
+          # GitHub's bash runs with -o pipefail, so pytest's exit code (not tee's)
+          # is what lands in EXIT_CODE.
+          python -m pytest bot_tests/okta_one_studio/ \
+            -v \
+            --tb=short \
+            -m smoke \
+            --junitxml="reports/junit_studio_smoke_${TEST_ENV}.xml" \
+            2>&1 | tee "reports/studio_smoke_${TEST_ENV}.log" || EXIT_CODE=$?
+
+          echo "SMOKE_EXIT_CODE=${EXIT_CODE:-0}" >> "$GITHUB_ENV"
+          exit "${EXIT_CODE:-0}"
+
+      - name: Emit counts summary
+        id: counts
+        if: always()
+        shell: bash
+        run: |
+          # `|| true`: bash -e + pipefail would kill this step if python exited
+          # nonzero. The per-file try/except already swallows corrupt junit, but an
+          # interpreter-level failure would otherwise abort before summary= is written.
+          SUMMARY=$(python3 -c "
+          import glob, xml.etree.ElementTree as ET
+          t=f=s=0
+          for p in glob.glob('reports/junit_studio_smoke_*.xml'):
+              try:
+                  r=ET.parse(p).getroot(); n=r.find('testsuite') if r.tag=='testsuites' else r
+                  t+=int(n.get('tests',0)); f+=int(n.get('failures',0))+int(n.get('errors',0)); s+=int(n.get('skipped',0))
+              except Exception: pass
+          print((f'{t-f-s}/{t} passed' + (f', {f} failed' if f else '') + (f', {s} skipped' if s else '')) if t else 'no results')
+          " || true)
+          echo "summary=${SUMMARY}" >> "$GITHUB_OUTPUT"
+          echo "Summary: ${SUMMARY}"
+
+      # Key: okta_one_studio/<env>/smoke_test/<TIMESTAMP>/okta_one_studio_ui_report.html
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always() && steps.checkout.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/okta_one_studio/
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Publish Studio smoke report
+        id: publish
+        if: always() && steps.checkout.outcome == 'success'
+        uses: ./.github/actions/publish-report
+        with:
+          # The suite's fixed report filename (written by the Studio conftest's
+          # pytest_sessionfinish) — not ${TEST_REPORT_NAME}.html, which names the
+          # S3 folder's report rather than the local file pytest produced.
+          file: reports/okta_one_studio_ui_report.html
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+          output-json: reports/publish_smoke_${{ inputs.environment || 'dev' }}.json
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okta-one-studio-smoke-${{ inputs.environment || 'dev' }}
+          path: |
+            reports/okta_one_studio_ui_report.html
+            reports/okta_one_studio_ui_report.json
+            reports/junit_studio_smoke_${{ env.TEST_ENV }}.xml
+            reports/studio_smoke_${{ env.TEST_ENV }}.log
+            reports/screenshots/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Analyze test failure with LLM
+        if: failure() && steps.checkout.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/okta_one_studio_ui_report.html
+          logs: reports/studio_smoke_${{ env.TEST_ENV }}.log
+          test-files: bot_tests/okta_one_studio/ui_tests/
+          context: >
+            These are the Okta One Studio smoke tests (-m smoke). They sign in to Studio
+            (Auth.js/NextAuth v5 over Okta OIDC, cookie __Secure-authjs.session-token) and
+            exercise the Expert Agents surface. The main one pages through every page of
+            the listing and asserts the agents collected equal the total the UI reports
+            for itself, with no blank names and no duplicates — a count mismatch usually
+            means the listing dropped rows while paging or stopped advancing before the
+            last page.
+
+      # Cosmetic step — it must never be what fails a green run. Same hardening as the
+      # canary's summary (see that file): continue-on-error, all dynamic values via env:
+      # rather than interpolated (two of them carry em-dashes, and a raw `|` would also
+      # corrupt the markdown table), and no brace group so one bad line cannot take the
+      # whole redirect with it.
+      - name: Job summary
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          REPORT_URL: ${{ steps.publish.outputs.report_url }}
+          SUMMARY: ${{ steps.counts.outputs.summary }}
+          PREFLIGHT_OUTCOME: ${{ steps.preflight.outcome }}
+          TESTS_OUTCOME: ${{ steps.run_tests.outcome }}
+        run: |
+          PREFLIGHT_CELL='⚠️ failed — see the ::error:: annotation for the stage'
+          [ "${PREFLIGHT_OUTCOME}" = "success" ] && PREFLIGHT_CELL='✅ reachable, auth OK'
+          RESULT_CELL='❌ Failed'
+          [ "${TESTS_OUTCOME}" = "success" ] && RESULT_CELL='✅ Passed'
+          : "${SUMMARY:=no results}" "${TEST_TIMESTAMP:=unknown}"
+
+          # Values written into a markdown table row below are escaped INLINE with
+          # ${VAR//|/\\|}. env: keeps them away from the SHELL parser but does nothing for
+          # MARKDOWN: a value containing `|` opens an extra cell, so the row renders with
+          # more columns than the header declares. Escaping at the point of use keeps the
+          # guard visible on the line it protects. Only externally-sourced values need it —
+          # SUMMARY (from junit counts), the CloudFront URL, the Studio base URL (from a
+          # secret); TEST_ENV/TEST_TIMESTAMP/the outcome cells we construct ourselves.
+
+          echo "## 🧪 Okta One Studio — Smoke Tests (\`${TEST_ENV}\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Field | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Environment | \`${TEST_ENV}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Studio URL | \`${STUDIO_BASE_URL//|/\\|}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Pre-flight | ${PREFLIGHT_CELL} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Result | ${RESULT_CELL} — ${SUMMARY//|/\\|} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Timestamp | \`${TEST_TIMESTAMP}\` |" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "${REPORT_URL}" ]; then
+            echo "| Report | [View report](${REPORT_URL//|/\\|}) |" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "| Report | _not generated_ |" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "_Runs everything marked \`smoke\` under bot_tests/okta_one_studio/. The inventory check verifies every expert agent the UI reports is actually rendered; it skips (not fails) when the environment has no agents at all._" >> "$GITHUB_STEP_SUMMARY"
+
+      # SLACK_CHANNEL_ID is intentionally NOT declared in env: — resolve_slack_overrides
+      # writes it to $GITHUB_ENV earlier in this job, reading it from the AWS secret.
+      # An IDE actions-linter therefore flags `env.SLACK_CHANNEL_ID` as "Context access
+      # might be invalid"; that is a false positive, and 14 of the workflows in this
+      # directory share it. Do NOT "fix" it by declaring SLACK_CHANNEL_ID: '' here — an
+      # empty workflow-level value shadows the runtime one and silently disables
+      # notifications.
+      - name: Notify Slack
+        # notify_slack is false when an orchestrator calls this (it posts one combined
+        # message itself); true on standalone dispatch.
+        #
+        # Both of this workflow's triggers declare notify_slack with `default: true`, so
+        # the input is always defined here and `!= false` is correct.
+        #
+        # ⚠️ If a `schedule:` trigger is ever added to this workflow, this condition MUST
+        # change. A scheduled run supplies no inputs, and GitHub coerces null → 0 and
+        # false → 0, so `null != false` is FALSE and the step would be skipped on every
+        # scheduled run — silently disabling notifications. That exact bug hit the canary,
+        # which solves it by passing the raw input into the script and matching an explicit
+        # 'false' there; do the same here rather than comparing to the string 'false' in an
+        # expression (string 'false' coerces to NaN, so `false != 'false'` is TRUE and the
+        # orchestrator's suppression would stop working).
+        if: always() && inputs.notify_slack != false
+        continue-on-error: true
+        shell: bash
+        # Dynamic values via env: so bash never re-parses them — a `${{ }}` expression is
+        # substituted into the script before bash reads it.
+        env:
+          REPORT_URL: ${{ steps.publish.outputs.report_url }}
+          TESTS_OUTCOME: ${{ steps.run_tests.outcome }}
+          SUMMARY: ${{ steps.counts.outputs.summary }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          CHANNEL="${SLACK_CHANNEL_ID}"
+          if [ -z "${CHANNEL}" ]; then
+            echo "No Slack channel resolved — skipping notification."
+            exit 0
+          fi
+          RUN_URL="https://github.com/${REPO}/actions/runs/${RUN_ID}"
+          if [ "${TESTS_OUTCOME}" = "success" ]; then
+            MSG=":white_check_mark: *Okta One Studio Smoke* [\`${TEST_ENV}\`] — ${SUMMARY}."
+          else
+            MSG=":x: *Okta One Studio Smoke* [\`${TEST_ENV}\`] — ${SUMMARY}."
+            [ -n "${SLACK_TAG}" ] && MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          fi
+          [ -n "${REPORT_URL}" ] && MSG="${MSG}"$'\n'"<${REPORT_URL}|View report>"
+          MSG="${MSG}"$'\n'"<${RUN_URL}|View run>"
+
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${CHANNEL}" \
+            --message "${MSG}" >/dev/null \
+            || echo "⚠️  Slack notification failed (non-blocking)"

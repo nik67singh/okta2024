@@ -1,0 +1,232 @@
+name: Publish Package to S3
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Which package to publish"
+        type: choice
+        options:
+          - both
+          - tdi-ai-testing
+          - tdi-ai-testing-external-cs
+        default: both
+      version:
+        description: "Version (e.g. 0.1.0). Leave empty to use the pyproject.toml version."
+        required: false
+        default: ""
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  S3_PACKAGE_BUCKET: tdi-ai-testing-packages
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-publish:
+    name: Build & Upload tdi-ai-testing
+    if: ${{ inputs.package == 'both' || inputs.package == 'tdi-ai-testing' }}
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: pip install build
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "AWS CLI already installed"
+            aws --version
+          else
+            echo "Installing AWS CLI..."
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+          echo "AWS config file created from secret"
+
+      - name: Test AWS credentials
+        run: |
+          aws sts get-caller-identity --profile ${{ env.AWS_PROFILE }} || echo "AWS credentials test failed"
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+            sed -i "s/^version = .*/version = \"${VERSION}\"/" pyproject.toml
+          else
+            VERSION=$(grep '^version' pyproject.toml | sed 's/.*"\(.*\)"/\1/')
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Publishing version: ${VERSION}"
+
+      - name: Build package
+        run: |
+          python -m build
+          echo "Built artifacts:"
+          ls -la dist/
+
+      - name: Upload to S3
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+
+          echo "Uploading to s3://${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/${VERSION}/"
+          aws s3 cp dist/ "s3://${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/${VERSION}/" \
+            --recursive --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }}
+
+          echo "Updating latest/"
+          aws s3 cp dist/ "s3://${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/latest/" \
+            --recursive --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }}
+
+      - name: Update versions manifest
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          MANIFEST="/tmp/versions.json"
+
+          aws s3 cp "s3://${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/versions.json" \
+            "${MANIFEST}" --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }} 2>/dev/null \
+            || echo '{"versions":[],"latest":""}' > "${MANIFEST}"
+
+          python3 -c "
+          import json
+          with open('${MANIFEST}') as f:
+              data = json.load(f)
+          v = '${VERSION}'
+          if v not in data['versions']:
+              data['versions'].append(v)
+          data['latest'] = v
+          with open('${MANIFEST}', 'w') as f:
+              json.dump(data, f, indent=2)
+          print(f'Published versions: {data}')
+          "
+
+          aws s3 cp "${MANIFEST}" "s3://${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/versions.json" \
+            --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }}
+
+      - name: Print install instructions
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          echo ""
+          echo "============================================"
+          echo " Published: tdi-ai-testing v${VERSION}"
+          echo "============================================"
+          echo ""
+          echo "Install with:"
+          echo "  pip install https://s3.${{ env.AWS_REGION }}.amazonaws.com/${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/${VERSION}/tdi_ai_testing-${VERSION}-py3-none-any.whl"
+          echo ""
+          echo "Or latest:"
+          echo "  pip install https://s3.${{ env.AWS_REGION }}.amazonaws.com/${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/latest/tdi_ai_testing-${VERSION}-py3-none-any.whl"
+          echo ""
+
+  publish-external-cs:
+    name: Build & Upload tdi-ai-testing-external-cs
+    if: ${{ inputs.package == 'both' || inputs.package == 'tdi-ai-testing-external-cs' }}
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: pip install build
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            aws --version
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+            sed -i "s/^version = .*/version = \"${VERSION}\"/" packaging/external_cs/pyproject.toml
+          else
+            VERSION=$(grep '^version' packaging/external_cs/pyproject.toml | sed 's/.*"\(.*\)"/\1/')
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Publishing tdi-ai-testing-external-cs version: ${VERSION}"
+
+      - name: Build wheel
+        run: |
+          python -m build --wheel packaging/external_cs --outdir dist_external_cs
+          ls -la dist_external_cs/
+
+      - name: Upload to S3
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          PKG="tdi-ai-testing-external-cs"
+          aws s3 cp dist_external_cs/ "s3://${{ env.S3_PACKAGE_BUCKET }}/${PKG}/${VERSION}/" \
+            --recursive --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }}
+          aws s3 cp dist_external_cs/ "s3://${{ env.S3_PACKAGE_BUCKET }}/${PKG}/latest/" \
+            --recursive --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }}
+
+      - name: Update versions manifest
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          PKG="tdi-ai-testing-external-cs"
+          MANIFEST="/tmp/ext-versions.json"
+          aws s3 cp "s3://${{ env.S3_PACKAGE_BUCKET }}/${PKG}/versions.json" \
+            "${MANIFEST}" --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }} 2>/dev/null \
+            || echo '{"versions":[],"latest":""}' > "${MANIFEST}"
+          python3 -c "
+          import json
+          with open('${MANIFEST}') as f:
+              data = json.load(f)
+          v = '${VERSION}'
+          if v not in data['versions']:
+              data['versions'].append(v)
+          data['latest'] = v
+          with open('${MANIFEST}', 'w') as f:
+              json.dump(data, f, indent=2)
+          print(f'Published versions: {data}')
+          "
+          aws s3 cp "${MANIFEST}" "s3://${{ env.S3_PACKAGE_BUCKET }}/${PKG}/versions.json" \
+            --profile ${{ env.AWS_PROFILE }} --region ${{ env.AWS_REGION }}
+
+      - name: Print install instructions
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          echo ""
+          echo "============================================"
+          echo " Published: tdi-ai-testing-external-cs v${VERSION}"
+          echo "============================================"
+          echo "Install (framework first, then bot):"
+          echo "  pip install https://s3.${{ env.AWS_REGION }}.amazonaws.com/${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing/latest/tdi_ai_testing-<v>-py3-none-any.whl"
+          echo "  pip install https://s3.${{ env.AWS_REGION }}.amazonaws.com/${{ env.S3_PACKAGE_BUCKET }}/tdi-ai-testing-external-cs/${VERSION}/tdi_ai_testing_external_cs-${VERSION}-py3-none-any.whl"

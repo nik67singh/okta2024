@@ -1,0 +1,45 @@
+---
+# UAT peer of overlays/dev/langchain/langsmith-ingress.yaml. Same shared
+# dev/uat workload account (814562774165), different ACM cert ARN +
+# hostname.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: langsmith-ingress
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    environment: uat
+    app.kubernetes.io/name: langsmith-ingress
+    app.kubernetes.io/part-of: langchain-platform
+  annotations:
+    alb.ingress.kubernetes.io/group.name: ai-platform-internal-uat
+    alb.ingress.kubernetes.io/load-balancer-name: ai-platform-internal-uat
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/backend-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz/ready
+    alb.ingress.kubernetes.io/healthcheck-port: '15021'
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: '15'
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: '5'
+    alb.ingress.kubernetes.io/healthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/success-codes: '200'
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-west-2:814562774165:certificate/6b2cc7eb-11e7-4ab1-9c87-bcbf9d388a04
+spec:
+  ingressClassName: alb
+  rules:
+    - host: langsmith.uat.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80

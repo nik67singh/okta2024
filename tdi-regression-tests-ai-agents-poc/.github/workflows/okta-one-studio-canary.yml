@@ -1,0 +1,598 @@
+name: Okta One Studio - Hourly UI Canary (Dev + UAT)
+
+# ============================================================================
+# Hourly canary for the Okta One Studio UI (studio.one.{env}.atko.ai).
+#
+# Runs the `canary`-marked Playwright tests under bot_tests/okta_one_studio/ —
+# currently the P0 "Expert Agents listing loads" check — against Dev and UAT in
+# parallel, publishes a CloudFront HTML report per environment, and Slacks ONLY
+# when an environment changes state.
+#
+# Why transition-gated Slack: hourly x 24h x 2 envs = 48 runs/day. Posting every
+# run trains people to mute the channel, which defeats the point of a canary.
+# Instead a tiny marker object per env is kept in the report bucket under
+# _state/okta_one_studio/ui_canary/<env>.txt (contents "pass" or "fail"), compared
+# against this run's outcome, and a message is posted only on pass->fail or
+# fail->pass. Manual dispatch always posts — if you pressed the button you want
+# an answer. The CloudFront report is published on EVERY run regardless.
+#
+# Scope is the `canary`-marked tests only (-m canary). The slower inventory test
+# that pages through every expert agent is marked `regression` and excluded here.
+#
+# Note on `if: always()` steps below: every one that references a local
+# `./.github/actions/...` composite is additionally gated on
+# `steps.checkout.outcome == 'success'`. A local action is resolved from the
+# runner's filesystem when the step starts, so if checkout fails, an
+# always()-guarded step dies with a misleading "Can't find 'action.yml' ... Did
+# you forget to run actions/checkout" and masks the real error. The rest of the
+# workflows in this repo still have that gap (tracked separately).
+# ============================================================================
+
+on:
+  # Hourly at :23 — deliberately off :00, where every other scheduled job in the
+  # fleet piles onto the runner pool.
+  schedule:
+    - cron: '23 * * * *'
+
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Environment(s) to canary'
+        required: true
+        default: 'both'
+        options:
+          - both
+          - dev
+          - uat
+      notify_slack:
+        type: boolean
+        description: 'Post the Slack message (manual runs post unconditionally, not just on state change)'
+        required: false
+        default: true
+      deploy_sha:
+        description: 'Test-code revision to check out (optional; defaults to this branch). Does NOT pin the deployed Studio build.'
+        required: false
+        type: string
+
+  # Reusable: called by okta-one-studio-regression.yml (the orchestrator).
+  #
+  # Note the input difference from workflow_dispatch: `environment` here is a single
+  # env ('dev'/'uat'), NOT 'both'. A matrix job cannot expose a scalar output — every
+  # leg would write the same `report_url` and the last to finish would win — so the
+  # reusable path resolves to exactly one matrix leg and the output is unambiguous.
+  # The hourly schedule still fans out across both envs.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'dev'
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+      # Revision of the TEST CODE to run. Note what this does and does not do: the
+      # Studio suite drives a deployed remote app, so this pins which version of the
+      # tests runs, NOT which version of Studio is under test — nothing in this repo can
+      # pin that. Its use is telling a test regression from a Studio regression by
+      # re-running an older revision against the same environment. Empty ⇒ github.sha.
+      deploy_sha:
+        type: string
+        required: false
+        default: ''
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for the Studio UI canary report'
+        value: ${{ jobs.canary.outputs.report_url }}
+      summary:
+        description: 'Short pass/fail counts string, e.g. "1/1 passed"'
+        value: ${{ jobs.canary.outputs.summary }}
+
+# Env shape follows the shared baseline every suite workflow carries (AWS_PROFILE,
+# AWS_REGION, SECRET_NAME_LOCATOR, TEST_ENV, PROJECT_NAME, TEST_CATEGORY,
+# CLOUDFRONT_SECRET_NAME, TEST_REPORT_NAME) — enforced by
+# .github/workflows/validate-workflow-env-pattern.yml on every PR. Suite-specific
+# extras below that are fine; missing baseline keys fail the check.
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  # Studio authenticates via NextAuth+Okta against its own credentials container,
+  # not the okta_one app's SSO.
+  #
+  # Placeholders only. Unlike the single-env suite workflows, this one is a matrix
+  # over dev+uat, and `matrix` is NOT in scope in a top-level `env:` block — the two
+  # keys are re-declared per leg in the canary job's own `env:` (which overrides
+  # these). They are declared here because the shared-baseline check requires the
+  # key to be present at workflow level.
+  SECRET_NAME_LOCATOR: Okta_One_Studio_DEV_Credentials
+  TEST_ENV: dev
+  # Reports land at PROJECT_NAME/TEST_ENV/TEST_CATEGORY/TIMESTAMP/File.html, e.g.
+  #   okta_one_studio/uat/ui_test/2026-09-04T17-46-59.104Z/Okta_One_Studio_UI_Canary.html
+  # The publish-report composite passes these straight through to
+  # upload_report_to_s3's --project-name / --test-env / --test-category flags.
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: okta_one_studio
+  TEST_CATEGORY: ui_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Studio_UI_Canary
+  PLAYWRIGHT_HEADLESS: "1"
+  # Marker objects live in the same bucket but under a separate _state/ root, so
+  # they are never mistaken for — or globbed together with — published reports.
+  S3_STATE_PREFIX: _state/okta_one_studio/ui_canary
+  PYTHON_VERSION: '3.13'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  canary:
+    name: "Studio UI canary [${{ matrix.environment }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 15
+    # Consumed by this workflow's workflow_call outputs. Meaningful only when the
+    # matrix has ONE leg (i.e. a single-env call) — with two legs both write here and
+    # the last to finish wins. The orchestrator therefore always passes one env.
+    outputs:
+      report_url: ${{ steps.publish.outputs.report_url }}
+      summary: ${{ steps.counts.outputs.summary }}
+    strategy:
+      # A Dev outage must not cancel the UAT leg — they are independent signals.
+      fail-fast: false
+      matrix:
+        # Which environments this run covers. `inputs` is one of the contexts available in
+        # `strategy`, so the list is inlined here rather than computed by a helper job.
+        #   schedule (no inputs) → dev + uat
+        #   dispatch 'both'      → dev + uat
+        #   dispatch dev|uat     → that one
+        #   workflow_call        → the single env the orchestrator passed
+        #
+        # Each known value maps to a literal list instead of being spliced in with
+        # format(). That matters because workflow_call declares `environment` as an
+        # unvalidated `type: string`: interpolating a caller's raw value would let a
+        # stray quote produce invalid JSON and fail matrix expansion. Anything
+        # unrecognised falls through to both envs, matching the old helper job's
+        # case-statement default.
+        environment: ${{ inputs.environment == 'dev' && fromJson('["dev"]') || inputs.environment == 'uat' && fromJson('["uat"]') || fromJson('["dev","uat"]') }}
+
+    # Per-leg overrides of the workflow-level placeholders. `matrix` IS in scope here,
+    # so this is where TEST_ENV and the credentials secret actually get bound to the
+    # environment this leg is testing.
+    env:
+      TEST_ENV: ${{ matrix.environment }}
+      SECRET_NAME_LOCATOR: ${{ matrix.environment == 'uat' && 'Okta_One_Studio_UAT_Credentials' || 'Okta_One_Studio_DEV_Credentials' }}
+      STUDIO_BASE_URL: "https://studio.one.${{ matrix.environment }}.atko.ai"
+
+    steps:
+      - name: Checkout code
+        id: checkout
+        uses: actions/checkout@v6
+        with:
+          # Empty falls back to the triggering ref, so scheduled runs are unaffected.
+          ref: ${{ inputs.deploy_sha || github.sha }}
+
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          environment: ${{ matrix.environment }}
+          # No secret-name-pattern input any more — the composite no longer derives
+          # the secret name. SECRET_NAME_LOCATOR comes from this job's env: block
+          # (Okta_One_Studio_{DEV,UAT}_Credentials), same as the other suites.
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          # This suite drives a real browser, unlike the browserless UDP smoke.
+          install-playwright: 'true'
+          install-aws-cli: 'true'   # needed by the state-marker read/write below
+          verify-aws-creds: 'true'
+
+      # Fail fast on a broken environment. Browserless (~6s) and it reports which
+      # stage broke — host / nextauth / credentials / login / session — so triage
+      # starts in the right place instead of reading Playwright timeouts. Without
+      # this, an auth outage burns the full Playwright run every hour on both envs.
+      #
+      # continue-on-error: the preflight is diagnostic, not a gate. Its outcome is
+      # surfaced in the summary, but the suite still runs — the tests themselves
+      # skip cleanly on an auth failure, and letting them do so keeps one
+      # classification path (see "Emit counts summary") instead of two.
+      # One timestamp for the whole job, so every artifact this run publishes shares
+      # a single TIMESTAMP folder. Format matches the agreed path rule:
+      # 2026-09-04T17-46-59.104Z (dashes in the time part; ':' is awkward in S3
+      # keys and URLs). Same generator as okta-one-ui-suites-1-9.yml.
+      - name: Set report timestamp
+        shell: bash
+        run: |
+          # Deliberately NOT guarded with `|| true`: a fixed one-liner with no external
+          # input, so a failure means the interpreter is broken and the job genuinely
+          # should stop — an empty timestamp would corrupt every S3 key for this run.
+          TEST_TIMESTAMP="$(python3 -c "from datetime import datetime, timezone; n = datetime.now(timezone.utc); print(n.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(n.microsecond/1000):03d}Z')")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> "$GITHUB_ENV"
+          echo "Report timestamp: ${TEST_TIMESTAMP}"
+
+      - name: Pre-flight (Studio reachable + auth working)
+        id: preflight
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: python -m bot_tests.okta_one_studio.utils.preflight_check
+
+      - name: Run Studio UI canary
+        id: run_tests
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          mkdir -p reports
+          echo "=========================================="
+          echo "Okta One Studio UI Canary  [${TEST_ENV}]"
+          echo "Studio URL: ${STUDIO_BASE_URL}"
+          echo "Path:       bot_tests/okta_one_studio/  (-m canary)"
+          echo "=========================================="
+
+          # GitHub's bash runs with -o pipefail, so pytest's exit code (not tee's)
+          # is what lands in EXIT_CODE.
+          python -m pytest bot_tests/okta_one_studio/ \
+            -v \
+            --tb=short \
+            -m canary \
+            --junitxml="reports/junit_studio_canary_${TEST_ENV}.xml" \
+            2>&1 | tee "reports/studio_canary_${TEST_ENV}.log" || EXIT_CODE=$?
+
+          echo "CANARY_EXIT_CODE=${EXIT_CODE:-0}" >> "$GITHUB_ENV"
+          exit "${EXIT_CODE:-0}"
+
+      - name: Emit counts summary
+        id: counts
+        if: always()
+        shell: bash
+        env:
+          TESTS_OUTCOME: ${{ steps.run_tests.outcome }}
+        run: |
+          # Emit the raw counts as shell-assignable lines alongside the human summary.
+          # Classifying from NUMBERS rather than from the formatted string is deliberate:
+          # a substring test like `grep -q skipped` also matches "1/2 passed, 1 skipped",
+          # so the moment this suite has one passing and one auth-skipped test, a healthy
+          # run would be classified "skipped", the state marker frozen, and a real
+          # passing signal suppressed.
+          # Counts on the first line (four integers), human summary on the second. Read
+          # with `read`, not eval — nothing here needs shell interpretation, and after
+          # the injection fixes elsewhere in this file `eval` is a habit worth not
+          # leaving lying around.
+          python3 -c "
+          import glob, xml.etree.ElementTree as ET
+          t=f=s=0
+          for p in glob.glob('reports/junit_studio_canary_*.xml'):
+              try:
+                  r=ET.parse(p).getroot(); n=r.find('testsuite') if r.tag=='testsuites' else r
+                  t+=int(n.get('tests',0)); f+=int(n.get('failures',0))+int(n.get('errors',0)); s+=int(n.get('skipped',0))
+              except Exception: pass
+          p_ = t - f - s
+          print(t, f, s, p_)
+          print((f'{p_}/{t} passed' + (f', {f} failed' if f else '') + (f', {s} skipped' if s else '')) if t else 'no results')
+          " > reports/_counts.txt
+
+          # `|| true` on both reads: GitHub runs this with `bash -e` + pipefail, so if the
+          # python above wrote nothing (missing/corrupt junit, interpreter error) `read`
+          # hits EOF and returns 1, or `head`/`tail` fail on a missing file — either way
+          # errexit would kill the step that drives the Slack transition gate. The
+          # defaults below then classify it as "no results" -> skipped, which is the
+          # correct verdict for "nothing was measured".
+          read -r TOTAL FAILED SKIPPED PASSED < <(head -1 reports/_counts.txt 2>/dev/null) || true
+          SUMMARY="$(tail -1 reports/_counts.txt 2>/dev/null || true)"
+          : "${TOTAL:=0}" "${FAILED:=0}" "${SKIPPED:=0}" "${PASSED:=0}" "${SUMMARY:=no results}"
+
+          echo "summary=${SUMMARY}" >> "$GITHUB_OUTPUT"
+          echo "Summary: ${SUMMARY}  (total=${TOTAL} passed=${PASSED} failed=${FAILED} skipped=${SKIPPED})"
+
+          # Classify into exactly one of pass / fail / skipped. This drives the
+          # Slack transition gate, so getting it wrong either alerts on nothing
+          # or silently swallows a real outage.
+          #
+          # The run_tests step's own outcome is the primary signal, NOT
+          # CANARY_EXIT_CODE: if an earlier step failed (checkout, framework
+          # install, Playwright download) then run_tests never executed and
+          # CANARY_EXIT_CODE is unset — defaulting that to 0 would report a
+          # broken run as green.
+          if [ "${TESTS_OUTCOME}" = "skipped" ] || [ -z "${TESTS_OUTCOME}" ]; then
+            # The suite never ran — a setup/infra failure, not a Studio verdict.
+            echo "outcome=skipped" >> "$GITHUB_OUTPUT"
+            echo "Classified: skipped (the test step did not run)"
+          elif [ "${TESTS_OUTCOME}" != "success" ]; then
+            echo "outcome=fail" >> "$GITHUB_OUTPUT"
+            echo "Classified: fail"
+          elif [ "${TOTAL}" -eq 0 ]; then
+            # No junit XML, or it recorded no tests: nothing was collected, so there is
+            # no Studio verdict either way.
+            echo "outcome=skipped" >> "$GITHUB_OUTPUT"
+            echo "Classified: skipped (no test results were produced)"
+          elif [ "${PASSED}" -eq 0 ]; then
+            # pytest exited 0 but NOTHING passed — i.e. every test skipped. conftest.py
+            # skips (rather than fails) when the Studio session cannot be established, so
+            # this is an auth/IdP problem and must not be alerted on as a regression.
+            # Keyed on zero-passed, not on the presence of skips, so a partially-skipped
+            # run with at least one real pass still counts as a pass.
+            echo "outcome=skipped" >> "$GITHUB_OUTPUT"
+            echo "Classified: skipped (0 passed of ${TOTAL} — auth/infra unavailable)"
+          else
+            echo "outcome=pass" >> "$GITHUB_OUTPUT"
+            echo "Classified: pass (${PASSED} passed, ${SKIPPED} skipped)"
+          fi
+
+      # Key: okta_one_studio/<env>/ui_test/<TIMESTAMP>/okta_one_studio_ui_report.html
+      # TEST_TIMESTAMP is passed explicitly so this report and anything else
+      # published by the same run land in one folder rather than in two folders a
+      # second apart.
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always() && steps.checkout.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/okta_one_studio/
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Publish Studio UI report
+        id: publish
+        if: always() && steps.checkout.outcome == 'success'
+        uses: ./.github/actions/publish-report
+        with:
+          # Filename is the suite's own fixed report name (written by the Studio
+          # conftest's pytest_sessionfinish), not ${TEST_REPORT_NAME}.html — the
+          # latter names the S3 folder's report, not the local file pytest produced.
+          file: reports/okta_one_studio_ui_report.html
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+          output-json: reports/publish_studio_${{ matrix.environment }}.json
+
+      # ── Slack: state transitions only ──────────────────────────────────────
+      # Reads the previous marker, decides whether this run is a transition,
+      # posts if so, then writes the new marker. Never fails the job: Slack
+      # routing is not load-bearing (same stance as resolve_slack_overrides).
+      - name: Notify Slack on state change
+        # Unconditional so the transition logic below always runs; the resolved channel
+        # is checked inside the script (no channel ⇒ skip rather than error).
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.counts.outputs.outcome }}
+          SUMMARY: ${{ steps.counts.outputs.summary }}
+          REPORT_URL: ${{ steps.publish.outputs.report_url }}
+          PUBLISH_JSON: reports/publish_studio_${{ matrix.environment }}.json
+          IS_MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          # The RAW input, not a comparison. A scheduled run has no `inputs` at all, and
+          # `inputs.notify_slack != false` would evaluate to null != false → false →
+          # rendered as the EMPTY STRING, so every scheduled canary would take the
+          # suppression branch and never post a state-change alert. Passing the value
+          # through keeps the three cases distinguishable:
+          #   schedule          → ''       (absent — default to notifying)
+          #   workflow_dispatch → 'true'   (input default)
+          #   workflow_call     → 'false'  (orchestrator suppressing us)
+          NOTIFY_SLACK_INPUT: ${{ inputs.notify_slack }}
+        run: |
+          # The shared publish-report action exposes only report_url, so the s3:// URI
+          # is read from the result JSON it wrote rather than from a step output. Kept
+          # as a fallback: the CloudFront link normally resolves, but if signing or the
+          # upload fails, a message naming the object beats one with no pointer at all.
+          S3_URI="$(python3 -c "
+          import json, pathlib
+          p = pathlib.Path('${PUBLISH_JSON}')
+          d = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+          print(d.get('s3_uri') or '')
+          " 2>/dev/null || true)"
+
+          # Channel comes from the Studio credentials secret, which
+          # resolve_slack_overrides wrote into $GITHUB_ENV during setup. The Studio
+          # secrets are Studio-only, so re-routing Studio's notifications is a change
+          # to SLACK_CHANNEL_ID in AWS and needs no workflow edit.
+          CHANNEL="${SLACK_CHANNEL_ID}"
+          if [ -z "${CHANNEL}" ]; then
+            echo "No Slack channel resolved — skipping notification."
+            exit 0
+          fi
+          echo "Slack channel: ${CHANNEL}"
+
+          STATE_KEY="s3://${S3_REPORT_BUCKET}/${S3_STATE_PREFIX}/${TEST_ENV}.txt"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          # ── Suppressed runs must not touch the marker ─────────────────────────────
+          # Suppress ONLY on an explicit `false`. An orchestrator calls this with
+          # notify_slack: false and posts one combined message itself, so honouring that
+          # is what stops a state transition during a regression run from double-notifying.
+          #
+          # This check comes BEFORE the marker is read or written, and that ordering is
+          # load-bearing. The marker is the hourly canary's alerting state, and it is
+          # shared with the nightly orchestrator's silent call. If a silent run wrote it,
+          # that run would CONSUME the transition: a nightly failure would record "fail"
+          # without telling anyone, and the next hourly canary would see fail→fail, find
+          # no state change, and suppress the alert that should have fired. The same in
+          # reverse for a recovery. A run that says nothing must therefore also remember
+          # nothing.
+          #
+          # Matching 'false' exactly — rather than "not 'true'" — matters too: a scheduled
+          # run supplies no inputs, so NOTIFY_SLACK_INPUT is empty, and treating empty as
+          # "do not notify" silently disabled every hourly state-change alert. Absent
+          # means "not opted out", i.e. notify.
+          #
+          # Checked here rather than via IS_MANUAL because under workflow_call
+          # github.event_name is the PARENT's event (e.g. 'schedule'), so IS_MANUAL is
+          # already false and would not have suppressed the transition branch below.
+          if [ "${NOTIFY_SLACK_INPUT}" = "false" ]; then
+            echo "notify_slack=false (orchestrated run) — the caller notifies."
+            echo "Marker left unchanged so the next notifying run still sees the transition."
+            exit 0
+          fi
+
+          # A skipped run means auth/infra never came up. Leave the marker
+          # untouched (so a real pass->fail is still detected next time) and stay
+          # quiet — alerting here would be crying wolf over an IdP blip.
+          if [ "${OUTCOME}" = "skipped" ]; then
+            echo "Canary skipped (auth/infra unavailable) — no Slack, marker unchanged."
+            exit 0
+          fi
+
+          PREVIOUS="$(aws s3 cp "${STATE_KEY}" - --profile "${AWS_PROFILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+          [ -z "${PREVIOUS}" ] && PREVIOUS="unknown"
+          echo "Previous state: ${PREVIOUS} → current: ${OUTCOME}"
+
+          # Persist the new state before deciding to post, so a Slack failure
+          # can't leave the marker stale and re-alert on the next run. Only
+          # notification-enabled runs reach this line (see the guard above).
+          printf '%s' "${OUTCOME}" | aws s3 cp - "${STATE_KEY}" --profile "${AWS_PROFILE}" >/dev/null 2>&1 \
+            || echo "⚠️  Could not write the state marker (non-blocking)"
+
+          POST="no"
+          if [ "${IS_MANUAL}" = "true" ]; then
+            POST="yes"; PREFIX="(manual run) "
+          elif [ "${PREVIOUS}" != "${OUTCOME}" ]; then
+            # First run ever (unknown) only alerts if it is already failing —
+            # no point announcing "canary is green" the first time it runs.
+            if [ "${PREVIOUS}" = "unknown" ] && [ "${OUTCOME}" = "pass" ]; then
+              POST="no"
+            else
+              POST="yes"; PREFIX=""
+            fi
+          fi
+
+          if [ "${POST}" != "yes" ]; then
+            echo "No state change (${PREVIOUS} → ${OUTCOME}) — staying quiet."
+            exit 0
+          fi
+
+          if [ "${OUTCOME}" = "fail" ]; then
+            MSG=":x: ${PREFIX}*Okta One Studio UI canary FAILING* [\`${TEST_ENV}\`] — ${SUMMARY}."
+            MSG="${MSG}"$'\n'"Studio: \`${STUDIO_BASE_URL}\`"
+            [ -n "${SLACK_TAG}" ] && MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          elif [ "${PREVIOUS}" = "fail" ]; then
+            MSG=":white_check_mark: ${PREFIX}*Okta One Studio UI canary RECOVERED* [\`${TEST_ENV}\`] — ${SUMMARY}."
+          else
+            MSG=":white_check_mark: ${PREFIX}*Okta One Studio UI canary passing* [\`${TEST_ENV}\`] — ${SUMMARY}."
+          fi
+          # Prefer the clickable CloudFront link; fall back to the raw s3:// URI.
+          # The link normally resolves (distribution E7RMKLJ97G4VO serves this bucket
+          # directly), but an upload or signing failure yields an empty URL — and a
+          # message with no pointer to the report at all would be worse than one
+          # naming an object someone can fetch with `aws s3 cp`.
+          if [ -n "${REPORT_URL}" ]; then
+            MSG="${MSG}"$'\n'"<${REPORT_URL}|View report>"
+          elif [ -n "${S3_URI}" ]; then
+            MSG="${MSG}"$'\n'"Report: \`${S3_URI}\`"
+          fi
+          MSG="${MSG}"$'\n'"<${RUN_URL}|View run>"
+
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${CHANNEL}" \
+            --message "${MSG}" >/dev/null \
+            || echo "⚠️  Slack notification failed (non-blocking)"
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okta-one-studio-canary-${{ matrix.environment }}
+          path: |
+            reports/okta_one_studio_ui_report.html
+            reports/okta_one_studio_ui_report.json
+            reports/junit_studio_canary_${{ matrix.environment }}.xml
+            reports/studio_canary_${{ matrix.environment }}.log
+            reports/screenshots/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Analyze test failure with LLM
+        if: failure() && steps.checkout.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/okta_one_studio_ui_report.html
+          logs: reports/studio_canary_${{ matrix.environment }}.log
+          test-files: bot_tests/okta_one_studio/
+          context: >
+            This is the Okta One Studio hourly UI canary. It signs in to Studio
+            (Auth.js/NextAuth v5 over Okta OIDC, cookie __Secure-authjs.session-token),
+            clicks the "Expert Agents" navigation entry, and asserts the listing
+            renders — a populated table or the legitimate "No expert agents" empty
+            state both pass; "Unable to load expert agents" fails.
+
+      # Cosmetic step — it must never be what fails a green run. Hardened after the first
+      # scheduled run failed here while the tests passed and the report URL was produced:
+      #
+      #   • continue-on-error, because a broken summary is not a test result
+      #   • every dynamic value arrives via env:, never interpolated into the script.
+      #     Two of these carry em-dashes and `|`, and a raw `|` inside a markdown table
+      #     row also corrupts the rendered table
+      #   • no brace group: each line appends on its own, so one bad line cannot take the
+      #     whole redirect with it
+      #   • no embedded python3 heredoc; the s3:// URI is read with a plain grep/sed
+      - name: Job summary
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          REPORT_URL: ${{ steps.publish.outputs.report_url }}
+          SUMMARY: ${{ steps.counts.outputs.summary }}
+          PREFLIGHT_OUTCOME: ${{ steps.preflight.outcome }}
+          TESTS_OUTCOME: ${{ steps.run_tests.outcome }}
+          TRIGGER: ${{ github.event_name }}
+          PUBLISH_JSON: reports/publish_studio_${{ matrix.environment }}.json
+        run: |
+          # Fall back rather than render an empty cell: on a scheduled run a step that
+          # never executed leaves its outcome/summary empty.
+          PREFLIGHT_CELL='⚠️ failed — see the ::error:: annotation for the stage'
+          [ "${PREFLIGHT_OUTCOME}" = "success" ] && PREFLIGHT_CELL='✅ reachable, auth OK'
+          RESULT_CELL='❌ Failed'
+          [ "${TESTS_OUTCOME}" = "success" ] && RESULT_CELL='✅ Passed'
+          : "${SUMMARY:=no results}" "${TEST_TIMESTAMP:=unknown}"
+
+          # Values written into a markdown table row below are escaped INLINE with
+          # ${VAR//|/\\|}. env: keeps them away from the SHELL parser but does nothing for
+          # MARKDOWN: a value containing `|` opens an extra cell, so the row renders with
+          # more columns than the header declares. Escaping at the point of use keeps the
+          # guard visible on the line it protects. Only externally-sourced values need it —
+          # SUMMARY (from junit counts), the CloudFront URL, the Studio base URL (from a
+          # secret); TEST_ENV/TEST_TIMESTAMP/the outcome cells we construct ourselves.
+
+          # s3:// URI from the publish result JSON (the shared publish-report action only
+          # outputs report_url). grep/sed, so a malformed or missing file just yields "".
+          S3_URI=""
+          if [ -f "${PUBLISH_JSON}" ]; then
+            # `|| true` is load-bearing. GitHub runs `run:` with `bash -e {0}` plus
+            # pipefail, and grep exits 1 when it matches nothing — so on a present-but-
+            # malformed or s3_uri-less JSON the pipeline returns nonzero, errexit kills the
+            # step, and the summary is never written. That is precisely the case this
+            # fallback exists to tolerate.
+            S3_URI="$(grep -o '"s3_uri"[[:space:]]*:[[:space:]]*"[^"]*"' "${PUBLISH_JSON}" \
+                      | head -1 | sed 's/.*:[[:space:]]*"//; s/"$//' || true)"
+          fi
+
+          echo "## 🐤 Okta One Studio UI Canary — \`${TEST_ENV}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Field | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Environment | \`${TEST_ENV}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Studio URL | \`${STUDIO_BASE_URL//|/\\|}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Pre-flight | ${PREFLIGHT_CELL} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Result | ${RESULT_CELL} — ${SUMMARY//|/\\|} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Triggered by | \`${TRIGGER}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Timestamp | \`${TEST_TIMESTAMP}\` |" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "${S3_URI}" ] && echo "| S3 object | \`${S3_URI//|/\\|}\` |" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "${REPORT_URL}" ]; then
+            echo "| Report | [View report](${REPORT_URL//|/\\|}) |" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "| Report | _not generated_ |" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "_Slack posts only on state change (pass→fail / fail→pass). The slower full-inventory test is excluded here — run it with \`-m regression\`._" >> "$GITHUB_STEP_SUMMARY"

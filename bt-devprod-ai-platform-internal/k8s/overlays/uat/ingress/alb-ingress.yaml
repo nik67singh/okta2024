@@ -1,0 +1,101 @@
+---
+# UAT peer of overlays/dev/ingress/alb-ingress.yaml.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ai-platform-internal-alb
+  namespace: istio-ingress
+  labels:
+    owner: tdi-devprod
+    environment: uat
+    app.kubernetes.io/name: ai-platform-internal-alb
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: ai-platform-internal
+  annotations:
+    alb.ingress.kubernetes.io/group.name: ai-platform-internal-uat
+    alb.ingress.kubernetes.io/load-balancer-name: ai-platform-internal-uat
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/certificate-arn: >-
+      arn:aws:acm:us-west-2:814562774165:certificate/6b2cc7eb-11e7-4ab1-9c87-bcbf9d388a04,
+      arn:aws:acm:us-west-2:814562774165:certificate/0f53c39e-effa-4a2c-b422-6a9bedddb44c
+    alb.ingress.kubernetes.io/backend-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz/ready
+    alb.ingress.kubernetes.io/healthcheck-port: '15021'
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: '15'
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: '5'
+    alb.ingress.kubernetes.io/healthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: '3'
+    alb.ingress.kubernetes.io/success-codes: '200'
+    # Codifies current AWS ALB attributes (verified 2026-06-18). okta-one api
+    # emits SSE heartbeats every 15s during quiet gaps as defense in depth.
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=300,routing.http2.enabled=true,deletion_protection.enabled=false
+spec:
+  ingressClassName: alb
+  rules:
+    - host: langsmith.uat.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    - host: one.uat.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Dedicated API hostname for direct API consumers (Swagger UI, OpenAPI
+    # schema, programmatic /api/v1/*). Forwards to the same istio-ingress
+    # NLB; the okta-one-api ai-agent chart's VirtualService claims this
+    # host with `ingress.passthrough: true` (catch-all routing, no /api/
+    # rewrite). Without this rule, the ALB returns 404 for the host and
+    # traffic never reaches Istio. See cicd/ci.yaml `subdomain: api.one`
+    # in the okta-one repo.
+    - host: api.one.uat.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Studio web (okta-one-studio product). See dev overlay for the full
+    # routing rationale — same pattern, env-specific hostname.
+    - host: studio.one.uat.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Studio API — dedicated hostname (parity with api.one). Product
+    # Studio/cicd/ci.yaml: ingress + subdomain studio-api.one + passthrough.
+    # Without this rule DNS+VS still yield ALB awselb/2.0 404.
+    - host: studio-api.one.uat.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80

@@ -1,0 +1,491 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "ai-agent.name" . }}
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '3'
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "ai-agent.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      stableService: {{ include "ai-agent.name" . }}
+      canaryService: {{ include "ai-agent.name" . }}-canary
+      {{- if or .Values.ingress.enabled .Values.rollout.istio.enabled }}
+      trafficRouting:
+        istio:
+          virtualService:
+            name: {{ include "ai-agent.name" . }}
+            routes:
+              - primary
+      {{- end }}
+      steps:
+        {{- toYaml .Values.rollout.steps | nindent 8 }}
+      {{- if and .Values.rollout.analysis.enabled (or .Values.ingress.enabled .Values.rollout.istio.enabled) }}
+      analysis:
+        templates:
+          - templateName: {{ include "ai-agent.name" . }}-canary-analysis
+        startingStep: 1
+      {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "ai-agent.labels" . | nindent 8 }}
+      annotations:
+        sidecar.istio.io/inject: 'true'
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "ai-agent.serviceAccountName" . }}
+      {{- if and .Values.langgraph.enabled .Values.langgraph.pgbouncer.enabled }}
+      shareProcessNamespace: true
+      {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: {{ .Values.topologySpread.zone.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "ai-agent.selectorLabels" . | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: {{ .Values.topologySpread.node.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "ai-agent.selectorLabels" . | nindent 14 }}
+      nodeSelector:
+        # AppSet sets .Values.nodePool from products.yaml. Prefer that over a
+        # hardcoded karpenter.sh/nodepool in .Values.nodeSelector so a future
+        # per-product pool override actually takes effect.
+        karpenter.sh/nodepool: {{ .Values.nodePool | default "ai-agents" | quote }}
+        {{- with .Values.nodeSelector }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.compute.instanceFamily }}
+        karpenter.k8s.aws/instance-family: {{ .Values.compute.instanceFamily }}
+        {{- end }}
+      {{- if .Values.tolerations }}
+      tolerations:
+        {{- toYaml .Values.tolerations | nindent 8 }}
+      {{- end }}
+      {{- /*
+      Workload isolation: priorityClassName drives scheduler preemption under
+      cluster pressure. AppSet sets agents-platform-critical for product
+      runtime services; sandbox PR pods → agents-platform-best-effort.
+      Falls through silently when unset (legacy behavior preserved).
+      */}}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- if and .Values.langgraph.enabled .Values.langgraph.rdsHost (not .Values.langgraph.pgbouncer.enabled) }}
+      initContainers:
+        - name: rds-auth-token
+          image: {{ include "ai-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python3", "-c"]
+          args:
+            - |
+              import boto3, urllib.parse
+              client = boto3.client('rds', region_name={{ .Values.langgraph.awsRegion | default "us-west-2" | quote }})
+              token = client.generate_db_auth_token(
+                  DBHostname={{ .Values.langgraph.rdsHost | quote }},
+                  Port=5432,
+                  DBUsername={{ .Values.langgraph.rdsDbUser | default "langgraph_config" | quote }},
+              )
+              encoded = urllib.parse.quote(token, safe='')
+              uri = 'postgresql://{{ .Values.langgraph.rdsDbUser | default "langgraph_config" }}:' + encoded + '@{{ .Values.langgraph.rdsHost }}:5432/{{ .Values.langgraph.rdsDbName | default "langgraph_config" }}?sslmode=require'
+              open('/langgraph-env/postgres-uri', 'w').write(uri)
+          volumeMounts:
+            - name: langgraph-env
+              mountPath: /langgraph-env
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+      {{- end }}
+      containers:
+        - name: {{ include "ai-agent.name" . }}
+          image: {{ include "ai-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.langgraph.enabled }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              {{- if and .Values.langgraph.rdsHost (not .Values.langgraph.pgbouncer.enabled) }}
+              export DATABASE_URI=$(cat /langgraph-env/postgres-uri)
+              {{- end }}
+              {{- if and .Values.langgraph.rdsHost .Values.langgraph.pgbouncer.enabled }}
+              echo "Waiting for pgbouncer on localhost:5432..."
+              until python3 -c "import socket; s=socket.create_connection(('localhost',5432),1); s.close()" 2>/dev/null; do sleep 1; done
+              echo "pgbouncer ready"
+              {{- end }}
+              exec {{ .Values.langgraph.serverCommand | default (printf "uvicorn langgraph_api.server:app --host 0.0.0.0 --port %v" .Values.service.port) }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          {{- if and .Values.langgraph.enabled .Values.langgraph.rdsHost (not .Values.langgraph.pgbouncer.enabled) }}
+          volumeMounts:
+            - name: langgraph-env
+              mountPath: /langgraph-env
+              readOnly: true
+          {{- end }}
+          {{- if and .Values.secrets .Values.secrets.envFromSm }}
+          # Bulk-mount every K8s Secret key as an env var. Pairs with the
+          # ExternalSecret's `dataFrom: extract:` entry that pulls every
+          # JSON property of `.Values.secretKey`. Explicit `env:` blocks
+          # below override envFrom values for the same name (K8s rule).
+          envFrom:
+            - secretRef:
+                name: {{ include "ai-agent.name" . }}-secrets
+          {{- end }}
+          env:
+            {{- if .Values.langsmith.enabled }}
+            - name: LANGSMITH_TRACING
+              value: 'true'
+            - name: LANGSMITH_ENDPOINT
+              value: {{ .Values.langsmithEndpoint | quote }}
+            - name: LANGSMITH_AUTH_ENDPOINT
+              value: {{ .Values.langsmithAuthEndpoint | quote }}
+            - name: LANGSMITH_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: langsmith_api_key
+            - name: LANGSMITH_PROJECT
+              value: {{ .Values.langsmithProject | quote }}
+            - name: LANGSMITH_TENANT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: langsmith_tenant_id
+            {{- end }}
+            {{- if and .Values.database (index .Values.database "enabled") (index .Values.database "credentialsSecretKey") }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: database_url
+            {{- end }}
+            {{- if .Values.langgraph.enabled }}
+            {{- if and .Values.langgraph.pgbouncer.enabled .Values.langgraph.rdsHost }}
+            - name: DATABASE_URI
+              value: {{ printf "postgresql://%s:localauth@localhost:5432/%s?sslmode=disable" (.Values.langgraph.rdsDbUser | default "langgraph_config") (.Values.langgraph.rdsDbName | default "langgraph_config") | quote }}
+            {{- end }}
+            {{- if .Values.langgraph.credentialsSecretKey }}
+            - name: DATABASE_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: langgraph_database_uri
+            {{- end }}
+            {{- if .Values.langgraph.redisSecretKey }}
+            - name: REDIS_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: redis_uri_custom
+            {{- end }}
+            {{- if .Values.langgraph.runtime.enabled }}
+            # LangGraph-runtime-specific env vars. Gated on
+            # langgraph.runtime.enabled so services that use the chart's
+            # DB connection wiring without LangGraph runtime (e.g. api
+            # services with `connections: [db]`) don't pull in SM keys
+            # they don't satisfy.
+            - name: LANGCHAIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: langchain_api_key
+            - name: LANGGRAPH_CLOUD_LICENSE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: langgraph_cloud_license_key
+            - name: LANGGRAPH_RUNTIME_EDITION
+              value: {{ .Values.langgraph.runtimeEdition | default "postgres" | quote }}
+            {{- end }}
+            - name: AWS_REGION
+              value: {{ .Values.langgraph.awsRegion | default "us-west-2" | quote }}
+            - name: AWS_DEFAULT_REGION
+              value: {{ .Values.langgraph.awsRegion | default "us-west-2" | quote }}
+            {{- if .Values.langgraph.auth0.enabled }}
+            - name: AUTH0_DOMAIN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: auth0_domain
+            - name: AUTH0_AUDIENCE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: auth0_audience
+            - name: AUTH0_SECRET_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: auth0_secret_name
+            {{- end }}
+            {{- if .Values.langgraph.oidc.enabled }}
+            - name: AUDIENCE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: oidc_audience
+            - name: ISSUER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: oidc_issuer
+            - name: JWKS_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" . }}-secrets
+                  key: oidc_jwks_uri
+            {{- end }}
+            {{- if .Values.langgraph.guardrail.identifier }}
+            - name: GUARDRAIL_IDENTIFIER
+              value: {{ .Values.langgraph.guardrail.identifier | quote }}
+            {{- end }}
+            {{- if .Values.langgraph.s3BucketName }}
+            - name: S3_BUCKET_NAME
+              value: {{ .Values.langgraph.s3BucketName | quote }}
+            {{- end }}
+            {{- if .Values.langgraph.dynamoDbFeedbackTable }}
+            - name: DYNAMODB_FEEDBACK_NAME
+              value: {{ .Values.langgraph.dynamoDbFeedbackTable | quote }}
+            {{- end }}
+            - name: BEDROCK_API
+              value: {{ .Values.langgraph.bedrockApi | default "https://bedrock-runtime.us-west-2.amazonaws.com" | quote }}
+            {{- if .Values.langgraph.openaiSecretName }}
+            - name: OPENAI_SECRET_NAME
+              value: {{ .Values.langgraph.openaiSecretName | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.appconfig.enabled }}
+            {{- /* AppConfig flag-client env (DPE-440) — lets the in-app client
+                   reach the sidecar at localhost:2772 with no per-service env. */}}
+            {{- include "appconfig-agent.appEnv" . | nindent 12 }}
+            {{- end }}
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range .Values.extraSecretKeys }}
+            - name: {{ .envVar }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ai-agent.name" $ }}-secrets
+                  key: {{ .secretKey }}
+            {{- end }}
+          {{- if .Values.probes.enabled }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.healthPath | default "/healthz" }}
+              port: http
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.healthPath | default "/healthz" }}
+              port: http
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readinessPath | default .Values.probes.healthPath | default "/healthz" }}
+              port: http
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            successThreshold: {{ .Values.probes.readiness.successThreshold }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+        {{- if and .Values.langgraph.enabled .Values.langgraph.pgbouncer.enabled .Values.langgraph.rdsHost }}
+        - name: postgres-proxy-refresher
+          image: {{ include "ai-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              REGION={{ .Values.langgraph.awsRegion | default "us-west-2" | quote }}
+              HOST={{ .Values.langgraph.rdsHost | quote }}
+              USER={{ .Values.langgraph.rdsDbUser | default "langgraph_config" | quote }}
+              DBNAME={{ .Values.langgraph.rdsDbName | default "langgraph_config" | quote }}
+              POOL_MODE={{ .Values.langgraph.pgbouncer.poolMode | default "transaction" | quote }}
+              MAX_CONN={{ .Values.langgraph.pgbouncer.maxClientConn | default 300 }}
+              POOL_SIZE={{ .Values.langgraph.pgbouncer.defaultPoolSize | default 10 }}
+
+              signal_pgbouncer() {
+                PGBOUNCER_PID=$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = "pgbouncer" ] && echo ${p##*/} && break; done)
+                if [ -n "$PGBOUNCER_PID" ]; then
+                  kill -HUP "$PGBOUNCER_PID"
+                  echo "Sent SIGHUP to pgbouncer (pid ${PGBOUNCER_PID})"
+                else
+                  echo "pgbouncer not found, skipping SIGHUP"
+                fi
+              }
+
+              generate_config() {
+                TOKEN=$(python3 -c "
+              import boto3, sys
+              try:
+                client = boto3.client('rds', region_name='${REGION}')
+                token = client.generate_db_auth_token(DBHostname='${HOST}', Port=5432, DBUsername='${USER}')
+                print(token, end='')
+              except Exception as e:
+                print('ERROR generating IAM token: ' + str(e), file=sys.stderr)
+                sys.exit(1)
+              ") || { echo "Token generation failed, keeping existing config"; return 1; }
+                # Write config atomically via temp file
+                cat > /pgbouncer-config/pgbouncer.ini.tmp << PGBCONF
+              [databases]
+              ${DBNAME} = host=${HOST} port=5432 dbname=${DBNAME} user=${USER} password=${TOKEN}
+              PGBCONF
+                cat >> /pgbouncer-config/pgbouncer.ini.tmp << 'PGBCONF'
+              [pgbouncer]
+              listen_port = 5432
+              listen_addr = 127.0.0.1
+              auth_type = trust
+              auth_file = /pgbouncer-config/userlist.txt
+              server_tls_sslmode = require
+              server_lifetime = 300
+              server_idle_timeout = 300
+              max_client_conn = MAX_CONN_PLACEHOLDER
+              default_pool_size = POOL_SIZE_PLACEHOLDER
+              pool_mode = POOL_MODE_PLACEHOLDER
+              ignore_startup_parameters = extra_float_digits,options,lock_timeout,statement_timeout,idle_in_transaction_session_timeout
+              logfile = /tmp/pgbouncer.log
+              pidfile = /tmp/pgbouncer.pid
+              PGBCONF
+                sed -i "s/MAX_CONN_PLACEHOLDER/${MAX_CONN}/g; s/POOL_SIZE_PLACEHOLDER/${POOL_SIZE}/g; s/POOL_MODE_PLACEHOLDER/${POOL_MODE}/g" /pgbouncer-config/pgbouncer.ini.tmp
+                mv /pgbouncer-config/pgbouncer.ini.tmp /pgbouncer-config/pgbouncer.ini
+                # Write userlist atomically — trust auth requires user to exist in auth_file
+                echo "\"${USER}\" \"\"" > /pgbouncer-config/userlist.txt.tmp
+                mv /pgbouncer-config/userlist.txt.tmp /pgbouncer-config/userlist.txt
+              }
+
+              generate_config
+              echo "Initial pgbouncer config written"
+              # Signal pgbouncer on refresher restarts so it reloads the fresh token.
+              # On first pod start pgbouncer reads ini at startup; on restart pgbouncer
+              # has an old token in memory and needs SIGHUP to pick up the new one.
+              signal_pgbouncer
+
+              consecutive_failures=0
+              while true; do
+                sleep 540
+                if generate_config; then
+                  consecutive_failures=0
+                  signal_pgbouncer
+                  echo "Refreshed pgbouncer IAM token"
+                else
+                  consecutive_failures=$((consecutive_failures + 1))
+                  echo "WARNING: IAM token refresh failed (${consecutive_failures} consecutive). Pgbouncer retains last valid token; new DB connections will fail once it expires."
+                fi
+              done
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /pgbouncer-config
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+        - name: postgres-proxy
+          image: {{ .Values.langgraph.pgbouncer.image.repository }}:{{ .Values.langgraph.pgbouncer.image.tag }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              until [ -f /pgbouncer-config/pgbouncer.ini ] && [ -f /pgbouncer-config/userlist.txt ]; do
+                echo "Waiting for pgbouncer config..."
+                sleep 1
+              done
+              exec pgbouncer /pgbouncer-config/pgbouncer.ini
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /pgbouncer-config
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+        {{- end }}
+        {{- /* AppConfig Agent sidecar (DPE-447) — shared appconfig-agent
+               library. Rendered only when appconfig.enabled. */}}
+        {{- if .Values.appconfig.enabled }}
+        {{- include "appconfig-agent.container" . | nindent 8 }}
+        {{- end }}
+      {{- /* Unified volumes block: langgraph-env / pgbouncer-config (existing,
+             langgraph-gated) plus the appconfig-agent cache (DPE-447). Emit
+             `volumes:` if ANY of them is needed so the two features compose. */}}
+      {{- $needLanggraphVol := and .Values.langgraph.enabled .Values.langgraph.rdsHost (not .Values.langgraph.pgbouncer.enabled) }}
+      {{- $needPgbouncerVol := and .Values.langgraph.enabled .Values.langgraph.pgbouncer.enabled }}
+      {{- if or $needLanggraphVol $needPgbouncerVol .Values.appconfig.enabled }}
+      volumes:
+        {{- if $needLanggraphVol }}
+        - name: langgraph-env
+          emptyDir: {}
+        {{- end }}
+        {{- if $needPgbouncerVol }}
+        - name: pgbouncer-config
+          emptyDir: {}
+        {{- end }}
+        {{- if .Values.appconfig.enabled }}
+        {{- include "appconfig-agent.volume" . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        {{- if .Values.tcpKeepalive.enabled }}
+        sysctls:
+          - name: net.ipv4.tcp_keepalive_time
+            value: {{ .Values.tcpKeepalive.time | quote }}
+          - name: net.ipv4.tcp_keepalive_intvl
+            value: {{ .Values.tcpKeepalive.intvl | quote }}
+          - name: net.ipv4.tcp_keepalive_probes
+            value: {{ .Values.tcpKeepalive.probes | quote }}
+        {{- end }}

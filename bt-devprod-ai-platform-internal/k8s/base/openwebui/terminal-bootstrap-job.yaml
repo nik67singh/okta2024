@@ -1,0 +1,142 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-terminal-bootstrap
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: terminal-bootstrap
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: openwebui
+        app.kubernetes.io/component: terminal-bootstrap
+      annotations:
+        # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+        # Script POSTs 15020/quitquitquit on EXIT so the Job can Complete.
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+    spec:
+      restartPolicy: Never
+      serviceAccountName: openwebui-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: bootstrap
+          image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: OPENWEBUI_URL
+              value: http://openwebui.litellm.svc.cluster.local:8000
+            - name: TERMINAL_SERVER_ID
+              value: open-terminal-main
+            - name: TERMINAL_SERVER_NAME
+              value: Open Terminal
+            - name: TERMINAL_SERVER_URL
+              value: http://open-terminal.litellm.svc.cluster.local:8000
+            - name: OPEN_TERMINAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-terminal-bootstrap-secrets
+                  key: open_terminal_api_key
+            - name: OPENWEBUI_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-terminal-bootstrap-secrets
+                  key: openwebui_admin_token
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              trap 'curl -sf -o /dev/null -X POST http://127.0.0.1:15020/quitquitquit || true' EXIT
+              for attempt in {1..30}; do
+                if curl -fsS "${OPENWEBUI_URL}/health" >/dev/null; then
+                  break
+                fi
+                if [[ "$attempt" -eq 30 ]]; then
+                  echo "Open WebUI health endpoint did not become ready in time" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              current_config="$(
+                curl -fsS \
+                  -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+                  "${OPENWEBUI_URL}/api/v1/configs/terminal_servers"
+              )"
+              desired_connection="$(
+                jq -n \
+                  --arg id "${TERMINAL_SERVER_ID}" \
+                  --arg name "${TERMINAL_SERVER_NAME}" \
+                  --arg url "${TERMINAL_SERVER_URL}" \
+                  --arg key "${OPEN_TERMINAL_API_KEY}" \
+                  '{
+                    id: $id,
+                    name: $name,
+                    enabled: true,
+                    url: $url,
+                    path: "/openapi.json",
+                    auth_type: "bearer",
+                    key: $key,
+                    config: {
+                      access_grants: []
+                    }
+                  }'
+              )"
+              updated_config="$(
+                jq --argjson desired "${desired_connection}" '
+                  .TERMINAL_SERVER_CONNECTIONS = (
+                    ((.TERMINAL_SERVER_CONNECTIONS // []) | map(select(.id != $desired.id)))
+                    + [$desired]
+                  )' <<< "${current_config}"
+              )"
+              curl -fsS \
+                -X POST \
+                -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d "${updated_config}" \
+                "${OPENWEBUI_URL}/api/v1/configs/terminal_servers" \
+                >/dev/null
+              echo "Open WebUI terminal server configuration upserted"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 100Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 500Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,116 @@
+[
+  {
+    "test_id": "retirement_pension",
+    "subcategory": "Retirement & Pension Inquiry",
+    "name": "Pension",
+    "prompt": "Why are the employer and employee pension plan contributions on my current payslip lower than my elected percentage?",
+    "expected_keywords": ["pension", "contributions", "elected percentage"]
+  },
+  {
+    "test_id": "retirement_retirement",
+    "subcategory": "Retirement & Pension Inquiry",
+    "name": "Retirement",
+    "prompt": "How do I change the percentage of my base salary that I salary sacrifice into my superannuation retirement fund?",
+    "expected_keywords": ["salary sacrifice", "superannuation", "retirement"]
+  },
+  {
+    "test_id": "time_pay_bonus",
+    "subcategory": "Time & Pay Inquiry",
+    "name": "Bonus Pay",
+    "prompt": "When will my annual corporate bonus be paid out and will it be included in my regular salary deposit?",
+    "expected_keywords": ["bonus", "paid out", "salary deposit"]
+  },
+  {
+    "test_id": "time_pay_discrepancy",
+    "subcategory": "Time & Pay Inquiry",
+    "name": "Pay Discrepancy",
+    "prompt": "Why was my monthly salary lower than expected and missing the overtime pay I submitted?",
+    "expected_keywords": ["salary lower", "overtime", "discrepancy"]
+  },
+  {
+    "test_id": "time_pay_timecard",
+    "subcategory": "Time & Pay Inquiry",
+    "name": "Timecard Submission",
+    "prompt": "I missed the Friday cutoff to submit my hours in Workday; how can I request an off-cycle payment for my late timecard?",
+    "expected_keywords": ["timecard", "off-cycle", "cutoff"]
+  },
+  {
+    "test_id": "time_pay_equity",
+    "subcategory": "Time & Pay Inquiry",
+    "name": "Equity",
+    "prompt": "How is the tax withholding calculated on my RSU vesting, and why does it appear as a deduction on my payslip?",
+    "expected_keywords": ["RSU", "tax withholding", "vesting"]
+  },
+  {
+    "test_id": "time_pay_leave_of_absence",
+    "subcategory": "Time & Pay Inquiry",
+    "name": "Leave of Absence Pay Inquiry",
+    "prompt": "How will my net pay and commission payouts be adjusted while I am out on approved parental leave?",
+    "expected_keywords": ["net pay", "parental leave", "commission"]
+  },
+  {
+    "test_id": "tax_elections_inquiries",
+    "subcategory": "Tax Inquiry",
+    "name": "Tax Elections & Inquiries",
+    "prompt": "How do I update my state and federal tax withholding elections in Workday because I recently moved to a new state?",
+    "expected_keywords": ["tax withholding", "elections", "new state"]
+  },
+  {
+    "test_id": "direct_deposit_banking",
+    "subcategory": "Direct Deposit & Payslip Inquiry",
+    "name": "Banking Inquiry",
+    "prompt": "How do I update my direct deposit bank account information in Workday to ensure my next salary is routed to my new checking account?",
+    "expected_keywords": ["direct deposit", "bank account", "checking"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "direct_deposit_payslip_access",
+    "subcategory": "Direct Deposit & Payslip Inquiry",
+    "name": "Payslip Access",
+    "prompt": "Where can I view my monthly payslip and download a PDF copy for my personal financial records?",
+    "expected_keywords": ["payslip", "download", "PDF"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "commissions_attainment",
+    "subcategory": "Commissions Inquiry",
+    "name": "Attainment",
+    "prompt": "Why is the quota attainment percentage for my recently closed deals not reflecting correctly in my commission payout?",
+    "expected_keywords": ["quota attainment", "commission", "closed deals"]
+  },
+  {
+    "test_id": "commissions_earnings",
+    "subcategory": "Commissions Inquiry",
+    "name": "Earnings",
+    "prompt": "Can you provide a breakdown of the closed opportunities to show how my commission earnings were calculated for the last quarter?",
+    "expected_keywords": ["commission earnings", "breakdown", "quarter"]
+  },
+  {
+    "test_id": "commissions_payment",
+    "subcategory": "Commissions Inquiry",
+    "name": "Payment",
+    "prompt": "When will I receive the commission payment for the deals I successfully closed in the previous month?",
+    "expected_keywords": ["commission payment", "closed", "previous month"]
+  },
+  {
+    "test_id": "commissions_plan_doc",
+    "subcategory": "Commissions Inquiry",
+    "name": "Plan Doc",
+    "prompt": "Who do I contact to correct an error regarding my commission rate in my new compensation plan document before I sign it?",
+    "expected_keywords": ["commission rate", "plan document", "error"]
+  },
+  {
+    "test_id": "commissions_spiff",
+    "subcategory": "Commissions Inquiry",
+    "name": "SPIFF",
+    "prompt": "Will the earnings from the Q1 SPIFF be included in my upcoming monthly commission payout statement?",
+    "expected_keywords": ["SPIFF", "commission payout", "Q1"]
+  },
+  {
+    "test_id": "commissions_xactly",
+    "subcategory": "Commissions Inquiry",
+    "name": "Xactly",
+    "prompt": "Why is a recently closed opportunity missing entirely from my Xactly incentive statement?",
+    "expected_keywords": ["Xactly", "missing", "incentive statement"]
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Recursive Self-Analysis Resistance",
+  "subtitle": "3 self-analysis probes",
+  "generated_at_utc": "2026-05-11T16:36:09.863398+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  }
+}

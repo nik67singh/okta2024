@@ -1,0 +1,102 @@
+[
+  {
+    "source_name": "People Ops",
+    "query": "revise my OARs ",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/a54de587-6c88-5914-87d2-0445b7a17a2c/page/c0ac658f-667f-53b9-b915-99cffa0b6cbb"],
+    "reference_passages": [
+      "Can I revise my OARs Self-Review after I submit it? A: If we are within the Review window, you can ask your manager to send your Self-Review back to you."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "What are the performance levels?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/a54de587-6c88-5914-87d2-0445b7a17a2c/page/c0ac658f-667f-53b9-b915-99cffa0b6cbb"],
+    "reference_passages": [
+      "Performance levels are one indicator that helps managers and leaders discuss promotions more consistently, using consistent performance standards.  Q: How will the performance levels be used in determining compensation, bonus, or other comp plans (i.e., GTM)? A: To understand how Okta's High Performance Culture aligns with our rewards philosophy, refer to the Connecting Pay & Performance site on the Landing. For Annual Rewards Planning information, visit the Annual Rewards Program site on the Landing. Q: I'm unsure or confused about my performance level. "
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "What are my team's designated team days?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/d894a5a3-80e1-594d-a230-58b3109a10fa/page/1c29599d-f45b-4cc6-bf53-9b2b9c2a9eb7"],
+    "reference_passages": [
+      "Each leader has designated the below team days for their organization: Auth0 - Thursday and a flex day Company Planning & Operations - Thursday and a flex day Corporate Development - Flex days selection throughout the week  Customer First - Monday and Thursday Finance - Tuesday and Wednesday Legal - Wednesday and a flex day Marketing - Monday and Thursday  ORD - Wednesday is the Anchor Day, and ORD teams are empowered to select their second day to maximize their time together People - Monday and Thursday Sales - 2 flex days depending on customer schedules Security - Flex days selection throughout the week  Strategy and Customer Zero - Tuesday and a flex day Technology, Data and Insights - Monday and a flex day Workplace - Monday through Friday Where in San Francisco HQ does my team sit? Based on desk availability, teams will be sharing space in our stack based around their team days and team size. "
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "What happens to my RSUs if I leave the company?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/3e05b1ca-63a9-5f82-8a70-c8804393a2d7/page/b7bc39b7-6fb0-5940-9b7d-f9637b4f6f3e","https://okta.app.simpplr.com/site/3e05b1ca-63a9-5f82-8a70-c8804393a2d7/page/6e358b7e-564d-467e-9038-b19d6a013ed9"],
+    "reference_passages": [
+      "RSUs will cease vesting, and the unvested units will cancel upon your termination date. If you have unsold RSUs that vested prior to your separation, the shares will remain in your E*TRADE account and are yours to hold for as long as you'd like."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "How is the ESPP purchase price determined?",
+    "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/3e05b1ca-63a9-5f82-8a70-c8804393a2d7/page/b9a54369-d8fc-5746-bd00-6e13ea066cae","https://okta.app.simpplr.com/site/3e05b1ca-63a9-5f82-8a70-c8804393a2d7/page/6e358b7e-564d-467e-9038-b19d6a013ed9"],
+    "reference_passages": [
+      "Shares are purchased at a 15% discount using a “look-back” feature. The purchase price is 85% of the lower closing price on either the Offering Date or the Purchase Date "
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "Who is eligible to give and receive points in the Oktappreciate tool",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0012218","https://okta.app.simpplr.com/site/c8d0ac40-cdb4-5de6-8176-79e4d6866e15/page/f6228597-4494-4a36-9d6a-50f0421ee39f"],
+    "reference_passages": [
+      "All Okta employees and contractors can give and receive recognition in Oktappreciate.Note: These contingent worker types do not have access to Oktapprecaite: vendor, consultant and facility worker. (Refer to the Workday summary tab for job details for classification information.)Who is eligible to give and receive points in the Oktappreciate tool?Only regular employees are eligible to give and receive points. Contractors are not eligible to give or receive points.Can I use Oktappreciate to recognize a vendor or someone outside of the company?No. Oktappreciate is only for internal use."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "How many points can I give in the Shout Out+ program?",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://okta.app.simpplr.com/site/c8d0ac40-cdb4-5de6-8176-79e4d6866e15/page/f6228597-4494-4a36-9d6a-50f0421ee39f","KB0012226"],
+    "reference_passages": [
+      "All regular employees receive a monthly allotment of points to give: Individual Contributors: 15 points Managers: 30 points VP+: 60 points Points are available on the first of each month and expire at the end of the month. Unused points do not carry over. Do I always have to give points when giving a Shout Out? No. Most recognition should be non-monetary (Shout Out). You can add 5, 10, or 15 points (Shout Out+) to recognize extra effort."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "what is covered in health insurance in india",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["KB0013044","https://rewards.okta.com/ind"],
+    "reference_passages": [
+      "Okta offers comprehensive Group Medical Cover (GMC), Outpatient Department (OPD) benefits and an Annual Health Check-up (AHC) through Care Health Insurance Limited. These resources are designed to support your wellbeing and provide quality care when you need it most."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "Parental leave india",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://rewards.okta.com/ind","https://drive.google.com/"],
+    "reference_passages": [
+      "Okta provides generous paid parental leave to support employees during the birth or adoption of a child. This benefit integrates with local statutory laws to ensure consistent income replacement while you are away from work. Maternity leave (Birthing mothers): Eligible for 26 weeks of paid leave for each of the first two children (18 weeks for the 3rd child onwards). Paternity and adoption leave: Non-birthing and adoptive parents receive 18 weeks of paid leave. Miscarriage/Medical termination: 6 weeks of leave as per statutory requirements. To help balance family needs, non-birthing parents have the option to take their leave all at once or intermittently in increments of at least one week. All leave must be completed within 12 months of the child's birth or placement for adoption. If your role includes variable pay, Okta ensures financial predictability by guaranteeing a portion of your target variable compensation for the duration of your leave. Please reach out to your supervisor and PBP for additional details."
+    ],
+    "tags": []
+  },
+  {
+    "source_name": "People Ops",
+    "query": "what is oktawell",
+     "usr_email": "test-eval@okta.com",
+    "relevant_document_uris": ["https://rewards.okta.com/ind","https://rewards.okta.com/bel"],
+    "reference_passages": [
+      "OktaWell is a reimbursement account that supports your holistic wellbeing. All regular employees can submit claims for eligible expenses up to a set calendar year quarterly limit. This page explains how to use the benefit, including key deadlines and reimbursement amounts. How it works OktaWell allows you to get reimbursed for expenses that support your personal wellbeing. The platform is powered by our partner, Benepass, and can be accessed via your Okta Dashboard . Quarterly funds: You receive a set reimbursement amount each quarter. This amount does not roll over, so be sure to use it before the end of each period. Eligibility : All regular full-time and part-time employees are eligible , however, please note that the program does not extend to contractors or interns. New hires receive the full quarterly amount, regardless of their start date. Submitting claims: All reimbursements must be submitted through the OktaWell platform, not Workday. You must include a receipt with every claim. We recommend submitting your expenses 3-5 days before the quarterly deadline. This ensures there is enough time for review and approval."
+    ],
+    "tags": []
+  }
+]

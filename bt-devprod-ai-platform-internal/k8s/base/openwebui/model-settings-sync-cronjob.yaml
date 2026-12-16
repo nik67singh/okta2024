@@ -1,0 +1,268 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openwebui-model-settings-sync-script
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: model-settings-sync
+data:
+  sync-model-settings.sh: |
+    set -euo pipefail
+    trap 'curl -sf -o /dev/null -X POST http://127.0.0.1:15020/quitquitquit || true' EXIT
+    psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 <<'SQL'
+    WITH updated AS (
+      UPDATE model
+      SET
+        params = (
+          COALESCE(NULLIF(params, '')::jsonb, '{}'::jsonb)
+          || '{"function_calling": "native"}'::jsonb
+        )::text,
+        updated_at = EXTRACT(EPOCH FROM now())::bigint
+      WHERE (
+          COALESCE(id, '') ILIKE '%claude%'
+          OR COALESCE(base_model_id, '') ILIKE '%claude%'
+        )
+        AND COALESCE(
+          COALESCE(NULLIF(params, '')::jsonb, '{}'::jsonb) ->> 'function_calling',
+          ''
+        ) <> 'native'
+      RETURNING id
+    )
+    SELECT count(*) AS claude_models_updated
+    FROM updated;
+    SQL
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openwebui-model-settings-sync
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: model-settings-sync
+spec:
+  # Prod/base cadence. Dest-dev overlay patches/cronjobs.yaml is weekly.
+  schedule: 17 * * * *
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 300
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            owner: tdi-architecture
+            app.kubernetes.io/name: openwebui
+            app.kubernetes.io/component: model-settings-sync
+          annotations:
+            # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+            # Scripts POST 15020/quitquitquit on EXIT so the Job can Complete.
+            proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+        spec:
+          restartPolicy: Never
+          serviceAccountName: openwebui-sa
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          nodeSelector:
+            kubernetes.io/arch: arm64
+            karpenter.sh/nodepool: litellm
+          tolerations:
+            - key: litellm
+              operator: Equal
+              value: "true"
+              effect: NoSchedule
+          containers:
+            - name: sync
+              image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: AWS_REGION
+                  value: us-west-2
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-secrets
+                      key: database_host
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-secrets
+                      key: database_port
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-secrets
+                      key: database_user
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-secrets
+                      key: database_name
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  # shellcheck source=/dev/null
+                  source /opt/iam/iam-db-url.sh
+                  exec /bin/bash /scripts/sync-model-settings.sh
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                  ephemeral-storage: 50Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+                  ephemeral-storage: 250Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: iam-db-url
+                  mountPath: /opt/iam
+                  readOnly: true
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: openwebui-model-settings-sync-script
+            - name: iam-db-url
+              configMap:
+                name: openwebui-iam-db-url
+                defaultMode: 0755
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-model-settings-sync-bootstrap
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: model-settings-sync
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: openwebui
+        app.kubernetes.io/component: model-settings-sync
+      annotations:
+        # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+        # Scripts POST 15020/quitquitquit on EXIT so the Job can Complete.
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+    spec:
+      restartPolicy: Never
+      serviceAccountName: openwebui-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: sync
+          image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_REGION
+              value: us-west-2
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_name
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              # shellcheck source=/dev/null
+              source /opt/iam/iam-db-url.sh
+              exec /bin/bash /scripts/sync-model-settings.sh
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+              ephemeral-storage: 50Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+              ephemeral-storage: 250Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: iam-db-url
+              mountPath: /opt/iam
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: openwebui-model-settings-sync-script
+        - name: iam-db-url
+          configMap:
+            name: openwebui-iam-db-url
+            defaultMode: 0755

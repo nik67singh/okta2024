@@ -1,0 +1,95 @@
+---
+# =============================================================================
+# ARGOCD PROD INSTANCE — wraps the prod sub-instance Helm release as an
+# Application owned by the main tooling ArgoCD.
+# =============================================================================
+# Sub-instance running in `argocd-prod` namespace on the tooling cluster.
+# Manages the PROD workload cluster (platform-pipeline-eks-cluster-prod,
+# account 334360387253) via the chart's `configs.clusterCredentials:` map.
+#
+# Pod Identity (SRE-provisioned per BTI-1545):
+#   argocd-prod/{argocd-application-controller,argocd-server}
+#   → arn:aws:iam::414348678967:role/ai-platform-internal-argocd-prod
+#   → EKS access entry (cluster-admin) on platform-pipeline-eks-cluster-prod
+#
+# Mirrors external (litellm-infra-external/k8s/overlays/tooling/argocd/
+# argocd-instance-prod.yaml). Note: prod workload cluster itself is not yet
+# provisioned (BTI-1545); this manifest is committed alongside dev/uat for
+# parity and will adopt the prod sub-instance Helm release whenever it lands.
+#
+# ONE-TIME ADOPTION (after the prod sub-instance helm release exists):
+#   kubectl --context k-int-tooling apply \
+#     -f k8s/overlays/tooling/argocd/argocd-instance-prod.yaml
+#
+# CHART VERSION pin source-of-truth: helm-versions.yaml (argo-cd entry).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-prod-instance
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-prod-instance
+    app.kubernetes.io/component: argocd-instance
+    app.kubernetes.io/managed-by: argocd
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: prod
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: "10.10.1"
+      helm:
+        releaseName: argocd
+        valueFiles:
+          - $values/k8s/overlays/tooling/argocd-instances/prod/values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd-prod
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  ignoreDifferences:
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.data[].remoteRef.conversionStrategy
+        - .spec.data[].remoteRef.decodingStrategy
+        - .spec.data[].remoteRef.metadataPolicy
+        - .spec.data[].remoteRef.nullBytePolicy
+        - .spec.dataFrom[].extract.conversionStrategy
+        - .spec.dataFrom[].extract.decodingStrategy
+        - .spec.dataFrom[].extract.metadataPolicy
+        - .spec.dataFrom[].extract.nullBytePolicy
+        - .spec.target.deletionPolicy
+    # ESO Merge adds OIDC keys into Helm-owned argocd-secret. Without this,
+    # selfHeal strips Okta creds → SSO login 400. See argocd-instance-dev.yaml.
+    - kind: Secret
+      name: argocd-secret
+      jsonPointers:
+        - /data/oidc.okta.clientID
+        - /data/oidc.okta.clientSecret

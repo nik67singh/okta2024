@@ -1,0 +1,149 @@
+---
+# Default-deny in monitoring NS. Kyverno's require-network-policy enforce
+# policy demands at least one NP per namespace before pods schedule; the
+# baseline plus the named allow-* policies below satisfies it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: monitoring
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# DNS egress (kube-dns).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: monitoring
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# Egress to Grafana Cloud + Splunk Cloud (HTTPS, anywhere).
+# Endpoints used by Alloy + Splunk OTEL collector:
+#   prometheus-prod-36-prod-us-west-0.grafana.net   (Prometheus push)
+#   logs-prod-021.grafana.net                       (Loki push — unused on internal)
+#   otlp-gateway-prod-us-west-0.grafana.net         (OTLP)
+#   fleet-management-prod-014.grafana.net           (Fleet Management remote config)
+#   http-inputs-okta-bt.splunkcloud.com             (Splunk HEC)
+#   <iss>.aws.amazon.com / api.ecr.us-west-2...     (image pull)
+# These resolve to dynamic IPs; allow all egress on 443 rather than pinning
+# CIDRs (same posture as external).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https-internet
+  namespace: monitoring
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8       # cluster CIDRs — keep east-west traffic on the explicit allow rules below
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10    # CNI custom-networking pod IPs
+      ports:
+        - protocol: TCP
+          port: 443
+
+---
+# Egress to all platform namespaces (for Alloy metrics scraping).
+# Alloy DaemonSet pods need to reach pod-level metrics endpoints across the
+# cluster (any namespace, any pod port). Keep ports unrestricted within the
+# cluster — narrowing them per-port would break custom-port scrapes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-cluster-scrape
+  namespace: monitoring
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}    # any namespace in the cluster
+
+---
+# Egress to kube-apiserver (for cluster-state-metrics + pod discovery).
+# Egress to local kubelet on 10250 (for kubelet metrics) is handled by the
+# allow-egress-cluster-scrape rule above (kube-system pods covered).
+# Note: the apiserver hits a stable cluster CIDR allocation; bundling this
+# under the cluster-scrape allow above is sufficient.
+
+---
+# Intra-namespace traffic (Alloy → kube-state-metrics on :8080, operator ↔ Alloy, etc.).
+# Without this, default-deny blocks ingress to KSM from alloy-metrics in the same NS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: monitoring
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+
+---
+# Ingress from kube-system for kubelet probes (liveness/readiness).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet
+  namespace: monitoring
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system

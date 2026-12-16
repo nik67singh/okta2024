@@ -1,0 +1,188 @@
+---
+{{- /*
+CronWorkflow: okta-one-sandbox-stale-check
+Runs daily and removes the `needs-sandbox` label from PRs that have had no
+commits or comments in the past 7 days. Label removal triggers the existing
+destroy sensor which handles the actual sandbox teardown.
+*/ -}}
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: okta-one-sandbox-stale-check
+  namespace: argo-workflows
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  schedules:
+    - "0 9 * * *"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    serviceAccountName: argo-workflows-sa
+    podMetadata:
+      labels:
+        owner: tdi-devprod
+        environment: dev
+    volumes:
+      - name: github-app-secret
+        secret:
+          secretName: argocd-github-app-secret
+    tolerations:
+      {{- toYaml .Values.scheduling.tolerations | nindent 6 }}
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: workload-type
+                  operator: In
+                  values:
+                    - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+    entrypoint: check-stale
+    templates:
+      - name: check-stale
+        container:
+          image: {{ .Values.argoCi.image }}
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              REPO="atko-bt/okta-one"
+              STALE_DAYS=7
+              STALE_SECONDS=$((STALE_DAYS * 24 * 3600))
+              NOW=$(date +%s)
+
+              # GitHub App auth (same pattern as okta-one-pipeline-sandbox)
+              APP_ID=$(cat /secrets/github-app/appID)
+              INSTALLATION_ID=$(cat /secrets/github-app/installationID)
+              IAT=$((NOW - 60)); EXP=$((NOW + 600))
+              HEADER_B64=$(echo -n '{"alg":"RS256","typ":"JWT"}' | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+              PAYLOAD_B64=$(echo -n "{\"iat\":${IAT},\"exp\":${EXP},\"iss\":\"${APP_ID}\"}" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+              KEY_FILE=$(mktemp)
+              trap "rm -f $KEY_FILE" EXIT
+              cat /secrets/github-app/privateKey > "$KEY_FILE"
+              SIG=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+              JWT="${HEADER_B64}.${PAYLOAD_B64}.${SIG}"
+              # NOTE: the label/comment work below is commented out pending an
+              # `issues` grant on the App (see TODO). pull_requests:read covers
+              # the PR reads; widen to pull_requests:write when that is enabled.
+              SCOPE_BODY=$(jq -cn --arg r "${REPO##*/}" '{repositories:[$r],permissions:{pull_requests:"read"}}')
+              rc=0
+              TOKEN_RESP=$(curl -sS --fail-with-body --max-time 30 -X POST \
+                -H "Authorization: Bearer ${JWT}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                -d "$SCOPE_BODY" \
+                "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens") || rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "ERROR: Could not mint scoped GitHub installation token (curl exit $rc)"
+                echo "       requested: $SCOPE_BODY"
+                echo "       response : $(echo "$TOKEN_RESP" | jq -r '.message // .' 2>/dev/null || echo "$TOKEN_RESP")"
+                exit 1
+              fi
+              TOKEN=$(echo "$TOKEN_RESP" | jq -r '.token')
+              if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+                echo "ERROR: Could not obtain GitHub installation token"
+                exit 1
+              fi
+              echo "✓ GitHub token obtained"
+
+              # TODO(issues-permission): uncomment once issues: read and issues: write are granted on the GitHub App.
+              # Currently blocked: Issues API returns 403 — read needed to list PRs/comments, write needed to remove label and post comment.
+              #
+              # PRS_RESP=$(curl -sS -w "\n%{http_code}" --max-time 30 \
+              #   -H "Authorization: Bearer $TOKEN" \
+              #   -H "Accept: application/vnd.github+json" \
+              #   "https://api.github.com/repos/${REPO}/issues?labels=needs-sandbox&state=open&per_page=100")
+              # PRS_STATUS=$(echo "$PRS_RESP" | tail -1)
+              # PRS_BODY=$(echo "$PRS_RESP" | head -n -1)
+              # if [ "$PRS_STATUS" != "200" ]; then
+              #   echo "ERROR: GitHub API returned HTTP ${PRS_STATUS}: ${PRS_BODY}"
+              #   exit 1
+              # fi
+              # PRS=$(echo "$PRS_BODY" | jq -r '.[].number')
+              #
+              # if [ -z "$PRS" ]; then
+              #   echo "No open PRs with needs-sandbox label — nothing to do"
+              #   exit 0
+              # fi
+              #
+              # echo "Found PRs with needs-sandbox: $(echo $PRS | tr '\n' ' ')"
+              # STALE_COUNT=0
+              #
+              # for PR in $PRS; do
+              #   echo ""
+              #   echo "--- Checking PR #${PR} ---"
+              #
+              #   # Most recent commit date
+              #   LAST_COMMIT_DATE=$(curl -sS --max-time 30 \
+              #     -H "Authorization: Bearer $TOKEN" \
+              #     -H "Accept: application/vnd.github+json" \
+              #     "https://api.github.com/repos/${REPO}/pulls/${PR}/commits?per_page=100" \
+              #     | jq -r 'if length == 0 then "1970-01-01T00:00:00Z" else sort_by(.commit.committer.date) | .[-1].commit.committer.date end')
+              #
+              #   # Most recent comment date (requires issues: read)
+              #   LAST_COMMENT_DATE=$(curl -sS --max-time 30 \
+              #     -H "Authorization: Bearer $TOKEN" \
+              #     -H "Accept: application/vnd.github+json" \
+              #     "https://api.github.com/repos/${REPO}/issues/${PR}/comments?per_page=100" \
+              #     | jq -r 'if length == 0 then "1970-01-01T00:00:00Z" else sort_by(.created_at) | .[-1].created_at end')
+              #
+              #   LAST_COMMIT_TS=$(date -d "$LAST_COMMIT_DATE" +%s 2>/dev/null || echo 0)
+              #   LAST_COMMENT_TS=$(date -d "$LAST_COMMENT_DATE" +%s 2>/dev/null || echo 0)
+              #
+              #   if [ "$LAST_COMMIT_TS" -gt "$LAST_COMMENT_TS" ]; then
+              #     LAST_ACTIVITY_TS=$LAST_COMMIT_TS
+              #     LAST_ACTIVITY_DATE="$LAST_COMMIT_DATE (commit)"
+              #   else
+              #     LAST_ACTIVITY_TS=$LAST_COMMENT_TS
+              #     LAST_ACTIVITY_DATE="$LAST_COMMENT_DATE (comment)"
+              #   fi
+              #
+              #   IDLE_SECONDS=$((NOW - LAST_ACTIVITY_TS))
+              #   IDLE_DAYS=$((IDLE_SECONDS / 86400))
+              #   echo "  Last commit:   $LAST_COMMIT_DATE"
+              #   echo "  Last comment:  $LAST_COMMENT_DATE"
+              #   echo "  Last activity: $LAST_ACTIVITY_DATE (${IDLE_DAYS}d ago)"
+              #
+              #   if [ "$IDLE_SECONDS" -gt "$STALE_SECONDS" ]; then
+              #     echo "  ⚠️  STALE — removing label and posting notice"
+              #     STALE_COUNT=$((STALE_COUNT + 1))
+              #
+              #     # Remove label — triggers the existing destroy sensor for actual teardown (requires issues: write)
+              #     curl -sS --max-time 30 -X DELETE \
+              #       -H "Authorization: Bearer $TOKEN" \
+              #       -H "Accept: application/vnd.github+json" \
+              #       "https://api.github.com/repos/${REPO}/issues/${PR}/labels/needs-sandbox" > /dev/null
+              #     echo "  ✓ needs-sandbox label removed → destroy sensor will tear down sandbox"
+              #
+              #     # Post inactivity notice (requires issues: write)
+              #     jq -cn --arg body "🧹 Initiating sandbox destroy due to inactivity — no commits or comments in the past ${STALE_DAYS} days. Re-add the \`needs-sandbox\` label to spin up a fresh sandbox." '{body: $body}' > "$BODY_FILE"
+              #     curl -sS --max-time 30 -X POST \
+              #       -H "Authorization: Bearer $TOKEN" \
+              #       -H "Accept: application/vnd.github+json" \
+              #       "https://api.github.com/repos/${REPO}/issues/${PR}/comments" \
+              #       -d "@${BODY_FILE}" > /dev/null
+              #     echo "  ✓ Inactivity notice posted on PR #${PR}"
+              #   else
+              #     echo "  ✓ Active (${IDLE_DAYS}d idle, threshold ${STALE_DAYS}d)"
+              #   fi
+              # done
+
+              echo "Stale sandbox cleanup is scaffolded but requires issues: read and issues: write on the GitHub App. Skipping."
+              echo "Done — 0 stale sandbox(es) cleaned up."
+          volumeMounts:
+            - name: github-app-secret
+              mountPath: /secrets/github-app
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

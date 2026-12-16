@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Base ArgoCD Application objects.
+#
+# - argo-workflows.yaml + argo-events.yaml: in-cluster destination (tooling).
+#   Bootstrapped by the main `argocd` namespace ArgoCD on the tooling cluster
+#   (planned).
+# - argo-rollouts moved to per-env manages-{dev,uat,prod}/argo-rollouts-app.yaml
+#   on 2026-06-03. The previous base/ + kustomize-patch approach was structurally
+#   wrong: rollouts deploy to workload clusters (not tooling), so each
+#   sub-instance reconciles its env's App pointing at its workload cluster
+#   by name.
+resources:
+  - argocd-project.yaml
+  - argo-workflows.yaml
+  - argo-workflows-infra.yaml
+  - argo-events.yaml
+  - argo-events-infra.yaml
+  - appset-plugin.yaml
+  - agents-platform-sensor.yaml
+  - agents-platform-events.yaml
+  - agents-platform-pipeline-secrets.yaml
+  - argo-workflows-templates.yaml
+  - helm-addons-root.yaml
+  - monitoring-secrets.yaml

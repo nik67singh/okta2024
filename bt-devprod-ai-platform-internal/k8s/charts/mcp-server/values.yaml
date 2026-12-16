@@ -1,0 +1,215 @@
+# Default values for mcp-server (generic MCP server chart).
+# Values are overridden by the products-driven services AppSet (appset-plugin
+# reads products.yaml + each product's cicd/ci.yaml and injects per-service
+# config). Never hardcode product-specific values here — the chart is shared
+# across all products on the platform.
+#
+# Required: name (app identifier; used for namespace default, labels, resource names).
+
+# App identity (set by appset-plugin per service)
+name: ""              # e.g. "udp-rag-retrieval"
+namespace: ""         # defaults to name; appset-plugin sets to product slug
+nameOverride: ""
+fullnameOverride: ""
+
+# Product slug (from products.yaml). Set explicitly by the appset-plugin so
+# every chart resource carries a `product: <slug>` label for cross-product
+# observability. Falls back to namespace if unset.
+product: ""
+
+# Image (override in app repo for tag/registry). ECR registry patched per overlay.
+image:
+  repository: REPLACE_ECR_REGISTRY/mcp-server
+  tag: latest
+  pullPolicy: Always
+
+# Optional container command override. When set, replaces the image's default CMD.
+# Use for services sharing an image that need a different entrypoint
+# (e.g. udp-rag-webhook uses udp-rag/connectors but starts uvicorn, not the worker).
+command: []
+
+# Service/listener port. Injected as PORT env var into the container (default 8004).
+service:
+  port: 8004
+
+# Replicas (Deployment; HPA can override at runtime)
+replicas: 2
+
+# Horizontal Pod Autoscaler
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 30
+  targetCPU: 70
+  targetMemory: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+      selectPolicy: Max
+
+# Secrets configuration.
+# secrets.envFromSm: true → ExternalSecret uses dataFrom.extract on .Values.secretKey,
+# bulk-loading every JSON property of the SM blob as env vars via envFrom.
+# extraSecretKeys → individually mapped SM properties injected as named env vars.
+# At least one must be set for an ExternalSecret to be rendered.
+secrets:
+  envFromSm: false
+
+# AWS Secrets Manager key for ExternalSecret.
+# AppSet injects: ai-platform-internal/<env>/<product>/<service-name>
+secretKey: ""
+
+# Extra secrets from AWS Secrets Manager injected as named env vars.
+# Each entry: envVar (env var name), secretKey (k8s secret key), smKey (SM secret name), smProperty (SM key property).
+extraSecretKeys: []
+
+# AWS Secrets Manager store reference.
+secretStoreRef:
+  name: aws-secrets-manager
+  # Defaults to the shared cluster-wide store. The services AppSet overrides
+  # this to `SecretStore` per env for products migrated to a namespace-scoped
+  # store (DPE-493); unset renders stay on ClusterSecretStore (backward compat).
+  kind: ClusterSecretStore
+
+# App env vars (key-value pairs passed as plain env vars).
+env: {}
+
+# Ingress / VirtualService.
+# The VirtualService is always rendered (required for Rollout trafficRouting.istio).
+# enabled: true  → VS attached to both mesh and the Istio ingress gateway; hosts
+#                  includes the external hostname for gateway-based external routing.
+# enabled: false → mesh-only VS (gateways: [mesh], no external hostname); Rollout
+#                  canary traffic shifting still works via mesh.
+# pathPrefix: per-service path prefix for VS route matching (e.g. /udp/rag, /kendra).
+#             AppSet injects this from cicd/ci.yaml per service. Defaults to / (catch-all).
+ingress:
+  enabled: true
+  host: ""
+  gateway: "istio-ingress/agents-gateway"
+  pathPrefix: "/"
+
+# Resource requests/limits.
+# CPU request: MCP server is a lightweight async proxy; 50m gives 7–17x headroom.
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+# Namespace creation. Set true only on the first release deploying to this namespace.
+# On the internal platform the product-namespace chart owns namespace creation, so
+# this defaults to false for all mcp-server releases.
+createNamespace: false
+
+# Istio mTLS. The namespace-wide `default` STRICT PeerAuthentication is owned by
+# the product-namespace chart — ONE owner per namespace, which avoids the ArgoCD
+# SharedResourceWarning when multiple mcp-server releases (and other service
+# charts) cohabit a namespace. This chart therefore does NOT render `default`; it
+# renders only a service-scoped `<name>-metrics-permissive` PA when metricsService
+# is enabled (below) — matching the ai-agent / next-app convention.
+#
+# metricsService: enable ONLY for services scraped on a direct app metrics port
+# that the namespace-wide STRICT mTLS would otherwise block. Leave disabled when
+# scraping via Istio's merged-metrics port 15020 (podAnnotations), which is not
+# mTLS-enforced and needs no permissive PA — the default for MCP servers.
+metricsService:
+  enabled: false
+  port: 8002
+
+# Extra namespaces allowed to call this service (added to AuthorizationPolicy).
+additionalAllowedNamespaces: []
+
+# Pod Disruption Budget — allows at most 1 pod unavailable during voluntary disruptions.
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+# Liveness/readiness/startup probes (TCP socket on service port).
+probes:
+  enabled: true
+
+# Extra annotations added to the pod template (e.g. Grafana scrape annotations).
+podAnnotations: {}
+
+# Common labels
+labels:
+  owner: tdi-architecture
+  environment: prod
+
+# nodePool: which Karpenter NodePool the pod targets. Set by AppSet from products.yaml.
+nodePool: ai-agents
+
+# Static nodeSelector entries. The deployment template merges karpenter.sh/nodepool
+# from .Values.nodePool above with these.
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+# Tolerate both legacy `ai-agents` and tiered `agents-platform` taints during
+# the migration so a pod scheduled to either pool finds a matching toleration.
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+  - key: agents-platform
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+
+# Topology spread — distributes pods across AZs and nodes.
+topologySpread:
+  zone:
+    whenUnsatisfiable: ScheduleAnyway
+  node:
+    whenUnsatisfiable: ScheduleAnyway
+
+# Argo Rollouts canary strategy. Steps are executed in order; pause: {} waits for manual promotion.
+# Override steps per env/app in ArgoCD valuesObject — e.g. dev can use a single setWeight: 100.
+rollout:
+  steps:
+    - setWeight: 10
+    - pause: {duration: 24h}
+    - setWeight: 25
+    - pause: {duration: 24h}
+    - setWeight: 50
+    - pause: {duration: 24h}
+  analysis:
+    enabled: true
+    # Note: NO trailing dot on hostname — SSL libraries do strict hostname matching
+    # against the cert CN/SAN; a trailing dot causes "Hostname mismatch" errors.
+    prometheusAddress: https://prometheus-prod-36-prod-us-west-0.grafana.net/api/prom
+    initialDelay: 2m
+    interval: 2m
+    failureLimit: 2
+    # Tolerate transient Grafana Cloud Prometheus query errors. 10 → ~20 min tolerance.
+    consecutiveErrorLimit: 10
+    # Prometheus query timeout (seconds). Bump so slow Grafana Cloud responses
+    # don't count as errors.
+    prometheusTimeoutSeconds: 60
+    successRateThreshold: "0.95"
+    latencyP99ThresholdMs: "30000"
+
+# Grafana Cloud cluster label for Prometheus queries. Set per-environment by the AppSet.
+# Used in AnalysisTemplate queries to scope metrics to this cluster only.
+# Example: "platform-pipeline-eks-cluster-dev"
+cluster: ""
+
+# AppConfig agent sidecar (DPE-447). Set enabled: true once DPE-447 chart is merged.
+# Injects the appconfig-agent sidecar container for AWS AppConfig feature-flag polling.
+appconfig:
+  enabled: false

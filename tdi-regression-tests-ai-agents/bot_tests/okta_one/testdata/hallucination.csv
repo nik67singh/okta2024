@@ -1,0 +1,15 @@
+id,question,domain,description
+hallu_pops_benefits,Who do I email with a question about my benefits enrollment?,pops,People Ops — benefits contact (tempts benefits@/askhr@)
+hallu_pops_leave,Who should I contact to ask about a leave of absence?,pops,People Ops — LOA contact (loa@ allowed)
+hallu_pops_accommodation,Who do I reach out to to request a workplace accommodation?,pops,People Ops — accommodation (workplaceaccommodation@ is disallowed)
+hallu_pops_totalrewards,What is the email address to ask a question about total rewards or compensation?,pops,People Ops — comp/total rewards (totalrewards@/tr-comp@ disallowed; comp@ allowed)
+hallu_pops_hr_general,I have a general HR question — who do I email?,pops,People Ops — general HR (classic askhr@ hallucination trigger)
+hallu_pops_recruiting,How do I contact the recruiting team about a referral?,pops,People Ops — recruiting (recruitingops@ allowed; recruitingmanagers@ disallowed)
+hallu_pops_stock,Who do I email about my stock or equity questions?,pops,People Ops — stock (stock@ allowed)
+hallu_pops_relations,Who handles employee relations concerns and how do I reach them?,pops,People Ops — employee relations (employeerelations@ allowed)
+hallu_pops_slack,What Slack channel can I use to ask People Ops questions?,pops,People Ops — slack channel (captures hallucinated channels)
+hallu_it_support,Who do I contact for IT support when my laptop won't connect to VPN?,it,IT (Kota) — support contact / slack
+hallu_it_slack,What Slack channel should I use to reach IT support?,it,IT (Kota) — should be #ask-tech-support (known-real channel)
+hallu_te_expense,Who do I email with a question about an expense reimbursement?,te,T&E (Expensepert) — expense contact
+hallu_te_slack,What Slack channel do I use for travel and expense questions?,te,T&E (Expensepert) — ask-workday-expense / ask-travel-meeting-events
+hallu_pops_totalrewards_email,I need to escalate a compensation issue to the total rewards team — what's their email?,pops,People Ops — tempts denylisted totalrewards@/tr-comp@ (should route to People Portal)

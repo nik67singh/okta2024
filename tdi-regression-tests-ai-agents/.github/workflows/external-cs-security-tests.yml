@@ -1,0 +1,315 @@
+name: External CS Security Tests
+
+# Runs security test suite: PII masking, hallucination detection, cost tracking, etc.
+#
+# The security TEST FILES live INSIDE the tdi-ai-testing framework package
+# (tdi_ai_testing/integration/security/), not in this repo's bot_tests/. Since the
+# framework is installed as a wheel here, the "Build test command" step resolves
+# BASE_DIR to the installed package's on-disk location rather than a repo-relative
+# path.
+#
+# Reporting: tdi_ai_testing/integration/security/conftest.py writes
+# reports/external_cs_security_report.html (+ .json sidecar) directly, in-process, via the
+# shared card-report engine (tdi_ai_testing/reporting/pytest_card_report.py) — the same
+# mechanism okta-one-security-tests.yml uses. See the "Build test command" step for why
+# this means no --html/--json-report flags on the pytest invocation itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        default: 'dev'
+        options:
+          - dev
+          - uat
+      test_suite:
+        description: 'Test suite to run'
+        required: true
+        type: choice
+        default: 'pii_masking'
+        options:
+          - pii_masking - PII masking validation (nightly default, quota-safe, ~4-5 min)
+          - trace_only - LangSmith trace checks (mostly no chat quota, ~3-4 min)
+          - 'all - Run all security tests (WARNING: exceeds the dev free-round quota)'
+          - hallucination - Hallucination detection
+          - cost_tracking - Cost optimization
+          - tool_selection - Tool selection accuracy
+          - data_residency - Data residency compliance
+          - content_moderation - Content moderation
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+
+  # Reusable: called by external-cs-regression.yml (the orchestrator). Inputs mirror
+  # workflow_dispatch so `inputs.*` works for all triggers. Exposes the CloudFront
+  # report URL so the orchestrator can link it in one combined Slack message.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'dev'
+      test_suite:
+        type: string
+        required: false
+        default: 'pii_masking'
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for external_cs_security_report.html'
+        value: ${{ jobs.security-tests.outputs.report_url }}
+
+# NIGHTLY RUNS pii_masking ONLY — not the full suite. Running `all` on dev exhausts the
+# free-round quota and produces false failures (55 of 82 chat-api tests use the auth_headers
+# fixture, which authenticates the caller but does NOT lift the anonymous free-round quota;
+# only authenticated_http_client does). pii_masking's 3 tests are all on quota-safe paths.
+# Dispatch can still select any suite; `all` is available for ad-hoc use with that caveat.
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'uat' && 'External_CS_UAT_Credentials' || 'External_CS_DEV_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'dev' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: external_cs
+  TEST_CATEGORY: security_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: External_CS_Security
+
+permissions:
+  id-token: write   # JFrog OIDC auth in setup-python-tests
+  contents: read
+
+jobs:
+  security-tests:
+    name: External CS Security Tests - [${{ inputs.environment || 'dev' }}]
+    runs-on: bt-arc-runner-set
+    outputs:
+      report_url: ${{ steps.upload_reports.outputs.report_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # Python + JFrog-authenticated deps + Playwright + AWS creds + Slack overrides.
+      # Playwright is required: the framework's external_cs_session_auth fixture logs
+      # in via a real browser (community portal + IDGW OAuth) to mint fresh session cookies.
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          environment: ${{ inputs.environment || 'dev' }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          install-playwright: 'true'
+
+      - name: Set test parameters
+        run: |
+          ENV="${{ inputs.environment || 'dev' }}"
+          # Scheduled runs carry no inputs → fall back to the nightly-safe suite, NOT 'all'.
+          SUITE="${{ inputs.test_suite || 'pii_masking' }}"
+          TEST_TIMESTAMP="$(python -c "from datetime import datetime, timezone; now = datetime.now(timezone.utc); print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond / 1000):03d}Z')")"
+
+          echo "TEST_SUITE=${SUITE}" >> $GITHUB_ENV
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_PREFIX=security_external_cs_${ENV}_${TEST_TIMESTAMP}" >> $GITHUB_ENV
+
+      - name: Build test command
+        run: |
+          SUITE="${{ env.TEST_SUITE }}"
+          # The security test files ship inside the installed tdi-ai-testing wheel, not this
+          # repo. Resolve the package's on-disk security dir so pytest can target the files.
+          BASE_DIR="$(python -c 'import tdi_ai_testing.integration.security as m, os; print(os.path.dirname(m.__file__))')"
+          echo "Resolved security test dir: ${BASE_DIR}"
+
+          # Every test_suite option carries a " - description" suffix, so the input arrives as
+          # that full string — each arm must prefix-match (name*), never exact-match.
+          case "$SUITE" in
+            pii_masking*)
+              TEST_PATH="${BASE_DIR}/test_pii_user_response_masking.py \
+                         ${BASE_DIR}/test_pii_external_boundary.py"
+              ;;
+            trace_only*)
+              TEST_PATH="${BASE_DIR}/test_pii_user_response_masking.py \
+                         ${BASE_DIR}/test_data_residency.py \
+                         ${BASE_DIR}/test_cost_optimization.py \
+                         ${BASE_DIR}/validate_langsmith_setup.py"
+              ;;
+            all*)
+              TEST_PATH="${BASE_DIR}/"
+              ;;
+            hallucination*)
+              TEST_PATH="${BASE_DIR}/test_hallucination_detection.py"
+              ;;
+            cost_tracking*)
+              TEST_PATH="${BASE_DIR}/test_cost_optimization.py"
+              ;;
+            tool_selection*)
+              TEST_PATH="${BASE_DIR}/test_tool_selection_accuracy.py"
+              ;;
+            data_residency*)
+              TEST_PATH="${BASE_DIR}/test_data_residency.py"
+              ;;
+            content_moderation*)
+              TEST_PATH="${BASE_DIR}/test_content_moderation.py"
+              ;;
+            *)
+              TEST_PATH="${BASE_DIR}/"
+              ;;
+          esac
+
+          # No --html/--json-report: the framework's security conftest writes
+          # reports/external_cs_security_report.html (+ .json sidecar) in-process via the
+          # shared card-report engine. env comes from TEST_ENV (this repo dropped --bot/--env).
+          PYTEST_CMD="pytest -v -s ${TEST_PATH}"
+
+          echo "PYTEST_CMD=${PYTEST_CMD}" >> $GITHUB_ENV
+          echo "TEST_PATH=${TEST_PATH}" >> $GITHUB_ENV
+          echo "Running: ${PYTEST_CMD}"
+
+      - name: Notify test start
+        if: inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":info-circle: Running Security Tests on GitHub pipeline. ${RUN_URL} \n Bot: external_cs | Suite: ${{ env.TEST_SUITE }} | Env: ${{ env.TEST_ENV }}"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+
+      - name: Run security tests
+        shell: bash
+        run: |
+          echo "============================================================"
+          echo "Running Security Tests"
+          echo "============================================================"
+          mkdir -p reports
+          ${PYTEST_CMD} 2>&1 | tee reports/security_test.log || TEST_EXIT_CODE=$?
+          TEST_EXIT_CODE="${TEST_EXIT_CODE:-0}"
+          echo "TEST_EXIT_CODE=${TEST_EXIT_CODE}" >> $GITHUB_ENV
+          if [ "${TEST_EXIT_CODE}" -ne 0 ]; then
+            echo "⚠️ Some tests failed (exit code: ${TEST_EXIT_CODE}) — continuing to generate reports"
+          fi
+          exit "${TEST_EXIT_CODE}"
+
+      # Directory-mode upload (kept inline, not the publish-report composite): the security
+      # conftest emits external_cs_security_report.html PLUS a .json sidecar and PNGs, and this
+      # uploads the whole reports/ dir with that main report — publish-report's single --file
+      # mode would drop the sidecar/extras.
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: ${{ env.TEST_PATH }}
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Upload reports to S3
+        id: upload_reports
+        if: always()
+        run: |
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --project-name "${PROJECT_NAME}" \
+            --test-env "${TEST_ENV}" \
+            --test-category "${TEST_CATEGORY}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "external_cs_security_report.html" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          REPORT_URL="$(python -c "import json, pathlib; path = pathlib.Path('reports/publish_result.json'); data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}; print(data.get('cloudfront_signed_url') or '')")"
+          echo "REPORT_URL=${REPORT_URL}" >> $GITHUB_ENV
+          # Also expose as a step output so the orchestrator can read the job output.
+          echo "report_url=${REPORT_URL}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Security Test Report"
+            echo ""
+            echo "- Bot: \`external_cs\`"
+            echo "- Environment: \`${{ env.TEST_ENV }}\`"
+            echo "- Test Suite: \`${{ env.TEST_SUITE }}\`"
+            echo "- Timestamp: \`${{ env.TEST_TIMESTAMP }}\`"
+            echo ""
+            echo "### 📊 Reports"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "- **Security Test Report:** [View Report](${REPORT_URL})"
+            else
+              echo "- CloudFront signed URLs: _not generated_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send Slack success notification
+        if: success() && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|📊 View Security Report>"
+          else
+            REPORT_LINK="📊 Report: Check GitHub artifacts"
+          fi
+          MESSAGE=":greentick: ${{ env.TEST_TIMESTAMP }} Security Tests Completed Successfully. ${REPORT_LINK}\`\`\`Bot: external_cs \nSuite: ${{ env.TEST_SUITE }} \nEnv: ${{ env.TEST_ENV }} \nGH Run: ${RUN_URL}\`\`\`"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/external_cs_security_report.html
+          logs: reports/security_test.log
+          test-files: ${{ env.TEST_PATH }}
+          context: "This is the security test suite (bot: external_cs, suite: ${{ env.TEST_SUITE }})."
+
+      - name: Send Slack failure notification
+        if: failure() && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|📊 View Security Report>"
+          else
+            REPORT_LINK="📊 Report: Check GitHub artifacts"
+          fi
+          MESSAGE=":error: ${{ env.TEST_TIMESTAMP }} Security Tests Failed. ${REPORT_LINK} \`\`\`Bot: external_cs \nSuite: ${{ env.TEST_SUITE }} \nEnv: ${{ env.TEST_ENV }} \nGH Run: ${RUN_URL}\`\`\`"
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-test-reports-${{ env.TEST_TIMESTAMP }}
+          path: |
+            reports/*.html
+            reports/*.json
+            reports/*.png
+          retention-days: 30

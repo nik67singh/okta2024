@@ -1,0 +1,25 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: open-terminal-data-pvc
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: open-terminal
+    app.kubernetes.io/component: storage
+  annotations:
+    argocd.argoproj.io/sync-wave: '-2'
+    # User data for open-terminal, on the efs-sc class that CI workspaces also
+    # use. The driver is being switched to reclaim an access point's directory
+    # on delete, not just the access point (deleteAccessPointRootDir in
+    # terraform/modules/eks/main.tf), so a prune of this claim would stop being
+    # recoverable. Opt out of pruning; the PV is also patched to Retain as a
+    # prerequisite of that flag.
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: efs-sc

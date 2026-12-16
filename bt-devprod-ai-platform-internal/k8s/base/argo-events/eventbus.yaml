@@ -1,0 +1,72 @@
+---
+# =============================================================================
+# ARGO EVENTS EVENTBUS (shared across all products on this platform)
+# =============================================================================
+# NATS JetStream event bus carrying webhook traffic from every product's
+# EventSource → Sensor → Workflow.
+#
+# streamConfig.maxage: 2m
+#   GitHub webhook events are real-time; we never need to buffer them longer
+#   than a few seconds. The default 72h causes durable consumers to replay
+#   old events when sensor pods restart (e.g. on ArgoCD sync), which produces
+#   duplicate workflow submissions. 2m is safely longer than any transient
+#   outage but short enough that a restarted sensor sees only live events.
+#
+# streamConfig.duplicates: 60s
+#   JetStream dedup window — messages with the same Nats-Msg-Id within 60s
+#   are dropped at the stream level before reaching any consumer. GitHub's
+#   X-GitHub-Delivery header is mapped to Nats-Msg-Id, so same-delivery
+#   retries (e.g. webhook redelivery) are deduped automatically.
+#
+# Cluster-fracture risk: if all 3 JetStream pods restart simultaneously
+# (IP exhaustion, node cycling), they can form separate Raft clusters. Symptom
+# is sensors subscribed but receiving nothing. Fix: restart sensors AFTER all
+# 3 JetStream pods are back to Running. See eventbus-pdb.yaml — the PDB
+# prevents Karpenter from evicting all 3 in one go.
+apiVersion: argoproj.io/v1alpha1
+kind: EventBus
+metadata:
+  name: default
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: '0'
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: eventbus
+spec:
+  jetstream:
+    version: "2.10.10"
+    replicas: 3
+    streamConfig: |
+      maxage: 2m
+      duplicates: 60s
+      maxbytes: 1GB
+      maxmsgs: 1000000
+      retention: 0
+      discard: 0
+      replicas: 3
+    # Platform NodePool — avoid the untainted default node (CPU-saturated by
+    # cluster system daemons). See docs/sre-asks/tooling-default-nodepool-saturation.md.
+    nodeSelector:
+      workload-type: platform
+    tolerations:
+      - key: platform
+        operator: Exists
+        effect: NoSchedule
+    containerTemplate:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  eventbus-name: default
+              topologyKey: kubernetes.io/hostname

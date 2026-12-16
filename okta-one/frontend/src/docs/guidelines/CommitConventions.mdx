@@ -1,0 +1,40 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Commit Conventions" />
+
+# Commit Conventions
+
+Commit messages are linted on commit (`commitlint --edit` via a Husky
+`commit-msg` hook, using `@commitlint/config-conventional`) — a commit that
+doesn't match the format below is rejected locally.
+
+## Format
+
+```
+type(scope): description
+```
+
+- `type` is required, lowercase, one of: `feat`, `fix`, `docs`, `style`,
+  `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. In practice
+  `fix` and `feat` dominate; `perf`, `build`, `ci`, `revert` are rare but
+  valid.
+- `scope` is optional and freeform — usually a product area or feature
+  (`studio`, `hitl`, `chat`, `frontend`, `agent`), not an enforced list.
+- `description` can't be empty, can't end in a period, and can't be
+  Sentence/Start/Pascal/UPPER case.
+- The full header line is capped at 100 characters.
+
+## Pre-commit hooks
+
+The `pre-commit` hook runs `lint-staged`, which runs `eslint --fix` then
+`prettier --write` on staged `frontend/**/*.{js,jsx,ts,tsx,mjs}`, and just
+`prettier --write` on `frontend/**/*.{json,css,scss,md}`. It does **not**
+run tests.
+
+## PR titles
+
+PRs are squash-merged, so the PR title becomes the commit message on
+`main`. GitHub's squash merge doesn't go through the local commit-msg hook,
+so unlike branch commits it isn't linted — history on `main` has titles
+that skip the format. Write PR titles as `type(scope): description` anyway
+to keep `main` history consistent.

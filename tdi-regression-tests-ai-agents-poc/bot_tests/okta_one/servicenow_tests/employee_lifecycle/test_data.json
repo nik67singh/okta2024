@@ -1,0 +1,232 @@
+[
+  {
+    "test_id": "employee_data_job_details",
+    "subcategory": "Employee Data Change",
+    "name": "Job Details",
+    "prompt": "Can you please process a business title change for an employee moving from Technical Support Engineer to Manager of Technical Support?",
+    "expected_keywords": ["business title", "change", "Manager"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employee_data_personal_info",
+    "subcategory": "Employee Data Change",
+    "name": "Employee Personal Info Change",
+    "prompt": "A preferred name change has been completed. How do I submit the government ID documentation for review in Workday?",
+    "expected_keywords": ["preferred name", "government ID", "Workday"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employee_data_edit_position",
+    "subcategory": "Employee Data Change",
+    "name": "Edit Position Restrictions",
+    "prompt": "What are the steps to complete an in-progress edit position restriction for an unfilled requisition to change the cost center?",
+    "expected_keywords": ["position restriction", "requisition", "cost center"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employee_data_espp_eib",
+    "subcategory": "Employee Data Change",
+    "name": "ESPP Election Changes EIB",
+    "prompt": "How can I process an Enterprise Interface Builder load to reflect mass employee ESPP election changes in the payroll system?",
+    "expected_keywords": ["ESPP", "EIB", "payroll"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employment_verification_auth0",
+    "subcategory": "Employment Verification Letter",
+    "name": "Auth0 VOE",
+    "prompt": "I need a standard employment verification letter specifically formatted to show my Auth0 tenure.",
+    "expected_keywords": ["employment verification", "Auth0", "tenure"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employment_verification_compensation",
+    "subcategory": "Employment Verification Letter",
+    "name": "Employment Verification Letter",
+    "prompt": "Could you please send me an employment verification letter with my compensation information included for a mortgage application?",
+    "expected_keywords": ["verification letter", "compensation", "mortgage"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employment_verification_invitation",
+    "subcategory": "Employment Verification Letter",
+    "name": "Invitation Letter",
+    "prompt": "Can I request an invitation letter to verify my employment for my upcoming visit to the New Delhi office?",
+    "expected_keywords": ["invitation letter", "employment", "New Delhi"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employment_verification_visa_stamp",
+    "subcategory": "Employment Verification Letter",
+    "name": "Visa Stamp",
+    "prompt": "I will be travelling internationally to India for my H1B stamping and need my employment verification letter generated.",
+    "expected_keywords": ["H1B", "stamping", "verification letter"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "business_travel_abtc",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "ABTC Support Letter (APJ)",
+    "prompt": "How do I request an ABTC Support Letter for my upcoming business travel within the APJ region?",
+    "expected_keywords": ["ABTC", "support letter", "APJ"]
+  },
+  {
+    "test_id": "business_travel_visa_cover",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Business Visa Cover Letter",
+    "prompt": "Could you provide a Business Visa Cover Letter for my upcoming customer meeting in the United Kingdom?",
+    "expected_keywords": ["Business Visa", "cover letter", "United Kingdom"]
+  },
+  {
+    "test_id": "business_travel_insurance",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Business Travel Insurance",
+    "prompt": "I will be traveling to the US from India. Could you please assist me with obtaining travel insurance for my trip?",
+    "expected_keywords": ["travel insurance", "US", "India"]
+  },
+  {
+    "test_id": "business_travel_employment_verification",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Employment Verification Letter",
+    "prompt": "I need an employment verification document explicitly stating my travel purpose for a consulate interview.",
+    "expected_keywords": ["employment verification", "travel purpose", "consulate"]
+  },
+  {
+    "test_id": "business_travel_leisure_insurance",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "General Question Related to Accommodation",
+    "prompt": "I am staying back for three days of leisure after a business trip. Will those days be covered by company travel insurance or do I need a personal policy?",
+    "expected_keywords": ["leisure", "travel insurance", "personal policy"]
+  },
+  {
+    "test_id": "business_travel_invitation_visa_cover",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Invitation and Business Visa Cover Letters",
+    "prompt": "Can the Travel Team provide both an invitation and a business visa cover letter for my team offsite in Paris?",
+    "expected_keywords": ["invitation", "visa cover letter", "Paris"]
+  },
+  {
+    "test_id": "business_travel_invitation_letter",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Invitation Letter",
+    "prompt": "How do I request a formal invitation letter required by the CIBT portal for my Schengen visa application?",
+    "expected_keywords": ["invitation letter", "CIBT", "Schengen"]
+  },
+  {
+    "test_id": "business_travel_noc",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "No Objection Certification Letter",
+    "prompt": "I require a No Objection Certification Letter from the company to process my international business visa.",
+    "expected_keywords": ["No Objection", "certification", "business visa"]
+  },
+  {
+    "test_id": "business_travel_singapore_v39a",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Invitation, Business Visa Cover Letters and V39A Form (Singapore)",
+    "prompt": "How do I request an Invitation, Business Visa Cover Letter, and the V39A Form required for Singapore travel?",
+    "expected_keywords": ["V39A", "Singapore", "invitation"]
+  },
+  {
+    "test_id": "business_travel_visa_documents",
+    "subcategory": "Employee Business Travel Visitor Letter",
+    "name": "Visa Documents Required for Intl Travel",
+    "prompt": "What are the necessary visa documents required for international travel to attend the EMEA Extended Leadership Offsite?",
+    "expected_keywords": ["visa documents", "international travel", "EMEA"]
+  },
+  {
+    "test_id": "one_time_payment",
+    "subcategory": "One Time Payment for Employee Request",
+    "name": "On-Call Payment",
+    "prompt": "I need to submit an on-call payment of $300 USD for an employee supporting the weekend commercial rotation. How do I enter a one-time payment?",
+    "expected_keywords": ["on-call payment", "one-time", "$300"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "immigration_counsel_request",
+    "subcategory": "Immigration Request",
+    "name": "Immigration Counsel Requests",
+    "prompt": "I am reaching out to request H1B visa sponsorship because my manager is supportive, but I need to know the process for contacting the immigration lawyer.",
+    "expected_keywords": ["H1B", "sponsorship", "immigration lawyer"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "immigration_assessment_intl",
+    "subcategory": "Immigration Request",
+    "name": "Immigration Assessment (International Transfers)",
+    "prompt": "What passport bio pages and resumes are required to initiate an immigration assessment for a permanent international transfer to the UK?",
+    "expected_keywords": ["immigration assessment", "international transfer", "UK"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "immigration_pre_offer",
+    "subcategory": "Immigration Request",
+    "name": "Pre-Offer Immigration Assessment",
+    "prompt": "We want to convert an intern to full-time in Ireland. How do we submit a pre-offer immigration assessment to see if the role qualifies for a Critical Skills Employment Permit?",
+    "expected_keywords": ["pre-offer", "Ireland", "Critical Skills"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "submit_resignation",
+    "subcategory": "Submit Resignation Request",
+    "name": "Submit Resignation",
+    "prompt": "I would like to submit my resignation. What is the process to formally notify HR and my manager?",
+    "expected_keywords": ["resignation", "notify", "process"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "onboarding_tasks",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Onboarding Tasks",
+    "prompt": "Per the onboarding instructions, I am supposed to log into the People Portal to complete my I-9 submission task, but that specific document is completely missing from my dashboard list.",
+    "expected_keywords": ["I-9", "People Portal", "onboarding"]
+  },
+  {
+    "test_id": "onboarding_tech_access",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Tech & Access",
+    "prompt": "I received my YubiKey and PIN, but I am still unable to log in to the system required to complete my onboarding process. Can someone from the BT Onboarding Team assist me?",
+    "expected_keywords": ["YubiKey", "PIN", "BT Onboarding"]
+  },
+  {
+    "test_id": "onboarding_in_person",
+    "subcategory": "Onboarding Inquiry",
+    "name": "In-Person Orientation",
+    "prompt": "My new hire is local to the San Francisco office and starts on Monday, but the in-person onboarding does not begin until Tuesday. Will her laptop be available to pick up at the office on Monday?",
+    "expected_keywords": ["in-person", "San Francisco", "laptop"]
+  },
+  {
+    "test_id": "onboarding_special_requests",
+    "subcategory": "Onboarding Inquiry",
+    "name": "In-Person Orientation Special Requests",
+    "prompt": "We have a cohort of five new Sales Development Representatives joining in EMEA, and three have cleared background checks. Can you send them the Navan links so they can book their travel to the San Francisco live Onboarding Academy before prices increase?",
+    "expected_keywords": ["EMEA", "Navan", "Onboarding Academy"]
+  },
+  {
+    "test_id": "onboarding_background_checks",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Background Checks",
+    "prompt": "Could I please get a status update on my pending HireRight background check, specifically the employment and education verification portions, so I am cleared to start?",
+    "expected_keywords": ["HireRight", "background check", "verification"]
+  },
+  {
+    "test_id": "onboarding_arbitration_opt_out",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Arbitration Opt Out",
+    "prompt": "I am reviewing my new hire paperwork and would like to understand the process to submit an arbitration opt-out form before my official start date.",
+    "expected_keywords": ["arbitration", "opt-out", "new hire"]
+  },
+  {
+    "test_id": "onboarding_buddy_program",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Buddy Program Inquiry",
+    "prompt": "As a new hire, I want to know when my onboarding buddy will be assigned so I can coordinate an introductory meeting with them during my first week.",
+    "expected_keywords": ["onboarding buddy", "new hire", "introductory"]
+  },
+  {
+    "test_id": "onboarding_probation_period",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Probation Period Due",
+    "prompt": "Workday just triggered a notification to generate a document for the probation period review for my new IT Engineer; how do I submit the final probation evaluation?",
+    "expected_keywords": ["probation", "evaluation", "IT Engineer"]
+  }
+]

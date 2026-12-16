@@ -1,0 +1,148 @@
+[build-system]
+requires = ["setuptools>=68", "wheel", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+# ── Package identity ────────────────────────────────────────────────────────
+[project]
+name = "tdi-ai-testing"
+dynamic = ["version"]
+description = "Okta TDI AI Agent Testing Framework — evaluators, fixtures, and load-test helpers"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "Okta TDI SDET" }]
+
+dependencies = [
+    "pytest>=9.0",
+    "pytest-asyncio>=1.3",
+    "python-dotenv>=1.0",
+    "boto3>=1.40",
+    "requests>=2.31",
+    # aws/slack_helper.py imports slack_sdk at module scope, and three shipped
+    # entrypoints import it unconditionally (tools/slack_notify,
+    # tools/build_daily_digest, locust/slack). It has to be a base dep, not an
+    # extra, or those modules are unimportable in any install that omits the
+    # extra. Zero transitive deps, so it costs the base install nothing.
+    "slack_sdk>=3.41.0",
+]
+
+# Extras are additive on top of `dependencies` above, so anything that
+# shouldn't be forced on every install (e.g. the Locust worker image) has to
+# live in an extra, not the base list.
+[project.optional-dependencies]
+locust = [
+    "locust>=2.40",
+    "jsonschema>=4.20",
+    "pyyaml>=6.0",
+    "requests>=2.34",
+    "botocore[crt]>=1.43",
+    "matplotlib>=3.11",
+    "aiohttp>=3.11",
+]
+openevals = [
+    "langchain-core>=1.2",
+    "langchain-aws>=1.1",
+    "langsmith>=0.7",
+    "openevals>=0.1",
+    "aiohttp>=3.11",
+]
+# MCP test-client support (tdi_ai_testing.services.mcp_client / the mcp_client
+# fixture). Optional: transitive footprint (anyio, httpx, starlette, uvicorn,
+# pyjwt) is heavy and not every consumer of this framework needs MCP.
+services = [
+    "mcp>=1.28,<2",
+]
+# Everything the regression-test suites (UI/integration/security/workday) need
+# on top of the base deps, so a single `pip install tdi-ai-testing[regression-tests]`
+# is sufficient — no second requirements list to keep in sync.
+regression-tests = [
+    # UI testing (Playwright) — ui_tests/, servicenow_tests/, smoke P0 flows
+    "playwright>=1.52.0",
+    "pytest-playwright>=0.7.0",
+    "axe-playwright-python>=0.1.8",
+    "pillow>=12.2.0",
+    "pyotp>=2.9.0",
+    # API / integration suites
+    "requests>=2.31.0",
+    "aiohttp>=3.11.18",
+    "jsonschema>=4.23.0",
+    # LangSmith / LLM-judge eval suites (external_cs openevals, run_argo eval stage).
+    # geval/consolidated_report import these, so the regression gate needs them too.
+    "langchain-core>=1.2",
+    "langchain-aws>=1.1",
+    "langsmith>=0.7",
+    "openevals>=0.1",
+    # Reporting / secret tools not in install_requires.
+    # slack_sdk is deliberately NOT repeated here — it is a base dependency now.
+    "pytest-html>=4.2.0",
+    "cryptography>=46.0.6",
+    # Test infra used by conftests / runners
+    "nest_asyncio>=1.6.0",
+    "filelock>=3.29.0",
+    "pyyaml>=6.0.2",
+    "pytest-xdist>=3.6.0",
+    "pytest-timeout>=2.4.0",
+    "pytest-json-report>=1.5.0",
+]
+
+[project.scripts]
+tdi-locust = "tdi_ai_testing.locust.cli:main"
+tdi-load-distributed = "tdi_ai_testing.performance.cli:main"
+
+# Installing this wheel gives consumers service_target/rest_client/mcp_client
+# fixtures with zero boilerplate (see tdi_ai_testing/services/plugin.py).
+[project.entry-points.pytest11]
+tdi_services = "tdi_ai_testing.services.plugin"
+# Okta One chat + Studio fixtures (browser, logins, sessions, clients); see tdi_ai_testing/pytest_fixtures.py.
+tdi_fixtures = "tdi_ai_testing.pytest_fixtures"
+
+# ── What gets shipped ───────────────────────────────────────────────────────
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tdi_ai_testing*"]
+
+# Ship non-.py runtime data bundled inside the package.
+# loader.py falls back to this agents_config.json when AGENTS_CONFIG_PATH is unset,
+# so it must be present in the installed wheel for the package to be self-contained.
+[tool.setuptools.package-data]
+"tdi_ai_testing.openevals" = ["agents_config.json"]
+"tdi_ai_testing.locust" = [
+    "*.yml", "*.locust", "*.sh", ".env.locust.example",
+    "terraform/*.tf",
+    "terraform/*.tfvars",
+    "terraform/*.tfvars.example",
+    ".github/workflows/locust-deploy.yml",
+    "config_templates/load_profile.yml",
+    "config_templates/testdata/load_queries.json",
+    "web_ui/*.html",
+    "web_ui/*.js",
+    "web_ui/*.css",
+]
+
+"tdi_ai_testing.performance" = [
+    "*.sh",
+    "Dockerfile",
+]
+
+[tool.setuptools.data-files]
+"" = ["pytest.ini"]
+
+# Derive version from git tags (vX.Y.Z). Untagged commits get 0.Y.(Z+1).devN+g<sha>.
+[tool.setuptools_scm]
+fallback_version = "0.0.0"
+
+# ── Package Distribution (S3) ──────────
+# Publish (local):
+#   ./scripts/publish_to_s3.sh 0.1.0
+#
+# Publish (CI):
+#   Trigger "Publish Package to S3" workflow from GitHub Actions UI
+#
+# Consumers install with:
+#   pip install https://s3.us-west-2.amazonaws.com/tdi-ai-testing-packages/tdi-ai-testing/0.1.0/tdi_ai_testing-0.1.0-py3-none-any.whl
+#
+
+# ── Pytest settings (for the framework's own unit tests) ───────────────────
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tdi_ai_testing"]
+addopts = "--tb=short -q"

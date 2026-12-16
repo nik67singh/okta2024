@@ -1,0 +1,268 @@
+name: Okta One UDP Orchestrator - Daily Regression
+
+# Orchestrator for the Okta One UDP (Studio RAG) daily regression.
+#
+# This workflow does NOT contain test logic — it CALLS the dedicated child workflows
+# (reusable via `workflow_call`) and posts ONE combined Slack message linking each
+# child's CloudFront report. Adding a suite later = add one more caller job + one more
+# bullet in the summary; no copied test steps.
+#
+#   Job 1  udp-smoke  → ./.github/workflows/udp-smoke.yml  (P0 Studio RAG smoke)
+#   @team: add more UDP suites here as they land (e.g. RAG eval, ingestion, authz),
+#   keeping this orchestrator simple and the child workflows self-contained (each can
+#   run standalone or on its own schedule). Every child shares its CloudFront report
+#   URL as an output, which this orchestrator reads to build the final summary.
+#   Post-Job  regression-summary → one combined Slack message with per-suite links
+#
+# Children are called with notify_slack: false so they stay silent here (they keep their
+# own Slack when run standalone / on their own schedule); this workflow notifies once.
+
+on:
+  # Nightly regression at 2:07 AM UTC (offset off the top of the hour)
+  schedule:
+    - cron: '7 2 * * *'
+
+  # Manual trigger with options
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Environment to test'
+        required: true
+        default: 'dev'
+        options:
+          - dev
+          - uat
+      build_sha:
+        description: 'Build SHA to test (optional)'
+        required: false
+        type: string
+      # Suite checklist (manual runs only; scheduled runs always run every suite).
+      # @team: add one run_* boolean per suite as more UDP suites land, matching the
+      # caller-job `if:` guard below.
+      run_smoke:
+        type: boolean
+        description: 'Run P0 Studio RAG Smoke'
+        required: false
+        default: true
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  # Used by the summary job's "Apply per-agent Slack secret overrides" step — same
+  # naming convention as udp-smoke.yml (Studio credentials container, not the
+  # okta_one default).
+  SECRET_NAME_LOCATOR: ${{ github.event.inputs.environment == 'uat' && 'Okta_One_UDP_UAT_Credentials' || 'Okta_One_UDP_DEV_Credentials' }}
+  TEST_ENV: ${{ github.event.inputs.environment || 'dev' }}
+  PYTHON_VERSION: '3.13'
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Used by the summary job (the caller jobs pass inputs directly).
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: okta_one_udp
+  TEST_CATEGORY: regression
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_UDP_Regression
+
+permissions:
+  id-token: write
+  contents: read
+  # No checks:/pull-requests: here — the child this orchestrator calls (udp-smoke)
+  # requests only contents:read + id-token:write.
+
+jobs:
+  # ============================================================================
+  # Job 1: P0 UDP Smoke — calls the reusable udp-smoke.yml (fast 5-min gate).
+  # ============================================================================
+  udp-smoke:
+    # Scheduled runs always run this; manual runs run it only when "Run P0 Studio RAG Smoke" is checked.
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
+    uses: ./.github/workflows/udp-smoke.yml
+    with:
+      environment: ${{ inputs.environment || 'dev' }}
+      deploy_sha: ${{ inputs.build_sha || '' }}
+      notify_slack: false          # orchestrator posts one combined message itself
+    secrets: inherit
+
+  # ============================================================================
+  # PostJob: Regression Summary — ONE combined Slack message with per-suite links.
+  # Reads the child workflows' outputs (their CloudFront report URLs) + results.
+  # ============================================================================
+  regression-summary:
+    name: "UDP Regression Summary"
+    runs-on: bt-arc-runner-set
+    needs: [udp-smoke]
+    if: always()
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # JFrog CLI authenticates to the internal Artifactory PyPI index via GitHub
+      # OIDC (same pattern as tdi-sdet-ia's locust-deploy.yml). Needs id-token: write.
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: https://artifactory.atko.biz
+        with:
+          oidc-provider-name: github-atko-bt
+          oidc-audience: https://artifactory.atko.biz
+          disable-auto-build-publish: true
+
+      - name: Install dependencies
+        run: |
+          # Point pip's resolver at the OIDC-authenticated Artifactory index, then
+          # install through `jf pip` so tdi-ai-testing resolves from JFrog.
+          jf pipc --repo-resolve=python
+          for attempt in 1 2 3; do
+            if jf pip install -r requirements.txt; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "❌ jf pip install failed after 3 attempts (likely a transient index/CDN issue)"
+              exit 1
+            fi
+            echo "⚠️  jf pip install failed (attempt $attempt/3) — retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      # SECRET_NAME_LOCATOR is set directly in env: above (it varies by environment input).
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${SECRET_NAME_LOCATOR}" \
+            --region "${AWS_REGION}" \
+            --profile "${AWS_PROFILE}"
+        continue-on-error: true
+
+      # Reusable-workflow artifacts are stored at the run level, so the child's junit XML
+      # + HTML card report is downloadable here in one shot.
+      - name: Download all suite reports
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: all-suite-reports
+
+      - name: Analyze regression failures with LLM
+        # Only when a pass-bar suite failed. analyze_test_failure skips missing files,
+        # focuses logs on FAILURES/ERRORS and budgets total chars.
+        if: always() && needs.udp-smoke.result == 'failure'
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          REPORT_ARGS=()
+          while IFS= read -r f; do
+            REPORT_ARGS+=(--reports "$f")
+          done < <(find all-suite-reports -type f \( -name '*.xml' -o -name '*_report.html' \) 2>/dev/null | sort)
+
+          if [ ${#REPORT_ARGS[@]} -eq 0 ]; then
+            echo "No suite report artifacts found — skipping analysis."
+            exit 0
+          fi
+          echo "Analyzing ${#REPORT_ARGS[@]} report file(s)."
+
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            "${REPORT_ARGS[@]}" \
+            --context "Okta One UDP full-regression review. Results — udp-smoke:${{ needs.udp-smoke.result }}. Identify the most likely root cause of any failure (e.g. Studio auth/NextAuth login, RAG backend outage, empty index) vs an independent test failure." \
+            --max-tokens 600 \
+            --output-file reports/regression_analysis.txt \
+            || echo "⚠️  Analysis failed (non-blocking)"
+
+          if [ -s reports/regression_analysis.txt ]; then
+            DELIM="REG_ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            {
+              echo "REGRESSION_ANALYSIS<<${DELIM}"
+              cat reports/regression_analysis.txt
+              echo "${DELIM}"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Generate Final Summary
+        if: always()
+        run: |
+          SMOKE_URL="${{ needs.udp-smoke.outputs.report_url }}"
+          link() { [ -n "$1" ] && echo "[View report]($1)" || echo "_link unavailable_"; }
+          {
+            echo "# 🔎 Okta One UDP Full Regression"
+            echo ""
+            echo "**Environment:** \`${TEST_ENV}\`  |  **Build:** \`${{ github.event.inputs.build_sha || github.sha }}\`  |  **Trigger:** ${{ github.event_name }}"
+            echo ""
+            echo "| Suite | Status | Report |"
+            echo "|-------|--------|--------|"
+            echo "| P0 Studio RAG Smoke | ${{ needs.udp-smoke.result == 'success' && '✅ Passed' || needs.udp-smoke.result == 'skipped' && '⏩ Skipped' || '❌ Failed' }} | $(link "$SMOKE_URL") |"
+            echo ""
+            # A deselected suite reports 'skipped', not 'failure' — only a real failure fails the run.
+            if [ "${{ needs.udp-smoke.result }}" != "failure" ]; then
+              echo "## ✅ Overall: PASSED"
+            else
+              echo "## ❌ Overall: FAILED — open the per-suite report above."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build Slack message
+        if: always()
+        run: |
+          # One message, one CloudFront link per suite, read from the child workflow outputs.
+          SMOKE_URL="${{ needs.udp-smoke.outputs.report_url }}"
+          SMOKE_RES="${{ needs.udp-smoke.result }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          SHA="${{ github.event.inputs.build_sha || github.sha }}"; SHA="${SHA:0:8}"
+
+          icon() { case "$1" in success) echo ":white_check_mark:";; skipped) echo ":fast_forward:";; *) echo ":x:";; esac; }
+          line() {  # $1=result  $2=test name  $3=url
+            local i; i="$(icon "$1")"
+            if [ "$1" = "skipped" ]; then echo "• ${i} ${2} — _skipped_"
+            elif [ -n "$3" ]; then echo "• ${i} ${2} — <${3}|View report>"
+            else echo "• ${i} ${2} — _report link unavailable_"; fi
+          }
+
+          # Skipped (deselected) suites don't fail the roll-up — only a real 'failure' does.
+          if [ "$SMOKE_RES" != "failure" ]; then
+            HEAD=":white_check_mark: *Okta One UDP Daily Regression Orchestrator — PASSED*"
+          else
+            HEAD=":x: *Okta One UDP Daily Regression Orchestrator — FAILED*"
+          fi
+
+          MSG="${HEAD}  [\`${TEST_ENV}\`]  build \`${SHA}\`"
+          MSG="${MSG}"$'\n\n'"*Test reports*"
+          MSG="${MSG}"$'\n'"$(line "$SMOKE_RES" "P0 Studio RAG Smoke" "$SMOKE_URL")"
+          MSG="${MSG}"$'\n\n'"<${RUN_URL}|View run>"
+          # Only ping on a real failure — a deselected (skipped) suite shouldn't cc anyone.
+          if [ "$SMOKE_RES" = "failure" ]; then
+            [ -n "${SLACK_TAG}" ] && MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          fi
+          # Set by the "Analyze regression failures with LLM" step above (only on failures).
+          if [ -n "${REGRESSION_ANALYSIS}" ]; then
+            MSG="${MSG}"$'\n'"*LLM failure analysis in thread* 🧵"
+          fi
+
+          DELIM="SLACK_MSG_EOF_${GITHUB_RUN_ID}_${RANDOM}"
+          {
+            echo "SLACK_MESSAGE<<${DELIM}"
+            echo "${MSG}"
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+
+      - name: Send Slack notification
+        if: always() && env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        run: |
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${SLACK_MESSAGE}")
+          # Post the LLM analysis (if any) as a thread reply on the summary message.
+          if [ -n "${REGRESSION_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Failure analysis:* ${REGRESSION_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

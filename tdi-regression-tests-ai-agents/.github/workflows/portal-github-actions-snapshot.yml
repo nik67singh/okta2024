@@ -1,0 +1,111 @@
+name: Portal - GitHub Actions Snapshot
+
+# Publishes this repo's workflow runs to S3 for the TDI Test Automation Portal's
+# GitHub Actions tab (atko-bt/tdi-test-automation-portal).
+#
+# Why this exists: the portal has no GitHub token yet, so it can't read this
+# private repo's runs. A workflow can read its own repo with the job's built-in
+# GITHUB_TOKEN (permissions: actions: read below), so this job fetches the runs
+# and the portal reads the result from the reports bucket it can already read.
+# Once the portal has its own token it reads GitHub directly and this workflow
+# can be deleted.
+#
+# Output: s3://tdi-ai-regression-tests/_portal/github_actions.json (gzip-encoded
+# JSON, ~20 KB). `_portal/` sits beside `_state/`; the portal's report listing
+# only picks up .html files at {project}/{env}/{test}/{run}/, so it never shows.
+#
+# Incremental: the previous snapshot is downloaded first and completed runs keep
+# their job data, so each run reads only new runs' jobs (~10 s, a few API calls).
+# On any failure nothing is uploaded and the last good snapshot stays in place.
+#
+# Not a test suite: it carries none of the suite env: keys, so it's on the
+# IGNORE_LIST in validate-workflow-env-pattern.yml.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read     # list runs and jobs of this repo, via the job's GITHUB_TOKEN
+  contents: read
+
+# A slow run must not overlap the next one: both would upload, the later
+# finisher winning with possibly older data.
+concurrency:
+  group: portal-github-actions-snapshot
+  cancel-in-progress: false
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  S3_KEY: s3://tdi-ai-regression-tests/_portal/github_actions.json
+  WINDOW_DAYS: '60'
+
+jobs:
+  snapshot:
+    name: Publish GitHub Actions snapshot
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/portal
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "✅ AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+          fi
+
+      - name: Configure AWS credentials
+        env:
+          AWS_CONFIG_DATA: ${{ secrets.aws_config_data }}
+        run: |
+          mkdir -p ~/.aws
+          printf '%s\n' "${AWS_CONFIG_DATA}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Download previous snapshot
+        # Missing on the first run; the script then reads every run's jobs once.
+        run: |
+          if aws s3 cp "${S3_KEY}" previous.json.gz --profile "${AWS_PROFILE}" --region "${AWS_REGION}" --only-show-errors; then
+            gunzip -f previous.json.gz && echo "Previous snapshot: $(stat -c%s previous.json) bytes"
+          else
+            echo "No previous snapshot; doing a full fetch."
+          fi
+
+      - name: Build snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/portal/github_actions_snapshot.py \
+            --repo "${{ github.repository }}" \
+            --days "${WINDOW_DAYS}" \
+            --previous previous.json \
+            --out snapshot.json
+
+      - name: Upload to S3
+        # gzip on the wire and in storage; the portal reads it with boto3 and
+        # decompresses it. no-cache so nothing between S3 and the portal serves
+        # a stale copy.
+        run: |
+          gzip -9 -c snapshot.json > snapshot.json.gz
+          aws s3 cp snapshot.json.gz "${S3_KEY}" \
+            --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            --content-type application/json --content-encoding gzip \
+            --cache-control no-cache --only-show-errors
+          echo "✅ Uploaded $(stat -c%s snapshot.json.gz) bytes to ${S3_KEY}"

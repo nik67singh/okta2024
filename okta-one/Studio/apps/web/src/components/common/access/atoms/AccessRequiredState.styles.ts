@@ -1,0 +1,65 @@
+import {
+  BorderColorDisplay,
+  BorderRadiusMain,
+  HueNeutralWhite,
+  PalettePrimaryLighter,
+  PalettePrimaryMain,
+  TypographyWeightHeadingBold,
+  Spacing2,
+  Spacing4,
+  Spacing5,
+  Spacing6,
+  TypographyColorSubordinate,
+} from "@okta/odyssey-design-tokens";
+
+// Lays out the no-role state per the BTGAI-3773 mockups: the page's own
+// title, then a framed card with the access message.
+export const accessRequiredStyles = {
+  root: {
+    display: "flex",
+    flexDirection: "column",
+    gap: Spacing5,
+    padding: { xs: Spacing5, md: Spacing6 },
+    minWidth: 0,
+    height: "100dvh",
+    boxSizing: "border-box",
+    overflow: "hidden",
+  },
+  header: {
+    flexShrink: 0,
+    "& h1": { margin: 0 },
+    "& p": {
+      marginTop: Spacing2,
+      marginBottom: 0,
+      color: TypographyColorSubordinate,
+    },
+  },
+  card: {
+    flex: 1,
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Spacing4,
+    padding: Spacing6,
+    textAlign: "center",
+    backgroundColor: HueNeutralWhite,
+    border: `1px solid ${BorderColorDisplay}`,
+    borderRadius: BorderRadiusMain,
+    "& h2": { margin: 0, fontWeight: TypographyWeightHeadingBold },
+    "& p": { margin: 0, color: TypographyColorSubordinate },
+  },
+  lockBadge: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "3.5rem",
+    height: "3.5rem",
+    borderRadius: "50%",
+    backgroundColor: PalettePrimaryLighter,
+    color: PalettePrimaryMain,
+    "& svg": { width: "1.5rem", height: "1.5rem" },
+  },
+  action: { marginTop: Spacing2 },
+} as const;

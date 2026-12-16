@@ -1,0 +1,1173 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: agents-pipeline-pr
+# =============================================================================
+# PR validation pipeline. Triggered by:
+#   - Standalone repo: per-product `<slug>-pr` Sensor → this template directly
+#   - Shared repo: `<rootSlug>-pr` Sensor → agents-pipeline-pr-router → this
+#     template as a child Workflow for each product whose tree the PR touches
+#
+# What it does (read-only validation, no deploys, no pushes):
+#   - Clone the product repo at the PR head SHA
+#   - Detect changed services from cicd/ci.yaml (vs PR base-sha)
+#   - npm-build-frontend if any frontend files changed (validates Next.js
+#     standalone build)
+#   - docker-build-validate per changed service (kaniko `--no-push` —
+#     proves the Dockerfile builds end-to-end without populating ECR)
+#   - Post / update a single PR comment summarizing each step
+#   - Set GitHub commit status (pending / success / failure)
+#
+# Skipped vs external's PR template (intentional — see SERVICE-PREFIX-RENAME-PLAN.md
+# Hardening 19 in the external repo):
+#   - tofu-plan / Terraform integration   (no IaC in this repo)
+#   - DORA Prometheus metrics              (deferred per BTDSO-164048)
+#   - presync-security-scan                (deferred)
+#   - artifacts-bucket S3 comment-ID cache (replaced with GitHub API marker
+#                                            search — simpler, no S3 dep)
+#
+# Templates duplicated from agents-pipeline-deploy (setup, npm-build-frontend,
+# docker-build-validate) — Argo Workflows can't templateRef into another
+# workflow's local templates. If duplication becomes painful, promote them
+# to their own cluster-scoped ClusterWorkflowTemplate as a shared variant.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: agents-pipeline-pr
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+
+  volumeClaimTemplates:
+    - metadata:
+        name: workspace
+      spec:
+        accessModes: [ReadWriteMany]
+        storageClassName: {{ .Values.workspaceVolume.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.workspaceVolume.storageRequest }}
+
+  volumes:
+    - name: npm-cache
+      persistentVolumeClaim:
+        claimName: {{ .Values.npmCachePvcName }}
+    - name: github-app-secret
+      secret:
+        secretName: argocd-github-app-secret
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  arguments:
+    parameters:
+      - name: event-type
+      - name: pr-number
+      - name: revision
+      - name: branch
+      - name: repo-url
+      - name: before-revision
+        value: ""
+      - name: actor
+        value: ""
+      - name: base-sha
+        value: ""
+      - name: product
+      - name: repo
+      # Sub-product path prefix. Empty for repo-root products. Set by the
+      # PR sensor from products.yaml entry's `path:` field for sub-products
+      # (e.g. okta-one-studio at `Studio` inside okta-one). When set, the
+      # setup step reads ci.yaml from `${ci-path}/cicd/ci.yaml` and prefixes
+      # service.path / sharedDirs entries with `${ci-path}/` for matching.
+      - name: ci-path
+        value: ""
+      # Comma-separated sub-product paths sharing this product's repo.
+      # Set by the PR sensor for ROOT products only (e.g. okta-one →
+      # "Studio" because okta-one-studio sits at Studio/ in the same repo).
+      # Empty for sub-products (their own ci-path is sufficient) and for
+      # products whose repo is not shared. Drives the `product-touched`
+      # output in setup which gates the `ci` step — symmetric with the
+      # push Sensor's exprs path filter.
+      - name: sibling-paths
+        value: ""
+
+  entrypoint: main
+  onExit: github-status-final
+  activeDeadlineSeconds: 3600
+  # Step-pod concurrency cap. Bumped from 3 to 10 (matches external) so
+  # that as okta-one (and future products) grow to multiple services, the
+  # `withParam` fanout for docker-build-validate doesn't queue.
+  parallelism: 10
+
+  templates:
+    # =========================================================================
+    # MAIN DAG
+    # =========================================================================
+    - name: main
+      dag:
+        tasks:
+          - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"statuses":"write"}'
+
+          - name: set-pending
+            depends: "generate-github-token.Succeeded"
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: pending
+                - name: description
+                  value: PR validation in progress...
+                - name: context
+                  value: 'ci/argo-workflows/{{ `{{workflow.parameters.product}}` }}'
+
+          - name: clone
+            depends: "set-pending.Succeeded || set-pending.Failed"
+            templateRef:
+              name: github-clone
+              template: clone
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repo-url
+                  value: '{{ `{{workflow.parameters.repo-url}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+
+          - name: setup
+            depends: "clone.Succeeded"
+            template: setup
+
+          # Read optional `tests` from cicd/ci.yaml. No list means one
+          # `make ci` step, which is today's path for every product.
+          # Always runs after setup so `ci`'s withParam has an output even
+          # when this product was not touched and `ci` itself is skipped.
+          - name: ci-plan
+            depends: "setup.Succeeded"
+            template: ci-plan
+
+          # Lint + unit tests. One pod per planned step, in list order, so
+          # they share a CI node. docker-build-validate waits for all of them.
+          - name: ci
+            depends: "(ci-plan.Succeeded || ci-plan.Skipped)"
+            template: ci-steps
+            when: '"{{`{{tasks.setup.outputs.parameters.product-touched}}`}}" == "true"'
+            arguments:
+              parameters:
+                - name: tests
+                  value: '{{ `{{tasks.ci-plan.outputs.parameters.tests}}` }}'
+
+          # `npm-build-frontend` (legacy SPA-on-S3 pre-build, gated on
+          # services with `type: frontend`) was removed — internal products
+          # use `type: service + helmChart: next-app` and validate the
+          # frontend the same way as every other service: through
+          # `docker-build-validate`'s kaniko build. The standalone npm
+          # step duplicated `npm ci && npm run build` already happening
+          # inside the Dockerfile multi-stage build, hardcoded the
+          # `/workspace/repo/frontend` path (anti products-driven), and
+          # was always Skipped on internal anyway.
+
+          # Stage repo-root shared libs (ci.yaml `stageLibs`) into nested build
+          # contexts (e.g. Studio/vendor) before validation builds — same as
+          # the deploy pipeline. Self-skips per service when no stageLibs.
+          - name: stage-shared-libs
+            depends: "setup.Succeeded"
+            template: stage-shared-libs
+            when: '"{{`{{tasks.setup.outputs.parameters.product-touched}}`}}" == "true"'
+
+          # Per-service Dockerfile build validation (kaniko --no-push). Builds
+          # only changed services (services-to-build is filtered by setup).
+          - name: docker-build-validate
+            depends: "(ci.Succeeded || ci.Skipped) && (stage-shared-libs.Succeeded || stage-shared-libs.Skipped) && setup.Succeeded"
+            template: docker-build-validate
+            arguments:
+              parameters:
+                - name: service
+                  value: "{{ `{{item}}` }}"
+                - name: cache-ecr-registry
+                  value: '{{ `{{tasks.setup.outputs.parameters.cache-ecr-registry}}` }}'
+            withParam: '{{ `{{tasks.setup.outputs.parameters.services-to-build}}` }}'
+
+    # =========================================================================
+    # SETUP — change detection + ci.yaml read (PR variant)
+    # =========================================================================
+    # Slimmer than deploy's setup: PR doesn't need ECR registry / tag /
+    # promote-from-rc / git-ref outputs. Keeps only what
+    # docker-build-validate gate on. Diff base is merge-base(base.sha, HEAD)
+    # (three-dot / GitHub PR semantics), NOT base.sha itself — base.sha is
+    # the base branch tip and two-dot diff against it over-includes files
+    # from main commits the PR branch hasn't merged yet.
+    # =========================================================================
+    - name: setup
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        env:
+          - name: HOME
+            value: /workspace
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+
+            # Cache ECR registry (kaniko cache repo) is platform-level —
+            # piped from chart values, not env-detected.
+            CACHE_ECR_REGISTRY="{{ .Values.ecrRegistry.cache }}"
+            echo "$CACHE_ECR_REGISTRY" > /workspace/cache-ecr-registry.txt
+
+            # Trust the repo dir regardless of EFS ownership. Use --global
+            # (HOME=/workspace is writable) so it reliably applies in THIS
+            # pod — the clone step's safe.directory is written in a different
+            # pod and is not inherited here.
+            git config --global --add safe.directory '*'
+            git config --global --add safe.directory /workspace/repo
+
+            EVENT_TYPE="{{ `{{workflow.parameters.event-type}}` }}"
+            BEFORE_REV="{{ `{{workflow.parameters.before-revision}}` }}"
+            BASE_SHA="{{ `{{workflow.parameters.base-sha}}` }}"
+            BASE_COMMIT=""
+            CHANGED=""
+            # DIFF_FAILED distinguishes "couldn't compute the diff" (→ run ci
+            # as a real, LOGGED fail-safe) from "diff is genuinely empty" (→
+            # nothing relevant changed; skip ci). Every git error below is
+            # surfaced, never suppressed into a silent empty diff.
+            DIFF_FAILED=0
+
+            if [ "$EVENT_TYPE" = "pull_request" ]; then
+              # base-sha is pull_request.base.sha (base branch tip), NOT the
+              # merge-base. GitHub's PR file list is three-dot: merge-base..HEAD.
+              # Two-dot diff against the tip includes unrelated main commits when
+              # the PR branch is behind — e.g. okta-one CI running on a
+              # Studio-only PR that hasn't rebased onto latest main.
+              if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+                # Blobless (--filter=blob:none) depth-1 fetch: `git diff
+                # --name-only` only needs trees, not blob contents, so this
+                # minimizes index-pack work — the in-pod fetch was flaking on
+                # "invalid index-pack output"/"Bad file descriptor" when it
+                # pulled the full base snapshot. Retried for transience.
+                BASE_FETCHED=0
+                for attempt in 1 2 3; do
+                  if GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+                       git -c protocol.version=2 fetch --no-tags --depth=1 \
+                       --filter=blob:none origin "$BASE_SHA"; then
+                    echo "base fetch: ok (attempt $attempt)"
+                    BASE_FETCHED=1
+                    break
+                  fi
+                  echo "WARNING: base fetch attempt $attempt failed (rc=$?)"
+                  sleep 3
+                done
+                [ "$BASE_FETCHED" = "1" ] || echo "WARNING: base fetch failed after 3 attempts"
+                if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+                  # Deepen the shallow clone so merge-base(base.sha, HEAD)
+                  # resolves (clone is depth=1 at PR head). Without this,
+                  # merge-base fails and we'd fall back to the broken two-dot
+                  # diff against the base branch tip.
+                  git fetch --deepen=200 origin 2>/dev/null \
+                    || echo "WARNING: head deepen failed (rc=$?)"
+                  MB=$(git merge-base "$BASE_SHA" HEAD 2>/dev/null || true)
+                  if [ -n "$MB" ]; then
+                    if ! git cat-file -e "${MB}^{commit}" 2>/dev/null; then
+                      git fetch --depth=1 origin "$MB" 2>/dev/null \
+                        || echo "WARNING: merge-base fetch failed (rc=$?)"
+                    fi
+                    if git cat-file -e "${MB}^{commit}" 2>/dev/null; then
+                      BASE_COMMIT="$MB"
+                    else
+                      echo "WARNING: merge-base $MB absent after fetch — falling back to base.sha"
+                      BASE_COMMIT="$BASE_SHA"
+                    fi
+                  else
+                    echo "WARNING: merge-base $BASE_SHA...HEAD not found — falling back to base.sha (two-dot diff)"
+                    BASE_COMMIT="$BASE_SHA"
+                  fi
+                else
+                  echo "WARNING: base-sha $BASE_SHA absent after fetch — cannot diff"
+                  DIFF_FAILED=1
+                fi
+              else
+                # No base-sha: fetch main and use merge-base.
+                GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+                  git fetch --no-tags --deepen=100 origin main || echo "WARNING: main fetch failed (rc=$?)"
+                if git rev-parse --verify origin/main >/dev/null 2>&1; then
+                  BASE_COMMIT=$(git merge-base HEAD origin/main 2>/dev/null || true)
+                fi
+                [ -z "$BASE_COMMIT" ] && DIFF_FAILED=1
+              fi
+            elif [ -n "$BEFORE_REV" ] && [ "$BEFORE_REV" != "0000000000000000000000000000000000000000" ]; then
+              BASE_COMMIT="$BEFORE_REV"
+            fi
+
+            if [ -z "$BASE_COMMIT" ] && [ "$DIFF_FAILED" = "0" ] && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+              BASE_COMMIT=$(git rev-parse HEAD^)
+            fi
+
+            if [ "$DIFF_FAILED" = "0" ] && [ -n "$BASE_COMMIT" ]; then
+              if CHANGED=$(git diff --name-only "$BASE_COMMIT" HEAD 2>&1); then
+                :
+              else
+                echo "WARNING: git diff failed: $CHANGED"
+                CHANGED=""
+                DIFF_FAILED=1
+              fi
+            fi
+
+            echo "diff summary: BASE_SHA=${BASE_SHA:-<none>} BASE_COMMIT=${BASE_COMMIT:-<none>} DIFF_FAILED=$DIFF_FAILED"
+            echo "changed files:"
+            printf '%s\n' "$CHANGED"
+
+            # Bot detection (formerly used to gate npm-build-frontend) is
+            # gone with that step. If a future need arises (e.g. skipping
+            # docker-build-validate for dependabot PRs), recompute IS_BOT
+            # from $ACTOR + commit message and pass into the Python below.
+
+            CI_PATH="{{ `{{workflow.parameters.ci-path}}` }}"
+            CI_PATH="${CI_PATH%/}"
+            CI_PREFIX=""
+            [ -n "$CI_PATH" ] && CI_PREFIX="${CI_PATH}/"
+
+            SIBLING_PATHS="{{ `{{workflow.parameters.sibling-paths}}` }}"
+
+            if [ -f "${CI_PREFIX}cicd/ci.yaml" ]; then
+              CI_YAML="${CI_PREFIX}cicd/ci.yaml"
+            elif [ -f "${CI_PREFIX}ci.yaml" ]; then
+              CI_YAML="${CI_PREFIX}ci.yaml"
+            else
+              echo "ERROR: ${CI_PREFIX}cicd/ci.yaml not found"; exit 1
+            fi
+
+            python3 - "$CHANGED" "$CI_YAML" "$CI_PREFIX" "$CI_PATH" "$SIBLING_PATHS" "$DIFF_FAILED" << 'PYEOF'
+            import json, sys, yaml
+            changed_str, ci_yaml_path, ci_prefix, ci_path, sibling_paths_str, diff_failed_str = (
+                sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+            )
+            diff_failed = diff_failed_str == "1"
+            changed_files = set(changed_str.strip().splitlines())
+
+            with open(ci_yaml_path) as f:
+                config = yaml.safe_load(f)
+            services    = config.get("services", [])
+            shared_dirs = config.get("sharedDirs", [])
+
+            shared_changed = any(
+                any(p.startswith(ci_prefix + d + "/") for p in changed_files)
+                for d in shared_dirs
+            )
+
+            services_to_build = []
+
+            for svc in services:
+                name  = svc["name"]
+                stype = svc.get("type", "service")
+                sdir = svc.get("path", name)
+                effective_path = ci_prefix + sdir
+
+                dir_changed = any(p.startswith(effective_path + "/") for p in changed_files)
+                # `frontend` retained in the shared-dir trigger set for
+                # forward-compat with any product that opts back into
+                # type=frontend later (current internal products all use
+                # type=service so this branch is dormant). The previous
+                # is_bot gate that skipped *only* the standalone
+                # npm-build-frontend step is gone with that step — bot PRs
+                # still get their changed services into services-to-build
+                # so docker-build-validate runs the normal way.
+                if shared_changed and stype in ("service", "server", "frontend"):
+                    dir_changed = True
+
+                if not dir_changed:
+                    continue
+
+                svc.setdefault("target", "")
+                svc["dir"] = effective_path
+                bcp = svc.get("buildContextPath")
+                if bcp is not None:
+                    prefix = ci_prefix.rstrip("/")
+                    bcp_norm = (bcp.strip("/") or ".")
+                    svc["contextDir"] = prefix if bcp_norm == "." else f"{prefix}/{bcp_norm}"
+                    rel = effective_path
+                    if prefix and rel.startswith(prefix + "/"):
+                        rel = rel[len(prefix) + 1:]
+                    elif prefix and rel == prefix:
+                        rel = ""
+                    svc["dockerfileRel"] = f"{rel}/Dockerfile" if rel else "Dockerfile"
+                    svc["context"] = "dir"
+                # stageLibs dest is relative to the kaniko context root. Staging
+                # does not guess dir vs repo from Dockerfile COPYs — products
+                # must set context: dir or buildContextPath so BASE matches
+                # kaniko (same guard as agents-pipeline-deploy setup).
+                if svc.get("stageLibs"):
+                    ctx = svc.get("context") or "repo"
+                    if not svc.get("contextDir") and ctx != "dir":
+                        print(
+                            f"ERROR: service {name!r} declares stageLibs but "
+                            f"context is ambiguous (context={ctx!r}, no "
+                            f"buildContextPath). Set `context: dir` or "
+                            f"`buildContextPath` in cicd/ci.yaml.",
+                            file=sys.stderr,
+                        )
+                        sys.exit(1)
+                services_to_build.append(svc)
+
+            service_configs = {svc["name"]: svc for svc in services_to_build}
+            with open("/workspace/services-to-build.json",   "w") as f: json.dump([s["name"] for s in services_to_build], f)
+            with open("/workspace/service-configs.json",     "w") as f: json.dump(service_configs, f)
+
+            # product-touched: did this PR's changed files intersect this
+            # product's own tree? Drives the `ci` task's `when:` so that
+            # e.g. a Studio-only PR doesn't run okta-one's `make ci`
+            # against unchanged source (and vice versa). Symmetric with
+            # the push Sensor's exprs path filter.
+            #
+            # Precedence:
+            #   diff_failed               → True  (real, LOGGED fail-safe: we
+            #                                couldn't compute the diff, so run
+            #                                ci rather than risk skipping)
+            #   empty changed (diff ok)   → False (nothing changed; skip ci)
+            #   sub-product (ci_path set) → any file under ci_path/
+            #   root w/ siblings          → any file outside every sibling/
+            #   standalone                → True
+            sibling_paths = [s.rstrip("/") for s in sibling_paths_str.split(",") if s.strip()]
+            if diff_failed:
+                product_touched = True
+                print("WARNING: diff computation failed — running ci as fail-safe")
+            elif not changed_files:
+                product_touched = False
+            elif ci_path:
+                product_touched = any(p.startswith(ci_path + "/") for p in changed_files)
+            elif sibling_paths:
+                sibling_prefixes = [sp + "/" for sp in sibling_paths]
+                product_touched = any(
+                    not any(p.startswith(sp) for sp in sibling_prefixes)
+                    for p in changed_files
+                )
+            else:
+                product_touched = True
+            with open("/workspace/product-touched.txt", "w") as f:
+                f.write("true" if product_touched else "false")
+
+            print(f"services-to-build:    {[s['name'] for s in services_to_build]}")
+            print(f"product-touched:      {product_touched}")
+            PYEOF
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          # memory bumped to give git index-pack headroom on the base
+          # fetch (matches the clone step) — the 256Mi limit was flaking
+          # with "invalid index-pack output".
+          requests: { cpu: 100m, memory: 256Mi }
+          limits:   { cpu: 200m, memory: 512Mi }
+      outputs:
+        parameters:
+          - name: services-to-build
+            valueFrom: { path: /workspace/services-to-build.json }
+          - name: cache-ecr-registry
+            valueFrom: { path: /workspace/cache-ecr-registry.txt }
+          - name: product-touched
+            valueFrom: { path: /workspace/product-touched.txt }
+
+    # =========================================================================
+    # CI PLAN — optional `tests` list in the product cicd/ci.yaml
+    # =========================================================================
+    # Missing `tests` emits one step: `make ci` in the platform image.
+    # A list emits one step per entry (image + command). ci-path selects
+    # which tree's cicd/ci.yaml is read. No product names live here.
+    # =========================================================================
+    - name: ci-plan
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            python3 - << 'PY'
+            # --- ci-plan ---
+            import json, os, re, sys
+            try:
+                import yaml
+            except ImportError:
+                sys.stderr.write("PyYAML is required\n")
+                sys.exit(1)
+            NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
+            root = os.environ.get("REPO_ROOT", "/workspace/repo")
+            ci_path = os.environ.get("CI_PATH", "").strip().strip("/")
+            image = os.environ["ARGO_CI_IMAGE"].strip()
+            base = os.path.join(root, ci_path) if ci_path else root
+            path = None
+            for rel in ("cicd/ci.yaml", "ci.yaml"):
+                candidate = os.path.join(base, rel)
+                if os.path.isfile(candidate):
+                    path = candidate
+                    break
+            default = [{"name": "make-ci", "image": image, "command": "make ci", "mode": "default"}]
+            if path is None:
+                steps = default
+            else:
+                with open(path, encoding="utf-8") as handle:
+                    data = yaml.safe_load(handle) or {}
+                if not isinstance(data, dict):
+                    sys.exit("%s is not a mapping" % path)
+                tests = data.get("tests")
+                if tests is None:
+                    steps = default
+                elif not isinstance(tests, list) or not tests:
+                    sys.exit("`tests` must be a non-empty list, or omit it to keep make ci")
+                else:
+                    steps = []
+                    seen = set()
+                    for index, entry in enumerate(tests):
+                        if not isinstance(entry, dict):
+                            sys.exit("tests[%d] must be a mapping" % index)
+                        name = entry.get("name")
+                        command = entry.get("command")
+                        if not isinstance(name, str) or not NAME_RE.match(name):
+                            sys.exit("tests[%d].name must match %s" % (index, NAME_RE.pattern))
+                        if name in seen:
+                            sys.exit("duplicate test name %s" % name)
+                        seen.add(name)
+                        if not isinstance(command, str) or not command.strip() or "\n" in command:
+                            sys.exit("tests[%d].command must be one line" % index)
+                        step_image = entry.get("image") or image
+                        if not isinstance(step_image, str) or not step_image.strip():
+                            sys.exit("tests[%d].image is empty" % index)
+                        steps.append({
+                            "name": name,
+                            "image": step_image,
+                            "command": command,
+                            "mode": "custom",
+                        })
+            out = os.environ.get("CI_PLAN_OUT", "/workspace/ci-tests.json")
+            with open(out, "w", encoding="utf-8") as handle:
+                json.dump(steps, handle)
+            print(json.dumps(steps))
+            # --- /ci-plan ---
+            PY
+            test -s /workspace/ci-tests.json
+        env:
+          - name: HOME
+            value: /workspace
+          - name: CI_PATH
+            value: '{{ `{{workflow.parameters.ci-path}}` }}'
+          - name: ARGO_CI_IMAGE
+            value: {{ .Values.argoCi.image | quote }}
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 1Gi }
+          limits:   { cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi }
+      outputs:
+        parameters:
+          - name: tests
+            valueFrom: { path: /workspace/ci-tests.json }
+
+    # =========================================================================
+    # CI STEPS — withParam fan-out. parallelism is only valid on steps/dag
+    # templates, not on a DAG task or a container template.
+    # =========================================================================
+    - name: ci-steps
+      parallelism: 1
+      inputs:
+        parameters:
+          - name: tests
+      steps:
+        - - name: run
+            template: ci
+            arguments:
+              parameters:
+                - name: name
+                  value: '{{ `{{item.name}}` }}'
+                - name: image
+                  value: '{{ `{{item.image}}` }}'
+                - name: command
+                  value: '{{ `{{item.command}}` }}'
+                - name: mode
+                  value: '{{ `{{item.mode}}` }}'
+            withParam: '{{ `{{inputs.parameters.tests}}` }}'
+
+    # =========================================================================
+    # CI — one pod per planned step
+    # =========================================================================
+    # mode=default is `make ci` in the platform image. docker-shim routes
+    # `docker build` to kaniko. No Makefile / no `ci:` target skips, so a
+    # new product can land before its suite exists.
+    # mode=custom runs the cicd/ci.yaml command in that entry's image.
+    # Working directory is the repo root, or ci-path for a sub-product.
+    # Sequential fan-out is ci-steps (parallelism 1). Request equals the
+    # 16Gi limit so the pod cannot land on a c7g.2xlarge and the kubelet
+    # does not evict it for using that memory. c7g.4xlarge is the node that
+    # has room for it.
+    # SYS_ADMIN is what kaniko needs when the command is a docker build.
+    # =========================================================================
+    - name: ci
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: name
+          - name: image
+          - name: command
+          - name: mode
+      container:
+        image: '{{ `{{inputs.parameters.image}}` }}'
+        workingDir: /workspace/repo
+        command: [/bin/sh, "-c"]
+        args:
+          - |
+            set -eu
+            CI_PATH="${CI_PATH%/}"
+            CI_WORKDIR="/workspace/repo"
+            if [ -n "$CI_PATH" ]; then
+              CI_WORKDIR="/workspace/repo/${CI_PATH}"
+            fi
+            cd "$CI_WORKDIR"
+            export CACHE_ECR_REGISTRY="{{ .Values.ecrRegistry.cache }}"
+
+            # Slim images (node:alpine) can run a Makefile. make itself is
+            # the only tool that has to exist before the Makefile starts.
+            case "$CI_COMMAND" in
+              make|make\ *)
+                if ! command -v make >/dev/null 2>&1; then
+                  if command -v apk >/dev/null 2>&1; then
+                    apk add --no-cache make
+                  else
+                    echo "CI command starts with make, but this image has no make." >&2
+                    exit 1
+                  fi
+                fi
+                ;;
+            esac
+
+            if [ "$CI_MODE" = "default" ]; then
+              OUT=/workspace/ci-output.txt
+              if [ ! -f Makefile ] || ! grep -qE '^ci:' Makefile; then
+                if [ -n "$CI_PATH" ]; then
+                  echo "No Makefile / no 'ci:' target under ${CI_PATH}/ — skipping (sub-product hasn't wired cicd/Dockerfile yet)."
+                else
+                  echo "No Makefile / no 'ci:' target — skipping (product hasn't wired cicd/Dockerfile yet)."
+                fi
+                exit 0
+              fi
+              CMD="make ci"
+            elif [ "$CI_MODE" = "custom" ]; then
+              OUT="/workspace/ci-output-${CI_STEP_NAME}.txt"
+              CMD="$CI_COMMAND"
+            else
+              echo "unknown CI_MODE: ${CI_MODE}" >&2
+              exit 1
+            fi
+
+            # --- ci-prep ---
+            # A product image runs on the container's own disk. The workspace
+            # volume is EFS, and a node_modules tree there is slow. Yarn is
+            # the version in package.json "packageManager", installed from
+            # npm. The platform image stays on the workspace, so make ci and
+            # kaniko are unchanged.
+            if [ "$CI_IMAGE" != "$ARGO_CI_IMAGE" ]; then
+              src=/workspace/repo
+              dest="$(mktemp -d)"
+              archive="$(mktemp)"
+              tar -C "$src" \
+                --exclude .git \
+                --exclude node_modules \
+                --exclude .next \
+                --exclude .yarn/cache \
+                -cf "$archive" .
+              tar -C "$dest" -xf "$archive"
+              rm -f "$archive"
+              CI_WORKDIR="$dest"
+              if [ -n "$CI_PATH" ]; then
+                CI_WORKDIR="$dest/${CI_PATH}"
+              fi
+              cd "$CI_WORKDIR"
+              if [ -f package.json ] && command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+                pm="$(node -p "try{require('./package.json').packageManager||''}catch(e){''}")"
+                case "$pm" in
+                  yarn@*)
+                    want="${pm#yarn@}"
+                    want="${want%%+*}"
+                    have="$(yarn --version 2>/dev/null || true)"
+                    if [ "$have" != "$want" ]; then
+                      rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg
+                      npm install --global "@yarnpkg/cli-dist@${want}"
+                      ln -sf "$(npm root -g)/@yarnpkg/cli-dist/bin/yarn.js" /usr/local/bin/yarn
+                    fi
+                    ;;
+                esac
+              fi
+            fi
+            # --- /ci-prep ---
+
+            rm -f /tmp/ci.pipe
+            mkfifo /tmp/ci.pipe
+            tee "$OUT" < /tmp/ci.pipe &
+            teepid=$!
+            set +e
+            sh -c "$CMD" > /tmp/ci.pipe 2>&1
+            status=$?
+            set -e
+            wait "$teepid" || true
+            rm -f /tmp/ci.pipe
+            exit "$status"
+        env:
+          - name: HOME
+            value: /workspace
+          - name: CI_PATH
+            value: '{{ `{{workflow.parameters.ci-path}}` }}'
+          - name: CI_MODE
+            value: '{{ `{{inputs.parameters.mode}}` }}'
+          - name: CI_COMMAND
+            value: '{{ `{{inputs.parameters.command}}` }}'
+          - name: CI_STEP_NAME
+            value: '{{ `{{inputs.parameters.name}}` }}'
+          - name: CI_IMAGE
+            value: '{{ `{{inputs.parameters.image}}` }}'
+          - name: ARGO_CI_IMAGE
+            value: {{ .Values.argoCi.image | quote }}
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        securityContext:
+          capabilities:
+            add: [SYS_ADMIN]
+        # Request equals the 16Gi limit so this pod cannot land on a
+        # c7g.2xlarge. Needs BTI-2019 (4xlarge on the ci NodePool). The
+        # kubelet will not evict it for using that memory.
+        resources:
+          requests: { cpu: 1000m, memory: 16Gi, ephemeral-storage: 8Gi }
+          limits:   { cpu: 4000m, memory: 16Gi, ephemeral-storage: 16Gi }
+
+    # =========================================================================
+    # DOCKER BUILD VALIDATE — kaniko --no-push per changed service
+    # =========================================================================
+    # Mirrors agents-pipeline-deploy's docker-build-and-push-service template
+    # for context detection; PR uses `--no-push` only (no ECR publish).
+    # Duplicated here because Argo Workflows can't templateRef into another
+    # workflow's local templates.
+    # =========================================================================
+    # =========================================================================
+    # STAGE SHARED LIBS — mirror of the deploy pipeline's step (PR variant).
+    # Copies repo-root shared libs (ci.yaml `stageLibs`) into nested build
+    # contexts (e.g. Studio/vendor) on the shared PVC before docker-build-validate,
+    # so --no-push validation matches what deploy builds. Self-skips per service.
+    # =========================================================================
+    - name: stage-shared-libs
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+
+            cat /workspace/services-to-build.json | jq -r '.[]' | while read -r NAME; do
+              LIBS_JSON=$(jq -c --arg n "$NAME" '.[$n].stageLibs // []' /workspace/service-configs.json)
+              COUNT=$(echo "$LIBS_JSON" | jq 'length')
+              if [ "$COUNT" = "0" ]; then
+                echo "skip $NAME (no stageLibs)"
+                continue
+              fi
+
+              # Resolve build-context root from setup's explicit fields only
+              # (contextDir / context=dir / repo). Products with stageLibs must
+              # set context: dir or buildContextPath — enforced in setup.
+              CONTEXT_DIR=$(jq -r --arg n "$NAME" '.[$n].contextDir // empty' /workspace/service-configs.json)
+              CTX=$(jq -r --arg n "$NAME" '.[$n].context // "repo"' /workspace/service-configs.json)
+              DIR=$(jq -r --arg n "$NAME" '.[$n].dir // .[$n].path // $n' /workspace/service-configs.json)
+              if [ -n "$CONTEXT_DIR" ] && [ "$CONTEXT_DIR" != "null" ]; then
+                BASE="/workspace/repo/$CONTEXT_DIR"
+              elif [ "$CTX" = "dir" ]; then
+                BASE="/workspace/repo/$DIR"
+              else
+                BASE="/workspace/repo"
+              fi
+
+              echo "==> Staging $COUNT shared lib(s) for $NAME (context root: ${BASE#/workspace/repo/})"
+              echo "$LIBS_JSON" | jq -r '.[] | [.src, .dest] | @tsv' \
+                | while IFS=$'\t' read -r SRC DEST; do
+                  SRC_PATH="/workspace/repo/$SRC"
+                  DEST_PATH="$BASE/$DEST"
+                  if [ ! -d "$SRC_PATH" ]; then
+                    echo "ERROR: stageLibs src not found for $NAME: $SRC (looked in $SRC_PATH)" >&2
+                    exit 1
+                  fi
+                  echo "--> $SRC -> ${DEST_PATH#/workspace/repo/}"
+                  rm -rf "$DEST_PATH"
+                  mkdir -p "$(dirname "$DEST_PATH")"
+                  cp -R "$SRC_PATH" "$DEST_PATH"
+                  rm -rf "$DEST_PATH/node_modules" "$DEST_PATH/dist"
+                done
+              echo "==> Staged $NAME"
+            done
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 100m, memory: 256Mi }
+          limits:   { cpu: 500m, memory: 512Mi }
+
+    - name: docker-build-validate
+      inputs:
+        parameters:
+          - name: service
+          - name: cache-ecr-registry
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            NAME='{{ `{{inputs.parameters.service}}` }}'
+            SERVICE=$(jq -r --arg n "$NAME" '.[$n]' /workspace/service-configs.json)
+            DIR=$(echo "$SERVICE"     | jq -r '.dir')
+            TARGET=$(echo "$SERVICE"  | jq -r '.target // ""')
+            CTX=$(echo "$SERVICE"     | jq -r '.context // "repo"')
+            CACHE_ECR_REGISTRY="{{ `{{inputs.parameters.cache-ecr-registry}}` }}"
+
+            CONTEXT_DIR=$(echo "$SERVICE" | jq -r '.contextDir // empty')
+            if [ -n "$CONTEXT_DIR" ] && [ "$CONTEXT_DIR" != "null" ]; then
+              DOCKERFILE=$(echo "$SERVICE" | jq -r '.dockerfileRel')
+              CONTEXT="dir:///workspace/repo/$CONTEXT_DIR"
+              echo "Using workspace build context for $NAME (context: $CONTEXT, dockerfile: $DOCKERFILE)"
+            else
+            # context auto-detect (same as deploy template)
+            if [ "$CTX" = "repo" ] && [ -f "${DIR}/Dockerfile" ]; then
+              for dep_file in requirements.txt package.json package-lock.json yarn.lock pyproject.toml Pipfile go.mod; do
+                if grep -qE "^COPY (\./)?(${dep_file})" "${DIR}/Dockerfile" 2>/dev/null && \
+                   [ ! -f "${dep_file}" ] && \
+                   [ -f "${DIR}/${dep_file}" ]; then
+                  CTX="dir"
+                  echo "Auto-detected dir context for $NAME"
+                  break
+                fi
+              done
+            fi
+            if [ "$CTX" = "dir" ]; then
+              CONTEXT="dir:///workspace/repo/$DIR"
+              DOCKERFILE="Dockerfile"
+            else
+              CONTEXT="dir:///workspace/repo"
+              DOCKERFILE="${DIR}/Dockerfile"
+            fi
+            fi
+
+            TARGET_ARG=""
+            [ -n "$TARGET" ] && TARGET_ARG="--target=$TARGET"
+
+            # Resolve buildArgs same way deploy pipeline does (PR uses dev defaults).
+            BUILD_ARG_FLAGS=()
+            while IFS= read -r kv; do
+              [ -n "$kv" ] && BUILD_ARG_FLAGS+=(--build-arg "$kv")
+            done < <(echo "$SERVICE" | jq -r '(.buildArgs // {}) | to_entries[] | "\(.key)=\(.value)"')
+            if [ ${#BUILD_ARG_FLAGS[@]} -gt 0 ]; then
+              echo "Build args: ${BUILD_ARG_FLAGS[@]}"
+            fi
+
+            echo "Validating $NAME builds from $DOCKERFILE (context: $CONTEXT)"
+            # Tee output so post-pr-comment can show failure detail.
+            {{ .Values.kaniko.embeddedBinaryPath }} \
+              --dockerfile="$DOCKERFILE" \
+              --context="$CONTEXT" \
+              --no-push \
+              --destination="pr-{{ `{{workflow.parameters.product}}` }}-${NAME}:{{ `{{workflow.parameters.revision}}` }}" \
+              --cache=true \
+              --cache-repo="$CACHE_ECR_REGISTRY/kaniko-cache" \
+              --cache-ttl=24h \
+              ${TARGET_ARG} \
+              "${BUILD_ARG_FLAGS[@]}" 2>&1 | tee "/workspace/build-${NAME}-output.txt"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        securityContext:
+          capabilities:
+            add: [SYS_ADMIN]
+        # Same overlay as deploy docker-build-and-push-service.
+        # Request equals the 16Gi limit so this pod cannot land on a
+        # c7g.2xlarge. Needs a 4xlarge on the ci NodePool.
+        resources:
+          requests: { cpu: 1000m, memory: 16Gi, ephemeral-storage: 8Gi }
+          limits:   { cpu: 2000m, memory: 16Gi, ephemeral-storage: 16Gi }
+
+    # =========================================================================
+    # POST PR COMMENT
+    # =========================================================================
+    # Posts (or updates) a single comment on the PR summarizing each step's
+    # phase + dropping failure output into <details> blocks. Uses a hidden
+    # marker comment to find an existing comment (no S3 cache like external).
+    # =========================================================================
+    - name: post-pr-comment
+      inputs:
+        parameters:
+          - name: github-token
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnFailure
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            ACCESS_TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            STATE="{{ `{{workflow.status}}` }}"
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            WF_NAME="{{ `{{workflow.name}}` }}"
+            WF_URL="{{ .Values.workflowsUiBase }}/workflows/argo-workflows/${WF_NAME}"
+            MARKER="<!-- argo-workflows-${PRODUCT}-pr -->"
+
+            if [ "$STATE" = "Succeeded" ]; then
+              EMOJI="✅"; STATUS="**PR validation passed!**"
+            else
+              EMOJI="❌"; STATUS="**PR validation failed**"
+            fi
+
+            WORKFLOW_JSON=$(kubectl get workflow "$WF_NAME" -n argo-workflows -o json 2>/dev/null || echo "{}")
+
+            get_phase() {
+              local task="$1"
+              echo "$WORKFLOW_JSON" | jq -r --arg t "$task" \
+                '(.status.nodes // {}) | to_entries[]
+                | select(.value.displayName == $t)
+                | .value.phase' 2>/dev/null | head -1
+            }
+
+            phase_icon() {
+              case "$1" in
+                Succeeded)       echo "✅ Passed"  ;;
+                Failed|Error)    echo "❌ Failed"  ;;
+                Skipped|Omitted) echo "⏭️ Skipped" ;;
+                "")              echo "⏭️ Skipped" ;;
+                Running)         echo "🔄 Running" ;;
+                *)               echo "➖ ($1)"    ;;
+              esac
+            }
+
+            STEPS="| Setup (changed-files detection)  | $(phase_icon "$(get_phase "setup")") |\n"
+            STEPS="${STEPS}| CI (lint + unit tests)           | $(phase_icon "$(get_phase "ci")") |\n"
+
+            # Per-service rows: iterate `services-to-build.json` and look up
+            # each service's docker-build-validate(N:<name>) iteration phase
+            # from the workflow status. Adapts to whatever services any
+            # product declares in ci.yaml — frontend, api, agent, migrations,
+            # or anything else. No hardcoded service names; no assumption
+            # about `type: frontend` (which is a deprecated external-only
+            # holdover for SPA-on-S3 deploys — internal products use
+            # type=service + helmChart=next-app, validated through the same
+            # docker-build-validate path as every other service).
+            #
+            # Aggregate row first (matches the DAG task name), per-service
+            # rows below it for at-a-glance visibility on which service
+            # passed/failed.
+            BUILD_AGG_PHASE=$(get_phase "docker-build-validate")
+            SERVICES_JSON="/workspace/services-to-build.json"
+            SVC_COUNT=$(jq 'length' "$SERVICES_JSON" 2>/dev/null || echo "0")
+
+            if [ "$SVC_COUNT" = "0" ]; then
+              STEPS="${STEPS}| Service Dockerfile builds        | ⏭️ Skipped (no service changes) |\n"
+            else
+              STEPS="${STEPS}| Service Dockerfile builds (${SVC_COUNT}) | $(phase_icon "$BUILD_AGG_PHASE") |\n"
+              # Lookup phase by displayName pattern docker-build-validate(N:<svc>).
+              # Argo's withParam emits one node per iteration with that shape.
+              while IFS= read -r svc; do
+                [ -z "$svc" ] && continue
+                SVC_PHASE=$(echo "$WORKFLOW_JSON" | jq -r --arg s "$svc" '
+                  (.status.nodes // {}) | to_entries[]
+                  | select(.value.displayName | test("^docker-build-validate\\(\\d+:" + $s + "\\)$"))
+                  | .value.phase' 2>/dev/null | head -1)
+                # `&nbsp;&nbsp;↳` indents per-service rows beneath the aggregate
+                # row in markdown tables — `&nbsp;` is the only reliable way
+                # to get visual indent inside a `|` cell on GitHub.
+                STEPS="${STEPS}| &nbsp;&nbsp;↳ ${svc}                 | $(phase_icon "$SVC_PHASE") |\n"
+              done < <(jq -r '.[]' "$SERVICES_JSON" 2>/dev/null)
+            fi
+
+            STEPS_TABLE="| Step | Status |\n|------|--------|\n${STEPS}"
+
+            FAILURE_DETAILS=""
+            CI_PHASE=$(get_phase "ci")
+            if [ "$CI_PHASE" = "Failed" ] || [ "$CI_PHASE" = "Error" ]; then
+              for f in /workspace/ci-output.txt /workspace/ci-output-*.txt; do
+                [ -s "$f" ] || continue
+                if [ "$(basename "$f")" = "ci-output.txt" ]; then
+                  label="CI lint/test output"
+                else
+                  label="CI $(basename "$f" .txt | sed 's/^ci-output-//')"
+                fi
+                OUT=$(tail -n 100 "$f")
+                FAILURE_DETAILS="${FAILURE_DETAILS}\n<details>\n<summary>${label} (last 100 lines)</summary>\n\n\`\`\`\n${OUT}\n\`\`\`\n</details>\n"
+              done
+            fi
+
+            if [ "$BUILD_AGG_PHASE" = "Failed" ] || [ "$BUILD_AGG_PHASE" = "Error" ]; then
+              for f in /workspace/build-*-output.txt; do
+                [ -f "$f" ] || continue
+                SVC=$(basename "$f" | sed 's|^build-||;s|-output.txt$||')
+                # Last line of kaniko log on success ends with no error; check exit-status-equivalent.
+                if grep -qE "error building|FATAL|panic" "$f"; then
+                  OUT=$(tail -n 80 "$f")
+                  FAILURE_DETAILS="${FAILURE_DETAILS}\n<details>\n<summary>${SVC} Dockerfile build (last 80 lines)</summary>\n\n\`\`\`\n${OUT}\n\`\`\`\n</details>\n"
+                fi
+              done
+            fi
+
+            COMMENT="${MARKER}\n## ${EMOJI} CI Results\n\n${STATUS}\n\n${STEPS_TABLE}${FAILURE_DETAILS}\n\n**Workflow:** <a href=\"${WF_URL}\"><code>${WF_NAME}</code></a>\n\n**Commit:** \`${REV}\`\n\n---\n🤖 Generated by Argo Workflows"
+
+            # Find existing comment with our marker. Use issues API since PR
+            # comments live there; paginate up to 5 pages (500 comments).
+            EXISTING_COMMENT_ID=""
+            for page in 1 2 3 4 5; do
+              PAGE_RESP=$(curl -sS --max-time 30 \
+                -H "Authorization: token ${ACCESS_TOKEN}" \
+                -H "Accept: application/vnd.github.v3+json" \
+                "https://api.github.com/repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100&page=${page}")
+              ID=$(echo "$PAGE_RESP" | jq -r --arg m "$MARKER" '.[] | select(.body | contains($m)) | .id' | head -1)
+              if [ -n "$ID" ] && [ "$ID" != "null" ]; then
+                EXISTING_COMMENT_ID="$ID"
+                break
+              fi
+              # Stop paginating if this page returned fewer than 100 items.
+              COUNT=$(echo "$PAGE_RESP" | jq 'length')
+              [ "$COUNT" -lt 100 ] && break
+            done
+
+            if [ -n "$EXISTING_COMMENT_ID" ]; then
+              echo "Updating existing PR comment ${EXISTING_COMMENT_ID}..."
+              echo -e "$COMMENT" | jq -Rs '{body: .}' | curl -s --max-time 30 -X PATCH \
+                -H "Authorization: token ${ACCESS_TOKEN}" \
+                -H "Accept: application/vnd.github.v3+json" \
+                -H "Content-Type: application/json" \
+                "https://api.github.com/repos/${REPO}/issues/comments/${EXISTING_COMMENT_ID}" \
+                -d @-
+            else
+              echo "Creating new PR comment on ${REPO}#${PR_NUMBER}..."
+              echo -e "$COMMENT" | jq -Rs '{body: .}' | curl -s --max-time 30 -X POST \
+                -H "Authorization: token ${ACCESS_TOKEN}" \
+                -H "Accept: application/vnd.github.v3+json" \
+                -H "Content-Type: application/json" \
+                "https://api.github.com/repos/${REPO}/issues/${PR_NUMBER}/comments" \
+                -d @-
+            fi
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests: { cpu: 50m,  memory: 64Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+
+    # =========================================================================
+    # GITHUB STATUS - FINAL (onExit handler)
+    # =========================================================================
+    - name: github-status-final
+      steps:
+        - - name: generate-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"pull_requests":"write","statuses":"write"}'
+        - - name: post-pr-comment
+            template: post-pr-comment
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.generate-token.outputs.parameters.github-token}}` }}'
+            when: '{{ `{{workflow.parameters.event-type}}` }} == pull_request'
+          - name: success
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.generate-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: success
+                - name: description
+                  value: PR validation passed
+                - name: context
+                  value: 'ci/argo-workflows/{{ `{{workflow.parameters.product}}` }}'
+            when: '{{ `{{workflow.status}}` }} == Succeeded'
+          - name: failure
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.generate-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: failure
+                - name: description
+                  value: PR validation failed
+                - name: context
+                  value: 'ci/argo-workflows/{{ `{{workflow.parameters.product}}` }}'
+            when: '{{ `{{workflow.status}}` }} != Succeeded'

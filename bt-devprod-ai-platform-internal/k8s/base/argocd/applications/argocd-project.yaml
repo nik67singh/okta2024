@@ -1,0 +1,46 @@
+---
+# =============================================================================
+# Application: argocd-project
+# =============================================================================
+# GitOps-manages the ai-platform-internal AppProject definition.
+# Must use project: default since it manages the project itself.
+#
+# Mirrors external: k8s/base/argocd/applications/argocd-project.yaml
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-project
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    app.kubernetes.io/name: argocd-project
+    app.kubernetes.io/component: argocd-config
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/argocd
+    directory:
+      include: project.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

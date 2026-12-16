@@ -1,0 +1,151 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: litellm-db-migration
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: db-migration
+    app.kubernetes.io/version: v1.103.2
+  annotations:
+    # Sync (not PreSync): first install has no Secret yet. PreSync would run
+    # before ExternalSecrets (wave -2) and fail the whole app. Wave -1 is after
+    # ESO creates litellm-secrets and before the Deployment (wave 0).
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: '-1'
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: db-migration
+        app.kubernetes.io/version: v1.103.2
+      annotations:
+        sidecar.istio.io/inject: 'false'
+    spec:
+      serviceAccountName: litellm-sa
+      securityContext:
+        fsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      restartPolicy: OnFailure
+      priorityClassName: agents-platform-standard
+      containers:
+        - name: prisma-migration
+          image: REPLACE_ECR_REGISTRY/litellm:v1.103.2
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: [ALL]
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -euo pipefail
+              echo "Generating RDS IAM auth token..."
+              TOKEN=$(python3 -c "
+              import boto3, urllib.parse, os
+              c = boto3.client('rds', region_name=os.environ['AWS_REGION_NAME'])
+              t = c.generate_db_auth_token(
+                  DBHostname=os.environ['DATABASE_HOST'],
+                  Port=int(os.environ['DATABASE_PORT']),
+                  DBUsername=os.environ['DATABASE_USER']
+              )
+              print(urllib.parse.quote(t, safe=''), end='')
+              ")
+              export DATABASE_URL="postgresql://${DATABASE_USER}:${TOKEN}@${DATABASE_HOST}:${DATABASE_PORT}/${DATABASE_NAME}?sslmode=require"
+              echo "Preparing jwt_issuer column for LiteLLM 1.103.2 (before prisma db push)..."
+              python3 - <<'PY'
+              import os
+              try:
+                  import psycopg2 as pg
+              except ImportError:
+                  import psycopg as pg
+              conn = pg.connect(os.environ["DATABASE_URL"])
+              conn.autocommit = False
+              cur = conn.cursor()
+              cur.execute("SET LOCAL lock_timeout = '15s'")
+              cur.execute("SET LOCAL statement_timeout = '60s'")
+              cur.execute("""
+              DO $jwt_issuer$
+              BEGIN
+                IF to_regclass('"LiteLLM_JWTKeyMapping"') IS NOT NULL THEN
+                  ALTER TABLE "LiteLLM_JWTKeyMapping"
+                    ADD COLUMN IF NOT EXISTS jwt_issuer TEXT NOT NULL DEFAULT '';
+                  CREATE UNIQUE INDEX IF NOT EXISTS
+                    "LiteLLM_JWTKeyMapping_jwt_issuer_jwt_claim_name_jwt_claim_v_key"
+                    ON "LiteLLM_JWTKeyMapping" (jwt_issuer, jwt_claim_name, jwt_claim_value);
+                END IF;
+              END
+              $jwt_issuer$;
+              """)
+              conn.commit()
+              cur.close()
+              conn.close()
+              print("jwt_issuer prep complete")
+              PY
+              echo "Syncing database schema from /app/schema.prisma..."
+              prisma db push --schema /app/schema.prisma --skip-generate
+              echo "Database schema sync completed successfully"
+          env:
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_name
+            - name: DISABLE_SCHEMA_UPDATE
+              value: 'false'
+            - name: LITELLM_MIGRATION_DIR
+              value: /tmp
+            - name: AWS_REGION_NAME
+              value: us-west-2
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: prisma-cache
+              mountPath: /app/.cache
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: prisma-cache
+          emptyDir: {}

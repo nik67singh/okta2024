@@ -1,0 +1,126 @@
+[
+  {
+    "test_id": "oars_technical_difficulty",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Technical Difficulty",
+    "prompt": "I keep getting Okta Alignment Review tasks assigned to me that are impossible to interact with, and I receive a Workday system error when trying to view my team's Methods and Targets.",
+    "expected_keywords": ["alignment review", "error", "methods and targets"]
+  },
+  {
+    "test_id": "oars_feedback",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Feedback",
+    "prompt": "I accidentally submitted peer feedback about the wrong individual; can you please rescind the feedback I provided for my colleague so I can submit a new evaluation?",
+    "expected_keywords": ["feedback", "rescind", "evaluation"]
+  },
+  {
+    "test_id": "oars_self_review",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Self Review",
+    "prompt": "I missed the 5pm PT deadline; can you please send my Okta Alignment Review self-assessment task back to my Workday inbox so I can edit and submit my responses?",
+    "expected_keywords": ["self-assessment", "deadline", "send back"]
+  },
+  {
+    "test_id": "oars_manager_review",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Manager Review",
+    "prompt": "Due to a recent reorganization, I need to reassign the Workday manager review task for my direct report to their previous manager for completion.",
+    "expected_keywords": ["manager review", "reassign", "reorganization"]
+  },
+  {
+    "test_id": "oars_acknowledgement_send_back",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Acknowledgement Task Send Back",
+    "prompt": "Is it possible to have my Okta Alignment Review acknowledgement task sent back to me because I accidentally clicked submit before adding my final comments?",
+    "expected_keywords": ["acknowledgement", "send back", "accidentally"]
+  },
+  {
+    "test_id": "oars_calibrations",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Calibrations",
+    "prompt": "How do I advance the performance calibration tasks for my team in Workday now that our leadership calibration discussions are completely finalized?",
+    "expected_keywords": ["calibration", "advance", "finalized"]
+  },
+  {
+    "test_id": "oars_timeline_inquiry",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "OARs Timeline Inquiry",
+    "prompt": "When is the exact deadline for employees to officially acknowledge and sign their H2 Okta Alignment Reviews in the Workday portal?",
+    "expected_keywords": ["deadline", "acknowledge", "H2"]
+  },
+  {
+    "test_id": "oars_promotion_nomination",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "Promotion Nomination",
+    "prompt": "Where can I find the official Workday form link and documentation required to submit a promotion nomination for a member of my organization?",
+    "expected_keywords": ["promotion", "nomination", "form"]
+  },
+  {
+    "test_id": "okta_university_compliance_training",
+    "subcategory": "Okta University Inquiry",
+    "name": "Compliance Training",
+    "prompt": "I completed the mandatory U.S. Public Sector Security Awareness training, but the course is still showing as past due on my Cornerstone transcript.",
+    "expected_keywords": ["security awareness", "past due", "Cornerstone"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "okta_university_trainings_workshops",
+    "subcategory": "Okta University Inquiry",
+    "name": "Trainings & Workshops",
+    "prompt": "Could you please send the calendar invites with the Zoom details for the upcoming Behavioral Interview Training cohort to the enrolled participants?",
+    "expected_keywords": ["calendar invites", "Behavioral Interview Training", "Zoom"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "okta_university_technical_difficulty",
+    "subcategory": "Okta University Inquiry",
+    "name": "Technical Difficulty",
+    "prompt": "I am getting a blank screen and an Invalid EdgeAuth token error when trying to launch the Annual Data Privacy Training in the Cornerstone Learning Portal.",
+    "expected_keywords": ["blank screen", "EdgeAuth", "Data Privacy Training"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "okta_university_connect_to_lead",
+    "subcategory": "Okta University Inquiry",
+    "name": "Connect to Lead",
+    "prompt": "What are the prerequisites and steps for enrolling a newly promoted manager into the Connect to Lead management training program?",
+    "expected_keywords": ["Connect to Lead", "prerequisites", "manager"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "okta_university_elevate_leadership",
+    "subcategory": "Okta University Inquiry",
+    "name": "Elevate Leadership Experience",
+    "prompt": "How can I nominate a senior director on my team to participate in the upcoming Elevate Leadership Experience cohort?",
+    "expected_keywords": ["Elevate Leadership", "nominate", "senior director"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "okta_voice_survey_access",
+    "subcategory": "Okta Voice Inquiry",
+    "name": "Survey Access Request",
+    "prompt": "I received an email about the Okta Voice survey, but the link tells me I do not have permission; how do I request access to participate?",
+    "expected_keywords": ["Okta Voice", "permission", "access"]
+  },
+  {
+    "test_id": "okta_voice_results_reports",
+    "subcategory": "Okta Voice Inquiry",
+    "name": "Survey Results & Reports Inquiry",
+    "prompt": "Where can department leaders view the aggregated employee feedback reports and results from the recent Okta Voice engagement survey?",
+    "expected_keywords": ["results", "reports", "Okta Voice"]
+  },
+  {
+    "test_id": "okta_voice_retake_request",
+    "subcategory": "Okta Voice Inquiry",
+    "name": "Survey Retake Request",
+    "prompt": "I accidentally submitted incomplete answers on the Okta Voice survey; is there a way to request a retake to fix my responses?",
+    "expected_keywords": ["retake", "incomplete", "Okta Voice"]
+  },
+  {
+    "test_id": "okta_voice_submission_confirmation",
+    "subcategory": "Okta Voice Inquiry",
+    "name": "Survey Submission Confirmation",
+    "prompt": "How can I verify that my confidential responses for the Okta Voice survey were successfully submitted and recorded in the system?",
+    "expected_keywords": ["verify", "submitted", "Okta Voice"]
+  }
+]

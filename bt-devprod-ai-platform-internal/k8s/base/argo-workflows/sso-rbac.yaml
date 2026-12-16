@@ -1,0 +1,201 @@
+---
+# =============================================================================
+# ARGO WORKFLOWS SSO — OKTA CREDENTIALS EXTERNAL SECRET
+# =============================================================================
+# Syncs Okta OIDC client credentials from Secrets Manager into a K8s Secret
+# consumed by the Argo Workflows server's sso.clientId / sso.clientSecret
+# references in values.yaml.
+#
+# SM secret:  ai-platform-internal-tooling/argo-workflows/okta-credentials
+# SM shape:   JSON with keys clientID + clientSecret
+#
+# Mirrors external: ai-platform-external-tooling/argo-workflows/okta-credentials
+# =============================================================================
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: argo-workflows-okta-secret
+  namespace: argo-workflows
+  labels:
+    app.kubernetes.io/name: argo-workflows
+    app.kubernetes.io/component: server
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: argo-workflows-okta-secret
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        clientID: "{{ .client_id }}"
+        clientSecret: "{{ .client_secret }}"
+  dataFrom:
+    - extract:
+        key: ai-platform-internal-tooling/argo-workflows/okta-credentials
+---
+# =============================================================================
+# SSO RBAC SERVICE ACCOUNTS
+# =============================================================================
+# All authenticated SSO users get admin access (internal ops tool, no groups).
+# - argo-admin (precedence 2): any authenticated user → Full admin access
+# - argo-user (precedence 1): unreachable, kept for future group-based rules
+# - argo-ro (precedence 0, rule: "true"): unreachable fallback
+#
+# Note: argo-admin is also created by Helm (values.yaml) with precedence "1".
+# This manifest has precedence "2" to override Helm's definition for SSO RBAC.
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-admin
+  namespace: argo-workflows
+  annotations:
+    workflows.argoproj.io/rbac-rule: "true"
+    workflows.argoproj.io/rbac-rule-precedence: "2"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-user
+  namespace: argo-workflows
+  annotations:
+    workflows.argoproj.io/rbac-rule: "false"
+    workflows.argoproj.io/rbac-rule-precedence: "1"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-ro
+  namespace: argo-workflows
+  annotations:
+    workflows.argoproj.io/rbac-rule: "true"
+    workflows.argoproj.io/rbac-rule-precedence: "0"
+---
+# =============================================================================
+# SERVICE ACCOUNT TOKEN SECRETS (K8s 1.24+ long-lived tokens for SSO RBAC)
+# =============================================================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-admin.service-account-token
+  namespace: argo-workflows
+  annotations:
+    kubernetes.io/service-account.name: argo-admin
+type: kubernetes.io/service-account-token
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-user.service-account-token
+  namespace: argo-workflows
+  annotations:
+    kubernetes.io/service-account.name: argo-user
+type: kubernetes.io/service-account-token
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argo-ro.service-account-token
+  namespace: argo-workflows
+  annotations:
+    kubernetes.io/service-account.name: argo-ro
+type: kubernetes.io/service-account-token
+---
+# =============================================================================
+# RBAC — CLUSTER ROLES
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-workflows-user
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, watch, list, create, update]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create]
+  - apiGroups: [""]
+    resources: [pods, pods/exec, pods/log]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [watch, create, patch]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [get, list, watch]
+  - apiGroups: [argoproj.io]
+    resources:
+      - eventsources
+      - sensors
+      - workflows
+      - workfloweventbindings
+      - workflowtemplates
+      - clusterworkflowtemplates
+      - cronworkflows
+      - cronworkflows/finalizers
+    verbs: [create, get, list, watch, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-workflows-ro
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, watch, list]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods, pods/exec, pods/log]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [watch]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [get, list, watch]
+  - apiGroups: [argoproj.io]
+    resources:
+      - eventsources
+      - sensors
+      - workflows
+      - workfloweventbindings
+      - workflowtemplates
+      - clusterworkflowtemplates
+      - cronworkflows
+      - cronworkflows/finalizers
+    verbs: [get, list]
+---
+# =============================================================================
+# RBAC — CLUSTER ROLE BINDINGS
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-user-access
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-workflows-user
+subjects:
+  - kind: ServiceAccount
+    name: argo-user
+    namespace: argo-workflows
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-ro-access
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-workflows-ro
+subjects:
+  - kind: ServiceAccount
+    name: argo-ro
+    namespace: argo-workflows

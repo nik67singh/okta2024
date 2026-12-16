@@ -1,0 +1,2242 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>DevOps Transition Guide — okta-one</title><style>body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:1000px;margin:auto;line-height:1.45;padding:0 16px}
+pre{background:#f4f5f7;padding:10px;font-family:Menlo,monospace;font-size:12px;white-space:pre-wrap}
+code{font-family:Menlo,monospace;background:#f4f5f7}
+table{border-collapse:collapse}td,th{border:1px solid #c1c7d0;padding:4px 8px;vertical-align:top}
+th{background:#f4f5f7}blockquote{border-left:4px solid #4c9aff;background:#deebff;margin:0;padding:6px 12px}
+details{border:1px solid #c1c7d0;padding:6px 10px;margin:8px 0}summary{cursor:pointer;font-weight:600}</style></head><body><h1 id="devops-transition-guide-kubernetes-argocd-awsterraform-via-okta-one">DevOps Transition Guide — Kubernetes, ArgoCD, AWS/Terraform via okta-one</h1>
+<blockquote>
+<p><strong>What this is:</strong> a 4-week, hands-on path into DevOps work on our internal AI agent platform. It's taught through the
+real <strong>okta-one</strong> deployment, and every concept points at the file that implements it.</p>
+<p><strong>Built from</strong> (as of 2026-10-09):
+- <code>atko-bt/bt-devprod-ai-platform-internal</code>, branch <code>feature/okta-one-bootstrap</code>
+- <code>atko-bt/okta-one</code>, branch <code>main</code>
+- <code>atko-bt/bt-sre-platform-pipeline</code>, branch <code>main</code>
+- <code>atko-bt/bt-sre-platform-service-catalog</code>, branch <code>main</code></p>
+<p><strong>Pace:</strong> about 8–10 hours a week for 4 weeks.</p>
+</blockquote>
+<hr />
+<h2 id="contents">Contents</h2>
+<ul>
+<li><a href="#how-to-use-this-guide">How to use this guide</a></li>
+<li><a href="#the-big-picture-one-commits-journey">The big picture: one commit's journey</a></li>
+<li><a href="#who-owns-what">Who owns what</a></li>
+<li><a href="#repos-clusters-and-accounts">Repos, clusters and accounts</a></li>
+<li><a href="#docs-that-are-out-of-date-read-before-you-start">Docs that are out of date</a></li>
+<li><a href="#4-week-plan">4-week plan</a></li>
+<li><a href="#module-0--access-and-tools-week-1-3h">Module 0 — Access and tools</a></li>
+<li><a href="#module-1--kubernetes-through-okta-one-weeks-12-12h">Module 1 — Kubernetes through okta-one</a></li>
+<li><a href="#module-2--gitops-with-argocd-and-the-argo-family-weeks-23-12h">Module 2 — GitOps with ArgoCD and the Argo family</a></li>
+<li><a href="#module-3--aws-and-terraform-behind-okta-one-weeks-34-12h">Module 3 — AWS and Terraform behind okta-one</a></li>
+<li><a href="#module-4--capstone-trace-and-triage-week-4-5h">Module 4 — Capstone: trace and triage</a></li>
+<li><a href="#appendix-a--glossary">Appendix A — Glossary</a></li>
+<li><a href="#appendix-b--read-only-command-cheat-sheet">Appendix B — Read-only command cheat-sheet</a></li>
+<li><a href="#appendix-c--link-index">Appendix C — Link index</a></li>
+</ul>
+<hr />
+<h2 id="how-to-use-this-guide">How to use this guide</h2>
+<p>Every concept is taught in the same four steps:</p>
+<ol>
+<li><strong>Concept:</strong> plain English, plus a Java, Selenium or pytest analogy where one helps.</li>
+<li><strong>Where it lives in okta-one:</strong> a link to the real file and a short excerpt.</li>
+<li><strong>Exercise:</strong> always read-only. Every exercise has a <strong>"no access yet"</strong> path that only needs GitHub.</li>
+<li><strong>Self-check:</strong> a few questions, with answers at the end of each module.</li>
+</ol>
+<p><strong>Golden rule:</strong> nothing you run against a shared cluster or AWS account should change anything. On this platform,
+changes reach clusters only through <strong>git</strong> (GitOps, Module 2) or through <strong>SRE's Terraform pipeline</strong> (Module 3).
+There's no "kubectl write" path from a laptop, by design.</p>
+<blockquote>
+<p>⛔ <strong>Never run these against shared clusters or accounts</strong>
+- <code>kubectl apply / edit / patch / delete / annotate / scale / rollout restart</code>
+- <code>kubectl argo rollouts promote / abort / undo</code>, and the ArgoCD UI <strong>Sync</strong>, <strong>Delete</strong> or <strong>Rollback</strong> buttons
+- <code>argo submit / resubmit / retry / stop</code>
+- <code>terraform plan</code>, <code>apply</code> or <code>destroy</code> inside the SRE repos with their real backends. Even <code>plan</code> takes the shared state lock.
+- <code>aws secretsmanager get-secret-value</code> and <code>kubectl get secret -o yaml</code>. Both reveal secrets.</p>
+<p><strong>Why:</strong> git is the source of truth. ArgoCD's <code>selfHeal</code> reverts manual edits anyway, so a manual change only
+causes confusion or an incident.</p>
+</blockquote>
+<hr />
+<h2 id="the-big-picture-one-commits-journey">The big picture: one commit's journey</h2>
+<p>This is the whole guide in one picture. By week 4 you should be able to explain every line of it.</p>
+<pre><code class="language-text">You merge a PR into atko-bt/okta-one (branch main)
+   │  GitHub App webhook
+   ▼
+TOOLING cluster  platform-pipeline-eks-cluster-tooling        (AWS account 414348678967)
+   │  Argo Events    : EventSource &quot;github&quot; → EventBus (NATS JetStream) → Sensor &quot;okta-one-branch-push&quot;
+   │  Argo Workflows : agents-pipeline-push-router → agents-pipeline-deploy (a DAG of container steps)
+   │                   kaniko builds the image → pushes ECR  okta-one/api:&lt;git-sha&gt;   (account 814562774165)
+   │  Image Updater  : sees the new tag → sets image.tag on the ArgoCD Application &quot;okta-one-api&quot;
+   │  ArgoCD &quot;argocd-dev&quot; sub-instance : renders Helm chart &quot;ai-agent&quot; → applies it to the remote cluster
+   ▼
+DEV cluster  platform-pipeline-eks-cluster-dev                (AWS account 814562774165)
+   │  namespace okta-one : Rollout okta-one-api → ReplicaSet → Pods (app + istio-proxy + sidecars)
+   │  Argo Rollouts swaps old pods for new · Istio routes https://one.dev.atko.ai
+   ▼
+Pipeline step &quot;postsync-hook&quot; runs the SDET regression suite against dev   ← your team's tests
+
+Underneath all of it: VPC, EKS, IAM, ECR, Aurora, Secrets Manager — created by SRE Terraform
+(bt-sre-platform-pipeline + bt-sre-platform-service-catalog)
+</code></pre>
+<hr />
+<h2 id="who-owns-what">Who owns what</h2>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Owner</th>
+<th>Repo</th>
+<th>Tooling</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AWS accounts, VPC, subnets, Transit Gateway</td>
+<td>SRE</td>
+<td>Account-vending repo (not covered here; consumed as inputs)</td>
+<td>Terraform</td>
+</tr>
+<tr>
+<td>EKS clusters, node IAM, Karpenter IAM, KMS, EKS access entries, controller Pod Identity</td>
+<td>SRE</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline">bt-sre-platform-pipeline</a></td>
+<td>Terraform</td>
+</tr>
+<tr>
+<td>okta-one's own AWS resources: ECR repos, app IAM roles and Pod Identity, Aurora, Secrets Manager, DNS/ACM</td>
+<td>SRE</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog">bt-sre-platform-service-catalog</a></td>
+<td>Terraform</td>
+</tr>
+<tr>
+<td>Cluster add-ons: Istio, External Secrets Operator, Kyverno, Karpenter NodePools, AWS LB controller</td>
+<td>SRE</td>
+<td>bt-sre-platform-pipeline (<code>k8s/</code> and <code>scripts/</code>)</td>
+<td>Helm / kubectl</td>
+</tr>
+<tr>
+<td>ArgoCD, Argo Workflows/Events/Rollouts, Image Updater, shared Helm charts, <code>products.yaml</code></td>
+<td><strong>DevProd (our team)</strong></td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap">bt-devprod-ai-platform-internal</a></td>
+<td>Helm, Kustomize, ArgoCD</td>
+</tr>
+<tr>
+<td>okta-one's service list and per-service config</td>
+<td>okta-one team</td>
+<td><a href="https://github.com/atko-bt/okta-one/blob/main/cicd/ci.yaml">okta-one/cicd/ci.yaml</a></td>
+<td>YAML</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Key takeaway:</strong> DevProd (us) owns <em>how things are deployed</em> (Kubernetes and Argo). SRE owns <em>the AWS infrastructure
+they run on</em> (Terraform). Module 3 covers both: reading SRE's Terraform, and practising Terraform yourself.</p>
+<hr />
+<h2 id="repos-clusters-and-accounts">Repos, clusters and accounts</h2>
+<h3 id="which-branch-to-read">Which branch to read</h3>
+<table>
+<thead>
+<tr>
+<th>Repo</th>
+<th>Branch</th>
+<th>Why that branch</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bt-devprod-ai-platform-internal</td>
+<td><code>feature/okta-one-bootstrap</code></td>
+<td>ArgoCD syncs from this branch, not <code>main</code>, during the buildout</td>
+</tr>
+<tr>
+<td>okta-one</td>
+<td><code>main</code></td>
+<td>The platform reads <code>cicd/ci.yaml</code> from <code>main</code>. Your local <code>develop</code> checkout is months behind, so use GitHub.</td>
+</tr>
+<tr>
+<td>bt-sre-platform-pipeline</td>
+<td><code>main</code></td>
+<td>Terraform: cluster level</td>
+</tr>
+<tr>
+<td>bt-sre-platform-service-catalog</td>
+<td><code>main</code></td>
+<td>Terraform: okta-one's own AWS resources</td>
+</tr>
+</tbody>
+</table>
+<h3 id="clusters">Clusters</h3>
+<table>
+<thead>
+<tr>
+<th>Cluster</th>
+<th>AWS account</th>
+<th>AWS profile name</th>
+<th>What runs there</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>platform-pipeline-eks-cluster-tooling</code></td>
+<td>414348678967</td>
+<td><code>okta-bt-bt-sre-platform-tooling</code></td>
+<td>ArgoCD (<code>argocd-dev</code>, <code>argocd-uat</code>, <code>argocd-prod</code>), Argo Workflows, Argo Events, Image Updater, appset-plugin</td>
+</tr>
+<tr>
+<td><code>platform-pipeline-eks-cluster-dev</code></td>
+<td>814562774165</td>
+<td><code>okta-bt-bt-sre-platform-dev</code></td>
+<td>okta-one dev (namespace <code>okta-one</code>) → <code>https://one.dev.atko.ai</code></td>
+</tr>
+<tr>
+<td><code>platform-pipeline-eks-cluster-uat</code></td>
+<td>814562774165 (same account as dev)</td>
+<td><code>okta-bt-bt-sre-platform-dev</code></td>
+<td>okta-one UAT → <code>https://one.uat.atko.ai</code></td>
+</tr>
+<tr>
+<td><code>platform-pipeline-eks-cluster-prod</code></td>
+<td>334360387253</td>
+<td><code>okta-bt-bt-sre-platform-prod</code></td>
+<td>okta-one prod → <code>https://one.atko.ai</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>ℹ️ <strong>Internal vs external platform.</strong> okta-one runs on the <strong>internal</strong> platform (<code>*.atko.ai</code>). There is a sister
+<strong>external</strong> platform (<code>*.agents.okta.com</code>, repo <code>litellm-infra-external</code>) with the same design in different AWS accounts.
+The Argo Workflows UI you can already open, <code>workflows.agents.okta.com</code>, is the external one. It's still useful for learning,
+because it runs the same kind of pipeline templates.</p>
+</blockquote>
+<hr />
+<h2 id="docs-that-are-out-of-date-read-before-you-start">Docs that are out of date (read before you start)</h2>
+<blockquote>
+<p>⚠️ Some repo docs describe the <em>intended</em> design, not what the code does today. This guide follows the <strong>code</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>The doc says</th>
+<th>What the code actually does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"The agent deploys via LangSmith PATCH"</td>
+<td><code>agent</code> is a normal <code>ai-agent</code> Helm Rollout, plus a generated <code>okta-one-agent-queue</code>. LangSmith is only used for tracing.</td>
+</tr>
+<tr>
+<td>"Canary 25%/2h in UAT, 10%/24h in prod, auto-abort on bad metrics"</td>
+<td>The appset-plugin default is <code>setWeight: 100</code> for dev, UAT and prod, and <code>analysis.enabled: false</code>. Rollouts go all at once, with <strong>no automatic rollback</strong>.</td>
+</tr>
+<tr>
+<td>"Prod is a manual ArgoCD sync"</td>
+<td>Prod services auto-sync too. The human gate is <strong>cutting the <code>vX.Y.Z</code> tag</strong>.</td>
+</tr>
+<tr>
+<td>"Image Updater commits the new tag to git" / "the pipeline updates versions.yaml"</td>
+<td>Image Updater patches the <code>image.tag</code> Helm parameter on the <strong>live Application</strong>, in the cluster. <code>versions.yaml</code> only holds bootstrap pins.</td>
+</tr>
+<tr>
+<td><code>okta-one/infra/</code> in the okta-one repo</td>
+<td>A legacy alpha setup (different AWS account, plain Deployment, secrets made by hand). Use it only as a "simple version" to compare against.</td>
+</tr>
+<tr>
+<td>A few runbook commands</td>
+<td>The appset-plugin runs in namespace <code>appset-plugin</code>, not <code>argocd</code>. The wait-for-sync timeout is 300s, not 120s. The Image Updater CR is now annotation-driven.</td>
+</tr>
+</tbody>
+</table>
+</blockquote>
+<hr />
+<h2 id="4-week-plan">4-week plan</h2>
+<h3 id="week-1-9h">Week 1 (~9h)</h3>
+<ul>
+<li>[ ] Read this page and send the access requests on day 1 (they can take a while)</li>
+<li>[ ] Module 0 (access and tools)</li>
+<li>[ ] Module 1, sections 1.0–1.5 (namespace → scaling)</li>
+<li>[ ] 30-minute tour of <code>workflows.agents.okta.com</code> (guided version in Module 2, exercise 2.8)</li>
+</ul>
+<h3 id="week-2-9h">Week 2 (~9h)</h3>
+<ul>
+<li>[ ] Module 1, sections 1.6–1.10, including the <code>helm template</code> exercise</li>
+<li>[ ] kubectl drill on dev (if your access has landed)</li>
+<li>[ ] Module 2, stops 2.1–2.5 (GitOps, Application, app-of-apps, sub-instances, AppProject)</li>
+</ul>
+<h3 id="week-3-9h">Week 3 (~9h)</h3>
+<ul>
+<li>[ ] Module 2, stops 2.6–2.10 (ApplicationSet, sync, CI, CD, promotion) and the 5 runbooks</li>
+<li>[ ] Module 3 Part A, sections 3.1–3.4 (Terraform basics, layering, state, AWS concept map)</li>
+</ul>
+<h3 id="week-4-9h">Week 4 (~9h)</h3>
+<ul>
+<li>[ ] Module 3 Part A, sections 3.5–3.8, plus the AWS CLI tour</li>
+<li>[ ] Module 3 Part B: the Terraform lab (plan → apply → change → destroy)</li>
+<li>[ ] Module 4 capstones; book a shadowing session with the DevProd owner</li>
+</ul>
+<hr />
+<h2 id="module-0-access-and-tools-week-1-3h">Module 0 — Access and tools (Week 1, ~3h)</h2>
+<h3 id="what-you-have-today-checked-on-your-laptop-2026-10-09">What you have today (checked on your laptop, 2026-10-09)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>kubectl v1.36.1</td>
+<td>✅ installed</td>
+<td>Ready to use</td>
+</tr>
+<tr>
+<td>kubectl contexts</td>
+<td>❌ none</td>
+<td>You can't reach any cluster yet (<code>kubectl config get-contexts</code> is empty)</td>
+</tr>
+<tr>
+<td>AWS profiles for 414348678967 / 814562774165</td>
+<td>❌ none</td>
+<td>Needed for both kubectl and the AWS CLI</td>
+</tr>
+<tr>
+<td>helm, argocd, argo, kubectl-argo-rollouts, k9s</td>
+<td>⚠️ missing</td>
+<td>Install them (below)</td>
+</tr>
+<tr>
+<td>terraform v1.16.3</td>
+<td>✅ installed</td>
+<td>Ready for Module 3 Part B</td>
+</tr>
+<tr>
+<td>PowerUser on <code>okta-bt-ia-devprod-cicd</code> (020125249763)</td>
+<td>✅ have</td>
+<td>Possible Terraform practice account (Module 3 Part B). <strong>Check with your manager first.</strong></td>
+</tr>
+<tr>
+<td><code>workflows.agents.okta.com</code></td>
+<td>✅ have</td>
+<td>External sister platform. Good for an Argo Workflows UI tour now.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="access-to-request">Access to request</h3>
+<ul>
+<li>[ ] AWS SSO <strong>DeveloperReadOnly</strong> on dev/UAT account 814562774165 (later also prod 334360387253)</li>
+<li>[ ] AWS SSO on tooling account 414348678967 (read-only is enough for learning)</li>
+<li>[ ] Okta SSO for the ArgoCD UIs <code>argo.dev.atko.ai</code> / <code>argo.uat.atko.ai</code> and the Workflows UI <code>workflows.atko.ai</code></li>
+<li>[ ] Corporate VPN. The EKS API endpoints are private-only and reached over the Transit Gateway.</li>
+</ul>
+<blockquote>
+<p>⚠️ <strong>I'm not sure of the exact request process.</strong> The platform README says <em>"DevProd holds DeveloperReadOnly on
+dev/UAT/prod workload clusters and power user on tooling"</em>, so there is an existing DevProd group that grants these roles.
+Ask your manager or the DevProd lead which Okta group or access-request form adds you to it.</p>
+</blockquote>
+<p>Once you're granted read-only, you'll be able to view the cluster but not change it. That's set in SRE's Terraform
+(<a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/access-entries.tf">access-entries.tf</a>), which maps the
+DeveloperReadOnly SSO role to the AWS-managed <code>AmazonEKSViewPolicy</code>. You'll read that file again in Module 3.</p>
+<h3 id="set-up-aws-profiles-once-access-is-granted">Set up AWS profiles (once access is granted)</h3>
+<p>The interactive wizard is the easiest route. Its account and role picker also shows you exactly what access you have.</p>
+<pre><code class="language-bash">aws configure sso
+# Pick account 814562774165 + role DeveloperReadOnly → name the profile: okta-bt-bt-sre-platform-dev
+# Run it again for 414348678967                     → name the profile: okta-bt-bt-sre-platform-tooling
+</code></pre>
+<p>The result in <code>~/.aws/config</code> should look roughly like this. Reuse the <code>sso_session</code> you already use for <code>okta-bt-ia-devprod-cicd</code>.</p>
+<pre><code class="language-ini">[profile okta-bt-bt-sre-platform-dev]
+sso_session    = YOUR_EXISTING_SSO_SESSION
+sso_account_id = 814562774165
+sso_role_name  = DeveloperReadOnly
+region         = us-west-2
+</code></pre>
+<h3 id="connect-kubectl">Connect kubectl</h3>
+<pre><code class="language-bash">aws sso login --profile okta-bt-bt-sre-platform-dev
+
+aws eks update-kubeconfig --region us-west-2 \
+  --name platform-pipeline-eks-cluster-dev     --profile okta-bt-bt-sre-platform-dev
+aws eks update-kubeconfig --region us-west-2 \
+  --name platform-pipeline-eks-cluster-tooling --profile okta-bt-bt-sre-platform-tooling
+
+# Every command in this guide uses these two variables — put them in ~/.zshrc
+export DEV_CTX=arn:aws:eks:us-west-2:814562774165:cluster/platform-pipeline-eks-cluster-dev
+export TOOLING_CTX=arn:aws:eks:us-west-2:414348678967:cluster/platform-pipeline-eks-cluster-tooling
+</code></pre>
+<ul>
+<li><strong>Why no <code>--alias</code>:</strong> SRE's repo notes that aliased contexts cause TLS handshake timeouts against the private EKS
+  endpoint. Keep the default ARN-named contexts. (The repo docs mention aliases like <code>k-int-dev</code>; those are someone's
+  personal shell setup, not something you have.)</li>
+<li><strong>Why always pass <code>--context</code>:</strong> it removes any chance of running a command against the wrong cluster. The
+  platform docs make the same rule.</li>
+</ul>
+<h3 id="does-my-access-work-checklist">"Does my access work?" checklist</h3>
+<pre><code class="language-bash">aws sts get-caller-identity --profile okta-bt-bt-sre-platform-dev   # shows your DeveloperReadOnly role
+kubectl config get-contexts                                         # both ARN contexts listed
+kubectl --context $DEV_CTX get namespace okta-one                   # STATUS: Active
+kubectl --context $DEV_CTX auth can-i --list -n okta-one            # mostly get / list / watch
+kubectl --context $DEV_CTX auth can-i delete pods -n okta-one       # expect: no
+</code></pre>
+<h3 id="install-the-tools">Install the tools</h3>
+<pre><code class="language-bash">brew install helm argocd argo k9s
+brew install argoproj/tap/kubectl-argo-rollouts   # Argo Rollouts kubectl plugin
+</code></pre>
+<p><code>k9s</code> is an optional terminal UI that's handy for browsing a cluster. Use it read-only, the same as kubectl.</p>
+<hr />
+<h2 id="module-1-kubernetes-through-okta-one-weeks-12-12h">Module 1 — Kubernetes through okta-one (Weeks 1–2, ~12h)</h2>
+<p><strong>Why this order:</strong> ArgoCD creates okta-one's objects in a fixed order, using <em>sync waves</em>: lower numbers go first.
+This module teaches the objects in that same order, so the learning path matches the order they appear in the cluster.</p>
+<pre><code class="language-text">wave -5  Migration Jobs (PreSync hook)        → 1.8
+wave -3  Namespace, SecretStore               → 1.1, 1.4
+wave -2  LimitRange, ResourceQuota, ExternalSecret → 1.1, 1.4, 1.5
+wave -1  NetworkPolicy, PeerAuthentication, ServiceAccount → 1.1, 1.4
+wave  1  Service                              → 1.3
+wave  2  VirtualService, PodDisruptionBudget  → 1.5, 1.9
+wave  3  Rollout (→ ReplicaSet → Pods)        → 1.2
+wave  4  HorizontalPodAutoscaler              → 1.5
+</code></pre>
+<h3 id="10-where-okta-ones-config-comes-from-two-files">1.0 Where okta-one's config comes from (two files)</h3>
+<p><strong>Concept.</strong> All the Kubernetes YAML okta-one gets comes from <strong>two small files</strong>. A <em>generator</em> (the appset-plugin,
+Module 2) reads them, and shared Helm charts turn them into Kubernetes objects. It's like a data-driven test: one
+generic test method (the chart) plus a data provider (these files) produces many concrete tests.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Lives in</th>
+<th>Says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/products.yaml">products.yaml</a></td>
+<td>Platform repo</td>
+<td>"okta-one exists": namespace, AWS accounts, secrets prefix, quotas, node pool</td>
+</tr>
+<tr>
+<td><a href="https://github.com/atko-bt/okta-one/blob/main/cicd/ci.yaml">cicd/ci.yaml</a></td>
+<td>okta-one repo</td>
+<td>"okta-one has these services": api, frontend, agent, migrations, each with port, env vars, replicas</td>
+</tr>
+</tbody>
+</table>
+<p>Excerpt from <code>products.yaml</code> (comments removed):</p>
+<pre><code class="language-yaml">  - slug: okta-one
+    repo: atko-bt/okta-one
+    namespace: okta-one
+    publicSubdomain:
+      - one
+    nonprodAccountId: &quot;814562774165&quot;   # dev + UAT clusters live here
+    prodAccountId: &quot;334360387253&quot;      # prod cluster lives here
+    secretsPrefix: okta-one
+    nodePool: ai-agents
+    quotas:
+      dev:
+        requests: { cpu: &quot;50&quot;, memory: 288Gi }
+        limits:   { cpu: &quot;320&quot;, memory: 512Gi }
+        pods: &quot;150&quot;
+</code></pre>
+<p>Excerpt from <code>okta-one/cicd/ci.yaml</code> (api service, trimmed):</p>
+<pre><code class="language-yaml">services:
+  - name: api
+    type: service
+    helmChart: ai-agent          # ← which shared chart renders it
+    port: 8000
+    ingress: true
+    subdomain: api.one
+    env:
+      LOG_LEVEL: INFO
+    envOverrides:
+      dev:
+        ENVIRONMENT: development
+        AWS_SECRET_NAME: &quot;ai-platform-internal/dev/okta-one/api&quot;
+    connections: [db]
+    compute:
+      minReplicas: 2
+      maxReplicas: 5
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Service in ci.yaml</th>
+<th>Helm chart</th>
+<th>Becomes</th>
+<th>Reachable at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>api</code> (FastAPI)</td>
+<td><code>ai-agent</code></td>
+<td>Rollout <code>okta-one-api</code></td>
+<td><code>api.one.dev.atko.ai</code> + in-cluster <code>okta-one-api.okta-one.svc.cluster.local:8000</code></td>
+</tr>
+<tr>
+<td><code>frontend</code> (Next.js)</td>
+<td><code>next-app</code></td>
+<td>Rollout <code>okta-one-frontend</code></td>
+<td><code>one.dev.atko.ai</code></td>
+</tr>
+<tr>
+<td><code>agent</code> (LangGraph)</td>
+<td><code>ai-agent</code></td>
+<td>Rollouts <code>okta-one-agent</code> + <code>okta-one-agent-queue</code></td>
+<td>Mesh-only, in-cluster</td>
+</tr>
+<tr>
+<td><code>migrations</code> (type: job)</td>
+<td><code>migration-job</code></td>
+<td>Jobs <code>okta-one-db-migrations-agent</code> / <code>-middleware</code></td>
+<td>n/a</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Naming rule:</strong> service <code>api</code> → ArgoCD app, Helm release and object names <code>okta-one-api</code> → ECR repo <code>okta-one/api</code> →
+secret <code>ai-platform-internal/&lt;env&gt;/okta-one/api</code>. Once you know this pattern, you can find anything.</p>
+<h3 id="11-namespace-and-guardrails">1.1 Namespace and guardrails</h3>
+<p><strong>Concept.</strong> A <strong>Namespace</strong> is a folder inside the cluster. Names only have to be unique within it, and you can attach
+rules to it. Four kinds of rule are attached to okta-one's namespace:</p>
+<ul>
+<li><strong>LimitRange:</strong> default CPU/memory for any container that doesn't declare its own.</li>
+<li><strong>ResourceQuota:</strong> the total budget for the whole namespace, so one product can't starve its neighbours.</li>
+<li><strong>NetworkPolicy:</strong> a firewall between pods. okta-one starts from <strong>default-deny</strong>, then allows only what it needs.</li>
+<li><strong>PeerAuthentication (Istio):</strong> all pod-to-pod traffic must use mutual TLS (<code>STRICT</code>).</li>
+</ul>
+<p><strong>Where it lives.</strong> One chart, <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates">product-namespace</a>,
+renders these objects for <strong>every</strong> product in <code>products.yaml</code>.
+- <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates/namespace.yaml">namespace.yaml</a>: note the labels. <code>istio-injection: enabled</code> makes Istio add a proxy to every pod.</p>
+<p><code>yaml
+  apiVersion: v1
+  kind: Namespace
+  metadata:
+    name: {{ $namespace }}
+    labels:
+      agents-platform: "true"
+      istio-injection: enabled
+    annotations:
+      argocd.argoproj.io/sync-wave: "-3"</code></p>
+<ul>
+<li><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates/resource-quota.yaml">resource-quota.yaml</a>: reads <code>quotas.&lt;env&gt;</code> straight from products.yaml.</li>
+</ul>
+<p><code>yaml
+  {{- $quotas := index $product.quotas $env }}
+  apiVersion: v1
+  kind: ResourceQuota
+  metadata:
+    name: {{ $namespace }}-quota        # → okta-one-quota
+  spec:
+    hard:
+      requests.cpu: {{ . | quote }}     # → "50" in dev</code></p>
+<ul>
+<li><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates/limit-range.yaml">limit-range.yaml</a>: <code>okta-one-defaults</code>. Default 500m CPU / 512Mi, default request 100m / 128Mi, max 8 CPU / 16Gi.</li>
+<li><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates/network-policy.yaml">network-policy.yaml</a>: rule #1 blocks everything, and about 15 more rules open exact paths (DNS, Istio, monitoring, LiteLLM, databases on 5432/6379, Pod Identity, HTTPS out).</li>
+</ul>
+<p><code>yaml
+  kind: NetworkPolicy
+  metadata:
+    name: default-deny-all
+  spec:
+    podSelector: {}               # {} = every pod in the namespace
+    policyTypes: [Ingress, Egress]</code></p>
+<ul>
+<li><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates/peer-authentication.yaml">peer-authentication.yaml</a>: <code>mode: STRICT</code>.</li>
+</ul>
+<p><strong>Why default-deny exists.</strong> SRE runs <strong>Kyverno</strong>, an admission controller that checks every object before the cluster
+accepts it. Its policies run in <em>Enforce</em> mode:
+- <code>require-network-policy</code>: no pods without a NetworkPolicy.
+- <code>restrict-image-registries</code>: images must come from ECR, <code>public.ecr.aws</code> or <code>ghcr.io</code>.
+- <code>disallow-privileged-containers</code> and <code>disallow-host-namespaces</code>.</p>
+<p>QA analogy: Kyverno is a strict schema validator that runs on every request to the cluster API.</p>
+<p><strong>Exercise.</strong>
+- <em>No access:</em> open <code>network-policy.yaml</code> and list five things okta-one pods <strong>are</strong> allowed to talk to.
+- <em>With access:</em></p>
+<p><code>bash
+  kubectl --context $DEV_CTX get namespace okta-one --show-labels
+  kubectl --context $DEV_CTX -n okta-one get limitrange,resourcequota,networkpolicy,peerauthentication
+  kubectl --context $DEV_CTX -n okta-one describe resourcequota okta-one-quota   # Used vs Hard</code></p>
+<p><strong>Self-check 1.1</strong>
+1. A new pod declares no CPU request. What request does it get, and which object decides that?
+2. Where would you change okta-one's UAT pod limit, and in which repo?
+3. Why does okta-one's namespace need NetworkPolicies before any pod can start?</p>
+<h3 id="12-pod-replicaset-rollout">1.2 Pod → ReplicaSet → Rollout</h3>
+<p><strong>Concept.</strong>
+- <strong>Pod:</strong> the smallest unit that runs. One or more containers share a network address. Pods are disposable.
+- <strong>ReplicaSet:</strong> "keep N identical pods running". If one dies, it creates another.
+- <strong>Deployment</strong> (the standard Kubernetes object) manages ReplicaSets for you and replaces old pods with new ones gradually.
+- okta-one uses <strong>Argo Rollout</strong> instead. It's a drop-in replacement for Deployment that adds canary releases and
+  traffic shifting.</p>
+<p>Java analogy: the pod template is a <em>class definition</em>, a ReplicaSet is a <em>pool of N instances</em>, and the Rollout is the
+<em>manager</em> that swaps the pool when the class changes.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/deployment.yaml">ai-agent/templates/deployment.yaml</a>.
+Despite the filename, it's <code>kind: Rollout</code>:</p>
+<pre><code class="language-yaml">apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include &quot;ai-agent.name&quot; . }}          # → okta-one-api
+  annotations:
+    argocd.argoproj.io/sync-wave: '3'
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include &quot;ai-agent.selectorLabels&quot; . | nindent 6 }}
+  strategy:
+    canary:
+      stableService: {{ include &quot;ai-agent.name&quot; . }}
+      canaryService: {{ include &quot;ai-agent.name&quot; . }}-canary
+      steps:
+        {{- toYaml .Values.rollout.steps | nindent 8 }}
+</code></pre>
+<ul>
+<li><strong>Contrast:</strong> a plain <code>apps/v1 Deployment</code> lives in <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/worker/templates/deployment.yaml">worker/templates/deployment.yaml</a>. The pod template part (<code>spec.template</code>) is identical.</li>
+<li><strong>Labels and selectors:</strong> these connect everything. They come from <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/_helpers.tpl">_helpers.tpl</a>:</li>
+</ul>
+<p><code>yaml
+  {{- define "ai-agent.selectorLabels" -}}
+  app.kubernetes.io/name: {{ include "ai-agent.name" . }}
+  app.kubernetes.io/component: agent
+  {{- end }}</code></p>
+<p>The Rollout, Service, PDB and <code>kubectl -l</code> all use this same selector. <strong>Gotcha:</strong> every pod from this chart has
+  <code>component: agent</code>, <em>even api pods</em>. Always select by <code>app.kubernetes.io/name</code>.</p>
+<p><strong>Exercise.</strong></p>
+<pre><code class="language-bash">kubectl --context $DEV_CTX -n okta-one get rollout,replicaset,pod
+kubectl --context $DEV_CTX -n okta-one get pods -l app.kubernetes.io/name=okta-one-api -o wide
+kubectl --context $DEV_CTX -n okta-one get pod &lt;one-api-pod&gt; -o jsonpath='{.spec.containers[*].name}'
+</code></pre>
+<p>The last command shows several containers in one pod: the app, <code>istio-proxy</code>, and for api and agent the database proxy
+sidecars. That's why <code>kubectl get pods</code> shows something like <code>4/4</code> rather than <code>1/1</code>. The frontend shows <code>2/2</code>.</p>
+<p><strong>Self-check 1.2</strong>
+1. You delete one okta-one-api pod by hand. What recreates it, and why should you still never do this?
+2. Name two objects that select pods with <code>app.kubernetes.io/name: okta-one-api</code>.</p>
+<h3 id="13-service-and-in-cluster-dns">1.3 Service and in-cluster DNS</h3>
+<p><strong>Concept.</strong> Pods come and go, and their IPs change. A <strong>Service</strong> gives a group of pods a stable name and virtual IP,
+and spreads traffic across whichever pods match its selector right now. QA analogy: it's like using a load balancer URL
+in your tests instead of individual server IPs.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/service.yaml">ai-agent/templates/service.yaml</a>:</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include &quot;ai-agent.name&quot; . }}        # okta-one-api
+spec:
+  type: ClusterIP                              # reachable only inside the cluster
+  ports:
+    - port: {{ .Values.service.port }}         # 8000
+      targetPort: http                         # the container port *named* &quot;http&quot;
+      name: http
+  selector:
+    {{- include &quot;ai-agent.selectorLabels&quot; . | nindent 4 }}
+</code></pre>
+<p><strong>The DNS name pattern:</strong> <code>&lt;service&gt;.&lt;namespace&gt;.svc.cluster.local:&lt;port&gt;</code>. For example, <code>okta-one-api.okta-one.svc.cluster.local:8000</code>.
+You can see services calling each other this way in <code>ci.yaml</code>:
+- The frontend sets <code>API_INTERNAL_URL: "http://okta-one-api.okta-one.svc.cluster.local:8000"</code>.
+- The api sets <code>LANGGRAPH_API_URL: "http://okta-one-agent.okta-one.svc.cluster.local:8000"</code>.</p>
+<p>There's also a second Service, <code>okta-one-api-canary</code> (<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/canary-service.yaml">canary-service.yaml</a>).
+Argo Rollouts points it at the <em>new</em> pods during a release.</p>
+<p><strong>Exercise.</strong> <code>kubectl --context $DEV_CTX -n okta-one get svc,endpointslices</code>. Match each Service to the pod IPs behind it.</p>
+<h3 id="14-configuration-secrets-and-pod-identity">1.4 Configuration, secrets and pod identity</h3>
+<p><strong>Concept.</strong>
+- <strong>Environment variables</strong> are plain config, stored in git.
+- A Kubernetes <strong>Secret</strong> holds sensitive values. okta-one never stores secrets in git.
+- Instead, the <strong>External Secrets Operator (ESO)</strong> copies them from <strong>AWS Secrets Manager</strong> into Kubernetes Secrets.
+- A <strong>ServiceAccount</strong> is the pod's identity. AWS maps that identity to an IAM role (Pod Identity, covered in Module 3).</p>
+<p>QA analogy: like a CI job reading credentials from a vault at runtime instead of a committed <code>.properties</code> file.</p>
+<p><strong>Where it lives.</strong>
+1. <strong>Plain env vars:</strong> from <code>ci.yaml</code> <code>env</code> plus <code>envOverrides.&lt;env&gt;</code>, merged by the plugin into the chart's <code>.Values.env</code>. okta-one has no ConfigMap.
+2. <strong>SecretStore:</strong> "how to reach AWS". <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/product-namespace/templates/secretstore.yaml">secretstore.yaml</a>.</p>
+<p><code>yaml
+   apiVersion: external-secrets.io/v1
+   kind: SecretStore
+   metadata:
+     name: aws-secrets-manager
+     namespace: {{ $namespace }}
+   spec:
+     provider:
+       aws:
+         service: SecretsManager
+         region: us-west-2
+         role: {{ $roleArn }}    # from products.yaml: platform-pipeline-eso-okta-one-dev</code></p>
+<ol start="3">
+<li><strong>ExternalSecret:</strong> "which secret to fetch, and what to name the Kubernetes copy". <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/external-secret.yaml">external-secret.yaml</a>.</li>
+</ol>
+<p><code>yaml
+   apiVersion: external-secrets.io/v1
+   kind: ExternalSecret
+   metadata:
+     name: {{ include "ai-agent.name" . }}-secrets    # okta-one-api-secrets
+   spec:
+     refreshInterval: 1h          # re-reads AWS every hour
+     secretStoreRef:
+       name: aws-secrets-manager</code></p>
+<ol start="4">
+<li><strong>App-side secrets:</strong> api and agent <em>also</em> read their main secret themselves at startup, using
+   <code>AWS_SECRET_NAME=ai-platform-internal/dev/okta-one/api</code>. That works because of the pod's AWS identity.</li>
+<li><strong>ServiceAccount:</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/serviceaccount.yaml">serviceaccount.yaml</a> creates <code>okta-one-api-sa</code>, <code>okta-one-agent-sa</code> and <code>okta-one-frontend-sa</code>.
+   SRE's Terraform binds <code>okta-one-agent-sa</code> to the IAM role <code>okta-one-AgentApp-dev</code> (Module 3, section 3.5). That's how the pod gets AWS permissions with no keys at all.</li>
+</ol>
+<p><strong>Exercise</strong> (metadata only, never values):</p>
+<pre><code class="language-bash">kubectl --context $DEV_CTX -n okta-one get secretstore,externalsecret -o wide   # STATUS should be SecretSynced
+kubectl --context $DEV_CTX -n okta-one get serviceaccount
+kubectl --context $DEV_CTX -n okta-one get rollout okta-one-api -o jsonpath='{.spec.template.spec.serviceAccountName}'
+</code></pre>
+<p>Read the runbook <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/externalsecret-not-syncing.md">externalsecret-not-syncing.md</a>.</p>
+<p><strong>Self-check 1.4</strong>
+1. Someone rotates the api secret in AWS. How long until the Kubernetes Secret changes, and does the running pod see it?
+2. Why doesn't the pod need an AWS access key?</p>
+<h3 id="15-resources-and-scaling">1.5 Resources and scaling</h3>
+<p><strong>Concept.</strong>
+- <strong>requests:</strong> the CPU/memory reserved for a container. The scheduler uses this to decide where a pod fits.
+- <strong>limits:</strong> the ceiling. Going over the memory limit gets the container killed (<code>OOMKilled</code>).
+- <strong>HorizontalPodAutoscaler (HPA):</strong> adds or removes pods based on CPU/memory use.
+- <strong>PodDisruptionBudget (PDB):</strong> during maintenance, such as a node being drained, never take down more than N pods at once.
+- <strong>PriorityClass:</strong> who gets evicted first when the cluster is full.</p>
+<p><strong>Where it lives.</strong>
+- <strong>HPA:</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/hpa.yaml">hpa.yaml</a>. It targets the <strong>Rollout</strong>, not a Deployment.</p>
+<p><code>yaml
+  kind: HorizontalPodAutoscaler
+  spec:
+    scaleTargetRef:
+      apiVersion: argoproj.io/v1alpha1
+      kind: Rollout
+      name: {{ include "ai-agent.name" . }}
+    minReplicas: {{ .Values.hpa.minReplicas }}     # 2 in dev (from ci.yaml compute)
+    maxReplicas: {{ .Values.hpa.maxReplicas }}     # 5 in dev
+    metrics:
+      - type: Resource
+        resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ .Values.hpa.targetCPU }} } }</code></p>
+<ul>
+<li><strong>Resource profiles</strong> are chosen by the plugin and set in <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/manages-dev/services-appset.yaml">services-appset.yaml</a>.</li>
+<li><em>heavy</em> is 500m/4Gi requests and 2000m/6Gi limits. It's used for services with a LangGraph connection, or with maxReplicas of 50 or more. So the agent is always heavy, and api is heavy in UAT/prod.</li>
+<li><em>standard</em> is 100m/2Gi requests and 2000m/2560Mi limits.</li>
+<li><strong>PDB:</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/pdb.yaml">pdb.yaml</a> (<code>maxUnavailable: 1</code>).</li>
+<li><strong>PriorityClass:</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/base/scheduling/priority-classes.yaml">priority-classes.yaml</a>. <code>agents-platform-critical</code> = 1000 (services), <code>standard</code> = 500 (migrations), <code>best-effort</code> = 100.</li>
+<li><strong>KEDA</strong> (event-driven autoscaling) exists in the chart but is <strong>off</strong> for okta-one.</li>
+</ul>
+<p><strong>Exercise.</strong></p>
+<pre><code class="language-bash">kubectl --context $DEV_CTX -n okta-one get hpa              # TARGETS shows cpu%/70% memory%/80%
+kubectl --context $DEV_CTX -n okta-one get pdb
+kubectl --context $DEV_CTX -n okta-one get pods -l app.kubernetes.io/name=okta-one-agent \
+  -o jsonpath='{range .items[*]}{.metadata.name}{&quot; &quot;}{.status.containerStatuses[0].lastState.terminated.reason}{&quot;\n&quot;}{end}'
+</code></pre>
+<p>The last command shows whether any agent container was recently <code>OOMKilled</code>. Read <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p1/okta-one-scaling-go-live.md">okta-one-scaling-go-live.md</a>.</p>
+<p><strong>Self-check 1.5</strong>
+1. What's the difference between the LimitRange (1.1) and the ResourceQuota (1.1) and the <code>resources:</code> block here?
+2. The HPA says 5/5 replicas and CPU is at 95%. What happens next, and how would you raise the ceiling?</p>
+<h3 id="16-scheduling-which-machine-a-pod-lands-on">1.6 Scheduling: which machine a pod lands on</h3>
+<p><strong>Concept.</strong> The <strong>scheduler</strong> picks a node (an EC2 machine) for each pod. Three things steer that choice:
+- A <strong>nodeSelector</strong> says "only nodes with this label".
+- A <strong>taint</strong> on a node says "keep out unless tolerated", and a pod's <strong>toleration</strong> lets it in anyway.
+- <strong>Karpenter</strong> (SRE-managed) watches for pods that can't be placed and <em>launches new EC2 nodes</em> for them.</p>
+<p><strong>Where it lives.</strong> In <code>deployment.yaml</code>, around lines 62–76:</p>
+<pre><code class="language-yaml">nodeSelector:
+  karpenter.sh/nodepool: {{ .Values.nodePool | default &quot;ai-agents&quot; | quote }}
+tolerations:
+  {{- toYaml .Values.tolerations | nindent 8 }}     # ai-agents=true:NoSchedule
+</code></pre>
+<p>SRE's matching NodePool is <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/k8s/base/karpenter/workload/nodepool-ai-agents.yaml">nodepool-ai-agents.yaml</a>:
+Graviton ARM machines (m7g/m8g), tainted <code>ai-agents=true:NoSchedule</code>, so only pods that tolerate the taint land there.
+The template also sets <code>topologySpreadConstraints</code>, which spread pods across availability zones.</p>
+<p><strong>Exercise.</strong></p>
+<pre><code class="language-bash">kubectl --context $DEV_CTX get nodes -L karpenter.sh/nodepool,kubernetes.io/arch,topology.kubernetes.io/zone
+kubectl --context $DEV_CTX -n okta-one get pods -o wide        # NODE column
+</code></pre>
+<p>Read <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/karpenter-pods-pending-not-provisioning.md">karpenter-pods-pending-not-provisioning.md</a>.</p>
+<h3 id="17-health-probes">1.7 Health probes</h3>
+<p><strong>Concept.</strong> The kubelet (the agent on each node) checks each container:
+- <strong>startupProbe:</strong> "has it finished booting?" Other probes wait until this passes.
+- <strong>livenessProbe:</strong> "is it stuck?" If it fails, the container is restarted.
+- <strong>readinessProbe:</strong> "can it take traffic?" If it fails, the pod is removed from the Service, but not restarted.</p>
+<p>QA analogy: liveness is a smoke test that restarts on failure; readiness is a gate that decides whether traffic goes to the pod.</p>
+<p><strong>Where it lives.</strong> <code>deployment.yaml</code>, around lines 292–310:</p>
+<pre><code class="language-yaml">startupProbe:
+  httpGet:
+    path: {{ .Values.probes.healthPath | default &quot;/healthz&quot; }}
+    port: http
+readinessProbe:
+  httpGet:
+    path: {{ .Values.probes.readinessPath | default .Values.probes.healthPath | default &quot;/healthz&quot; }}
+    port: http
+</code></pre>
+<p>The paths per service are <code>/healthz</code> for api, <code>/ok</code> for the agent (the LangGraph convention) and <code>/</code> for the frontend.</p>
+<p><strong>Exercise.</strong> <code>kubectl --context $DEV_CTX -n okta-one describe pod &lt;pod&gt; | sed -n '/Liveness/,/Readiness/p;/Events:/,$p'</code></p>
+<h3 id="18-jobs-run-to-completion-work-database-migrations">1.8 Jobs: run-to-completion work (database migrations)</h3>
+<p><strong>Concept.</strong> A <strong>Job</strong> runs pods until they <em>succeed</em> once, then stops. A Deployment or Rollout, by contrast, keeps pods
+running forever. A <strong>CronJob</strong> creates Jobs on a schedule.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/migration-job/templates/job.yaml">migration-job/templates/job.yaml</a>:</p>
+<pre><code class="language-yaml">kind: Job
+metadata:
+  name: {{ include &quot;migration-job.name&quot; $ }}-{{ $db.suffix }}      # okta-one-db-migrations-agent
+  annotations:
+    argocd.argoproj.io/hook: PreSync          # run BEFORE ArgoCD applies anything else
+    argocd.argoproj.io/sync-wave: &quot;-5&quot;
+spec:
+  backoffLimit: {{ $.Values.backoffLimit }}   # retries
+  activeDeadlineSeconds: {{ $.Values.activeDeadlineSeconds }}
+  template:
+    metadata:
+      annotations:
+        sidecar.istio.io/inject: &quot;false&quot;      # an Istio sidecar would stop the Job from finishing
+    spec:
+      restartPolicy: OnFailure
+</code></pre>
+<p>It runs <code>alembic upgrade head</code> for okta-one's two Aurora databases, <code>agent</code> and <code>middleware</code>. Python developers will
+know Alembic: it's like Flyway or Liquibase in the Java world. The generic CronJob chart is in <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/cronjob/templates/cronjob.yaml">k8s/charts/cronjob/</a>.</p>
+<p><strong>Exercise.</strong></p>
+<pre><code class="language-bash">kubectl --context $DEV_CTX -n okta-one get jobs
+kubectl --context $DEV_CTX -n okta-one logs job/okta-one-db-migrations-agent --tail=50
+</code></pre>
+<h3 id="19-service-mesh-lightly-istio">1.9 Service mesh, lightly (Istio)</h3>
+<p><strong>Concept.</strong> Istio adds a proxy container (<code>istio-proxy</code>) to every pod. It encrypts traffic between pods (mTLS),
+enforces who may call whom, and splits traffic between versions.
+- A <strong>VirtualService</strong> holds the routing rules. For example: "send <code>one.dev.atko.ai</code> to okta-one-frontend, 100% to stable and 0% to canary".
+- An <strong>AuthorizationPolicy</strong> decides which namespaces are allowed to call these pods.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/ai-agent/templates/virtualservice.yaml">ai-agent/templates/virtualservice.yaml</a>.
+A route named <code>primary</code> has two destinations, the stable service at <code>weight: 100</code> and the <code>-canary</code> service at <code>weight: 0</code>.
+Argo Rollouts edits those two numbers during a canary release. See also <code>authorization-policy.yaml</code> in the same folder.</p>
+<p><strong>Exercise.</strong> <code>kubectl --context $DEV_CTX -n okta-one get virtualservice,authorizationpolicy,peerauthentication</code>. Then read
+<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/istio-503-and-mtls-failures.md">istio-503-and-mtls-failures.md</a>.</p>
+<h3 id="110-helm-101-how-one-value-becomes-yaml">1.10 Helm 101: how one value becomes YAML</h3>
+<p><strong>Concept.</strong> <strong>Helm</strong> is a templating engine for Kubernetes YAML. A <em>chart</em> is a folder of templates plus a
+<code>values.yaml</code> of defaults. Callers override values, and <code>helm template</code> renders the final YAML.</p>
+<p>Java analogy: a chart is a parameterised template, much like a Thymeleaf or FreeMarker template; <code>values.yaml</code> holds the
+default parameters, and the caller's values override them.</p>
+<p><strong>Trace one real value end to end:</strong> okta-one's api <code>minReplicas: 2</code>.</p>
+<pre><code class="language-text">1. okta-one/cicd/ci.yaml               compute: { minReplicas: 2, maxReplicas: 5 }
+2. appset-plugin/main.py                turns it into the parameter computeMinReplicas = &quot;2&quot; for env=dev
+3. manages-dev/services-appset.yaml     (ArgoCD Go template — not Helm!)
+                                          hpa:
+                                            minReplicas: {{ .computeMinReplicas }}
+4. k8s/charts/ai-agent/values.yaml      default  hpa.minReplicas: 2   (overridden by step 3)
+5. k8s/charts/ai-agent/templates/hpa.yaml
+                                          minReplicas: {{ .Values.hpa.minReplicas }}
+6. Live object in the cluster           HorizontalPodAutoscaler okta-one-api  minReplicas: 2
+</code></pre>
+<p><strong>Template building blocks you'll see everywhere:</strong>
+- <code>{{ .Values.x }}</code>: reads a value.
+- <code>{{ include "ai-agent.name" . }}</code>: calls a named helper from <code>_helpers.tpl</code>. It's like calling a utility method.
+- <code>| nindent 4</code>: adds a newline and indents the block 4 spaces, because YAML is indentation-sensitive.
+- <code>toYaml</code>: writes a map or list as YAML.
+- <code>{{- if ... }} ... {{- end }}</code>: includes a block conditionally.
+- <code>required "msg" .Values.image.tag</code>: <strong>fails rendering</strong> if the value is missing. It works like an assertion:</p>
+<p><code>yaml
+  {{- define "ai-agent.image" -}}
+  {{- $tag := required "image.tag must be set (Argo CD Image Updater helm parameter)" .Values.image.tag -}}
+  {{- printf "%s:%s" .Values.image.repository $tag -}}
+  {{- end }}</code></p>
+<p><strong>Exercise: render the chart yourself.</strong> This needs no cluster access, only GitHub access. The steps were written for
+this guide but haven't been run on your machine yet; if something fails, the error message usually names the missing value.</p>
+<pre><code class="language-bash">mkdir -p ~/devops-learning &amp;&amp; cd ~/devops-learning
+gh repo clone atko-bt/bt-devprod-ai-platform-internal -- --branch feature/okta-one-bootstrap --depth 1
+cd bt-devprod-ai-platform-internal/k8s/charts/ai-agent
+
+helm dependency build .            # pulls the local sub-chart appconfig-agent
+helm template okta-one-api . \
+  --set name=okta-one-api --set namespace=okta-one \
+  --set image.repository=814562774165.dkr.ecr.us-west-2.amazonaws.com/okta-one/api \
+  --set image.tag=demo123 &gt; /tmp/okta-one-api.yaml
+
+grep -E '^kind:' /tmp/okta-one-api.yaml | sort | uniq -c    # which objects did one chart produce?
+</code></pre>
+<p>Then try these:
+1. Remove <code>--set image.tag=...</code> and read the error. That's the <code>required</code> guard working.
+2. Add <code>--set hpa.minReplicas=7</code> and find the change in the output.
+3. Add <code>--set pdb.enabled=false</code> and confirm the PodDisruptionBudget disappears.</p>
+<blockquote>
+<p>⚠️ The output won't exactly match what's live: in the real system the AppSet passes about 50 more values. The point
+is to see the mechanics, not to reproduce production.</p>
+</blockquote>
+<h3 id="module-1-kubectl-drill-once-access-lands">Module 1 kubectl drill (once access lands)</h3>
+<pre><code class="language-bash">C=&quot;--context $DEV_CTX -n okta-one&quot;
+kubectl $C get rollout,rs,pod,svc,hpa,pdb,sa
+kubectl $C get limitrange,resourcequota,networkpolicy
+kubectl $C describe resourcequota okta-one-quota
+kubectl $C get externalsecret -o wide
+kubectl $C describe pod &lt;pod&gt; | sed -n '/Events:/,$p'
+kubectl $C get events --sort-by=.lastTimestamp | tail -20
+kubectl --context $DEV_CTX get nodes -L karpenter.sh/nodepool
+kubectl $C argo rollouts get rollout okta-one-api
+</code></pre>
+<h3 id="module-1-gotchas">Module 1 gotchas</h3>
+<ul>
+<li><strong>Four template layers.</strong> Python plugin → ArgoCD Go template (<code>{{ .argoApp }}</code>) → Helm (<code>{{ .Values.x }}</code>) → Argo
+  Rollouts arguments. When a value looks wrong, work out which layer produced it.</li>
+<li><strong>Two clusters.</strong> ArgoCD <em>Applications</em> live on the <strong>tooling</strong> cluster (namespace <code>argocd-dev</code>). <em>Pods</em> live on the
+  <strong>dev</strong> cluster (namespace <code>okta-one</code>).</li>
+<li>Select pods by <code>app.kubernetes.io/name</code>, not by <code>component</code>.</li>
+<li>Namespace-level objects (quota, limits, network policies) come from the <code>product-namespace</code> chart, <strong>not</strong> the service charts.</li>
+</ul>
+<h3 id="module-1-answers">Module 1 answers</h3>
+<details>
+<summary>Show answers</summary>
+<ul>
+<li><strong>1.1</strong>
+  1. 100m CPU / 128Mi, from LimitRange <code>okta-one-defaults</code>.
+  2. <code>products.yaml</code> → <code>quotas.uat.pods</code>, in the platform repo.
+  3. Kyverno's <code>require-network-policy</code> is in Enforce mode.</li>
+<li><strong>1.2</strong>
+  1. The ReplicaSet recreates it. Still don't do it: it's a manual change to a GitOps-managed system, and the dev role can't do it anyway.
+  2. Any two of: the Service, the PodDisruptionBudget, the Rollout's own <code>selector</code>.</li>
+<li><strong>1.4</strong>
+  1. Within about 1 hour (<code>refreshInterval: 1h</code>). A running pod only sees the new value after a restart if it reads it as an env var; see the runbook <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p1/secret-rotation-not-picked-up.md">secret-rotation-not-picked-up.md</a>.
+  2. EKS Pod Identity gives the ServiceAccount short-lived AWS credentials for an IAM role.</li>
+<li><strong>1.5</strong>
+  1. The LimitRange sets per-container <em>defaults and maximums</em>. The ResourceQuota sets the <em>namespace total</em>. The <code>resources:</code> block is what <em>this</em> container asks for.
+  2. The HPA can't add pods past 5. Raise <code>compute.maxReplicas</code> (or <code>overrides.&lt;env&gt;</code>) in okta-one's <code>ci.yaml</code>, via a PR.</li>
+</ul>
+</details>
+<hr />
+<h2 id="module-2-gitops-with-argocd-and-the-argo-family-weeks-23-12h">Module 2 — GitOps with ArgoCD and the Argo family (Weeks 2–3, ~12h)</h2>
+<p><strong>The thread through this module</strong> is one journey: <em>"a commit on okta-one <code>main</code> becomes a new <code>okta-one-api</code> pod in dev"</em>,
+told in 10 stops.</p>
+<h3 id="21-the-gitops-mental-model">2.1 The GitOps mental model</h3>
+<p><strong>Concept.</strong> In GitOps, <strong>git holds the desired state</strong> of the cluster. A controller (ArgoCD) continuously compares
+<em>desired</em> (git) with <em>live</em> (cluster) and makes live match desired. Nobody runs <code>kubectl apply</code> by hand.</p>
+<p>QA analogy: ArgoCD is a never-ending loop of <code>assertEquals(git, cluster)</code>. When the assertion fails, ArgoCD doesn't just
+report it; with <code>selfHeal: true</code> it <strong>fixes the cluster</strong>. With <code>prune: true</code> it also deletes anything that was removed from git.</p>
+<table>
+<thead>
+<tr>
+<th>ArgoCD word</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Synced / OutOfSync</strong></td>
+<td>Does live match git?</td>
+</tr>
+<tr>
+<td><strong>Healthy / Progressing / Degraded</strong></td>
+<td>Is what's running actually working?</td>
+</tr>
+<tr>
+<td><strong>Sync</strong></td>
+<td>Apply git to the cluster</td>
+</tr>
+<tr>
+<td><strong>Refresh</strong></td>
+<td>Re-read git and re-compare (changes nothing)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="22-application-the-basic-unit">2.2 Application: the basic unit</h3>
+<p><strong>Concept.</strong> An ArgoCD <strong>Application</strong> says: <em>take this source (repo + path + revision, or a Helm chart) and keep it
+applied to this destination (cluster + namespace)</em>.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd/root-app.yaml">root-app.yaml</a>:</p>
+<pre><code class="language-yaml">apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap        # ← the branch it follows
+    path: k8s/overlays/tooling/argocd
+  destination:
+    server: https://kubernetes.default.svc            # = &quot;this same cluster&quot; (tooling)
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+</code></pre>
+<p>This is the only Application anyone applied by hand: once, at bootstrap. Everything else is created <em>by git, through it</em>.</p>
+<h3 id="23-app-of-apps-the-tree-that-ends-at-okta-one-api">2.3 App-of-apps: the tree that ends at okta-one-api</h3>
+<p><strong>Concept.</strong> An Application's source can be a folder <em>of other Application manifests</em>. ArgoCD applies them, and they
+manage their own children. That's called <strong>app-of-apps</strong>. It's like a test-suite class that includes other suites.</p>
+<pre><code class="language-text">root-app                                       (tooling cluster, ns argocd — the main ArgoCD)
+├─ argocd-project, argo-workflows, argo-events, appset-plugin, image-updater, sensors…   (CI/CD tooling)
+├─ argocd-dev-instance                         installs a SECOND ArgoCD into ns argocd-dev
+└─ manages-dev-app                             source: k8s/overlays/tooling/manages-dev/
+     ├─ appproject-dev                         guardrails (2.5)
+     ├─ product-namespace-dev                  → dev cluster: namespace okta-one + quota + netpols (Module 1.1)
+     ├─ argo-rollouts-dev                      → dev cluster: the Rollouts controller
+     ├─ ApplicationSet products-services-dev   (2.6) generates ↓
+     │     ├─ okta-one-api        chart ai-agent  → dev cluster / ns okta-one
+     │     ├─ okta-one-agent      chart ai-agent
+     │     ├─ okta-one-agent-queue
+     │     └─ okta-one-frontend   chart next-app
+     ├─ ApplicationSet products-migrations-dev → okta-one-db-migrations (no auto-sync — the pipeline syncs it)
+     ├─ ImageUpdater products-dev              (2.9)
+     └─ ApplicationSet okta-one-sandbox        per-PR preview environments
+</code></pre>
+<p>Files: <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd/argocd-instance-dev.yaml">argocd-instance-dev.yaml</a>,
+<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd/manages-dev-app.yaml">manages-dev-app.yaml</a>,
+<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/overlays/tooling/manages-dev">manages-dev/</a>.</p>
+<h3 id="24-sub-instances-one-argocd-per-environment-reaching-a-remote-cluster">2.4 Sub-instances: one ArgoCD per environment, reaching a remote cluster</h3>
+<p><strong>Concept.</strong> okta-one's Applications aren't run by the main ArgoCD. They're run by <strong><code>argocd-dev</code></strong>, a separate ArgoCD
+install in the tooling cluster that manages <em>only</em> the dev cluster. UAT and prod each have their own. Keeping them
+separate limits the damage one environment can do to another.</p>
+<p><strong>How does argocd-dev reach another cluster?</strong> Through a <em>cluster Secret</em>, built from
+<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd-instances/dev/values.yaml">argocd-instances/dev/values.yaml</a>:</p>
+<pre><code class="language-yaml">clusterCredentials:
+  platform-pipeline-eks-cluster-dev:            # must equal destination.name in every Application
+    server: https://9F746730151DF1C8BFE0A74E3CD5CD25.gr7.us-west-2.eks.amazonaws.com
+    labels:
+      environment: dev
+      platform: internal
+    config:
+      awsAuthConfig:
+        clusterName: platform-pipeline-eks-cluster-dev
+        roleARN: &quot;&quot;          # empty = use the controller pod's own AWS identity (EKS Pod Identity)
+</code></pre>
+<p>The ArgoCD controller pod runs with an IAM role (via Pod Identity, Module 3), which SRE granted access to the dev
+cluster through an <strong>EKS access entry</strong>. Traffic goes tooling VPC → Transit Gateway → dev cluster's private API endpoint.
+Runbook: <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/argocd-subinstance-cannot-reach-workload-cluster.md">argocd-subinstance-cannot-reach-workload-cluster.md</a>.</p>
+<h3 id="25-appproject-guardrails">2.5 AppProject: guardrails</h3>
+<p><strong>Concept.</strong> An <strong>AppProject</strong> limits what its Applications may do: which repos they can pull from, and which clusters
+and namespaces they can deploy to. It's like a permissions sandbox.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/agents-platform-appproject/templates/appproject.yaml">agents-platform-appproject/templates/appproject.yaml</a>.
+- <code>sourceRepos</code> is built by looping over every product repo in <code>products.yaml</code>.
+- <code>destinations</code> allows the env's cluster (any namespace) plus its own <code>argocd-&lt;env&gt;</code> namespace.</p>
+<h3 id="26-applicationset-appset-plugin-applications-generated-from-data">2.6 ApplicationSet + appset-plugin: Applications generated from data</h3>
+<p><strong>Concept.</strong> Writing one Application per service per environment by hand doesn't scale. An <strong>ApplicationSet</strong> is a
+<em>template</em> plus a <em>generator</em>: the generator returns a list of parameter rows, and the template stamps out one
+Application per row. pytest analogy: <code>@pytest.mark.parametrize</code> for ArgoCD Applications.</p>
+<p><strong>Where it lives.</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/manages-dev/services-appset.yaml">services-appset.yaml</a>:</p>
+<pre><code class="language-yaml">kind: ApplicationSet
+metadata:
+  name: products-services-dev
+  namespace: argocd-dev
+spec:
+  goTemplate: true
+  generators:
+    - plugin:                        # ask an HTTP service for the rows
+        configMapRef:
+          name: appset-plugin
+        requeueAfterSeconds: 120     # re-ask every 2 minutes
+        input:
+          parameters:
+            env: dev
+  template:
+    metadata:
+      name: '{{ .argoApp }}'          # → okta-one-api
+    spec:
+      project: ai-platform-internal
+      source:
+        repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'   # Helm charts stored in ECR
+        chart: '{{ .helmChart }}'                                       # → ai-agent
+      destination:
+        name: platform-pipeline-eks-cluster-dev
+        namespace: '{{ .namespace }}'                                   # → okta-one
+</code></pre>
+<p><strong>The generator</strong> is <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/appset-plugin/main.py">appset-plugin/main.py</a>,
+a small Python web service. For <code>env=dev</code> it:
+1. Reads <code>products.yaml</code>.
+2. For each product, fetches <code>cicd/ci.yaml</code> from that product's repo at <code>main</code>.
+3. Returns one row per service, with fields like <code>argoApp</code>, <code>helmChart</code>, <code>namespace</code>, <code>ecr</code>, <code>port</code>, <code>envBlock</code>,
+   <code>computeMinReplicas</code>, <code>rolloutSteps</code>, <code>resourceProfile</code> and <code>bootstrapImageTag</code>.</p>
+<blockquote>
+<p>💡 <strong>This is the onboarding trick.</strong> Add a service to okta-one's <code>ci.yaml</code> and, within about 2 minutes, a new Application
+appears, with no platform-side YAML. Since the plugin is Python, it's also the most readable code in the repo for you.</p>
+</blockquote>
+<p><strong>Contrast:</strong> <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/manages-dev/okta-one-sandbox-appset.yaml">okta-one-sandbox-appset.yaml</a>
+uses a built-in <code>pullRequest</code> generator instead. Every okta-one PR labelled <code>needs-sandbox</code> gets its own preview environment.</p>
+<h3 id="27-sync-mechanics">2.7 Sync mechanics</h3>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+<th>okta-one example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>automated: {prune, selfHeal}</code></td>
+<td>Auto-apply git changes, delete removed objects, revert manual edits</td>
+<td><code>services-appset.yaml</code>, <code>root-app.yaml</code></td>
+</tr>
+<tr>
+<td><code>retry.backoff</code></td>
+<td>Retry failed syncs with growing waits</td>
+<td><code>root-app.yaml</code> (30s ×2, up to 5m)</td>
+</tr>
+<tr>
+<td><strong>Sync waves</strong></td>
+<td>Apply in order: lower numbers first</td>
+<td>Namespace -3 → quota -2 → netpol -1 → Service 1 → Rollout 3 → HPA 4</td>
+</tr>
+<tr>
+<td><strong>Hooks</strong></td>
+<td>Run a Job at a phase: PreSync, PostSync</td>
+<td>Migration Job = <code>PreSync</code>, wave -5</td>
+</tr>
+<tr>
+<td><code>ignoreDifferences</code></td>
+<td>"Don't count this field as drift"</td>
+<td>The AppSet ignores <code>/spec/source/helm/parameters</code>, because Image Updater writes <code>image.tag</code> there (2.9)</td>
+</tr>
+<tr>
+<td>Multi-source + <code>$values</code></td>
+<td>Chart from one place, values file from another</td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd/argocd-instance-dev.yaml">argocd-instance-dev.yaml</a>: the argo-cd chart from argo-helm, plus <code>$values/k8s/overlays/.../values.yaml</code> from our repo</td>
+</tr>
+<tr>
+<td>Custom health check</td>
+<td>Teach ArgoCD what "healthy" means for a custom kind</td>
+<td>Lua script for <code>argoproj.io_Rollout</code> in the sub-instance values.yaml</td>
+</tr>
+<tr>
+<td><code>targetRevision</code></td>
+<td>Which branch or tag to follow</td>
+<td><code>feature/okta-one-bootstrap</code> everywhere (for now)</td>
+</tr>
+</tbody>
+</table>
+<p>Multi-source example:</p>
+<pre><code class="language-yaml">sources:
+  - repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    targetRevision: &quot;10.10.1&quot;
+    helm:
+      valueFiles:
+        - $values/k8s/overlays/tooling/argocd-instances/dev/values.yaml
+  - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    ref: values                     # ← this source is named &quot;$values&quot; above
+</code></pre>
+<h3 id="28-ci-argo-events-and-argo-workflows">2.8 CI: Argo Events and Argo Workflows</h3>
+<p><strong>Concept.</strong> ArgoCD only <em>deploys</em>. <em>Building</em> happens in <strong>Argo Workflows</strong>, a CI engine where every pipeline step is a
+container running in the cluster. It's comparable to a Jenkins pipeline. <strong>Argo Events</strong> connects GitHub to it:
+- An <strong>EventSource</strong> receives webhooks.
+- An <strong>EventBus</strong> queues the events.
+- A <strong>Sensor</strong> filters them and starts a Workflow.</p>
+<p><strong>The push path, step by step:</strong></p>
+<ol>
+<li>GitHub sends a webhook to EventSource <code>github</code> (<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/agents-platform-events/templates/eventsource-github.yaml">eventsource-github.yaml</a>), which checks the HMAC signature.</li>
+<li>The EventBus (<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/base/argo-events/eventbus.yaml">eventbus.yaml</a>) is NATS JetStream with 3 replicas.</li>
+<li>Sensor <strong><code>okta-one-branch-push</code></strong> (<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/agents-platform-sensor/templates/sensor-push.yaml">sensor-push.yaml</a>) only fires when all three filters match:</li>
+</ol>
+<p><code>yaml
+   filters:
+     data:
+       - path: headers.X-Github-Event
+         value: [push]
+       - path: body.ref
+         value: ["^refs/heads/main$"]               # branch pushes → dev
+       - path: body.repository.full_name
+         value: ["^atko-bt/okta-one$"]</code></p>
+<p>Release <em>tags</em> go to a different sensor, <code>okta-one-push</code>, which handles UAT and prod.
+4. <strong><code>agents-pipeline-push-router</code></strong> (<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/agents-platform-workflow-templates/templates/agents-pipeline-push-router.yaml">template</a>) works out which product changed. The okta-one repo also holds okta-one-studio under <code>Studio/</code>.
+5. <strong><code>agents-pipeline-deploy</code></strong> (<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/agents-platform-workflow-templates/templates/agents-pipeline-deploy.yaml">template</a>) is a DAG of steps (real task names):</p>
+<p><code>text
+   clone → validate-tag-on-main → setup (git diff → which services changed?)
+     → build-and-push-migration-services → wait-for-migrations     (only if db/ changed)
+     → build-and-push-app-services        (kaniko → ECR okta-one/api:&lt;40-char git sha&gt;)
+     → wait-for-sync                      (waits ≤300s for Image Updater + ArgoCD — see 2.9)
+     → wait-for-rollout-complete          (dev only: Rollout Healthy)
+     → postsync-hook                      (SDET regression suite — tdi-regression-tests-ai-agents image)
+     → onExit: GitHub commit status + Slack</code></p>
+<p>A <em>mutex</em> (a lock) makes sure only one okta-one dev deploy runs at a time. <strong>Kaniko</strong> builds Docker images inside a
+   container without needing Docker itself.</p>
+<p><strong>The PR path is different.</strong> Sensor <code>okta-one-pr</code> fires on <code>opened</code>, <code>synchronize</code> or <code>reopened</code> and runs <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/charts/agents-platform-workflow-templates/templates/agents-pipeline-pr.yaml">agents-pipeline-pr</a>:</p>
+<pre><code class="language-text">set-pending → clone → setup → ci-plan → ci (lint/unit tests) → docker-build-validate (build, --no-push) → PR comment
+</code></pre>
+<p>It never pushes an image and never deploys anything.</p>
+<p><strong>Exercise you can do today.</strong> Open <code>workflows.agents.okta.com</code>, the external platform, which runs the same kind of templates:
+1. Open <strong>Workflow Templates</strong> and <strong>Cluster Workflow Templates</strong>, and find a <code>*-pipeline-deploy</code>-style template.
+2. Open a recent <em>Succeeded</em> workflow and read the DAG graph. Click a step, then <strong>Logs</strong>.
+3. Find a <em>Failed</em> workflow and work out which step failed and why, using only the UI.
+4. Look up the <code>labels</code> on a workflow (product, environment, trigger). The pipeline sets these for filtering.</p>
+<p><strong>Once you have internal access:</strong></p>
+<pre><code class="language-bash">kubectl --context $TOOLING_CTX -n argo-events get eventsource,sensor,eventbus
+kubectl --context $TOOLING_CTX -n argo-workflows get wf -l product=okta-one --sort-by=.metadata.creationTimestamp | tail -5
+argo --context $TOOLING_CTX -n argo-workflows get &lt;workflow-name&gt;      # read-only
+</code></pre>
+<h3 id="29-cd-image-updater-and-rollouts">2.9 CD: Image Updater and Rollouts</h3>
+<p><strong>Concept.</strong>
+- <strong>Argo CD Image Updater</strong> watches ECR for new image tags and tells ArgoCD to use them.
+- <strong>Argo Rollouts</strong> then replaces the running pods with the new version.</p>
+<p><strong>How it works for okta-one:</strong>
+1. The <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/manages-dev/image-updater-cr.yaml">ImageUpdater CR</a> <code>products-dev</code> selects every Application labelled <code>image-updater: annotations</code>.
+2. Each Application's annotations (set in the AppSet) say which ECR repo to watch and which tags count. In dev that's
+   <code>regexp:^[0-9a-f]{40}(-dev)?$</code>, meaning a git SHA.
+3. Every <strong>20s</strong> Image Updater checks ECR. When it finds a newer tag, it <strong>patches <code>image.tag</code> on the live Application</strong>.
+   There's no git commit. That's why the AppSet ignores that field (2.7).
+4. ArgoCD sees the Application has changed, renders the chart with the new tag, and syncs.
+5. Argo Rollouts creates a new ReplicaSet. Today the steps are <code>[setWeight: 100]</code> with analysis off, so it swaps
+   everything at once and goes Healthy.</p>
+<blockquote>
+<p>⚠️ There's no automatic rollback today. If a bad image goes out, recovery is manual. See the runbook
+<a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/rollout-no-autorollback-analysis-disabled.md">rollout-no-autorollback-analysis-disabled.md</a>.</p>
+</blockquote>
+<p><strong>Exercise</strong> (read-only):</p>
+<pre><code class="language-bash">A=&quot;--context $TOOLING_CTX -n argocd-dev&quot;
+kubectl $A get applicationsets,applications
+kubectl $A get application okta-one-api -o jsonpath='{.spec.source.helm.parameters[?(@.name==&quot;image.tag&quot;)].value}{&quot;\n&quot;}'
+kubectl $A get application okta-one-api -o jsonpath='{.status.sync.status} {.status.health.status}{&quot;\n&quot;}'
+kubectl --context $DEV_CTX -n okta-one argo rollouts get rollout okta-one-api
+</code></pre>
+<p><strong>ArgoCD UI tour</strong> (<code>argo.dev.atko.ai</code>): open <code>okta-one-api</code> and look at four things. Don't press Sync.
+- the <strong>resource tree</strong> (Rollout → ReplicaSet → Pods)
+- <strong>App Diff</strong>
+- <strong>Events</strong>
+- <strong>History and Rollback</strong></p>
+<h3 id="210-environment-promotion">2.10 Environment promotion</h3>
+<table>
+<thead>
+<tr>
+<th>Git event on okta-one</th>
+<th>Goes to</th>
+<th>Image tag pattern</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Merge to <code>main</code></td>
+<td>dev (automatic)</td>
+<td>40-char git SHA (frontend: <code>&lt;sha&gt;-dev</code>)</td>
+</tr>
+<tr>
+<td>Tag <code>vX.Y.Z-rcN</code></td>
+<td>UAT</td>
+<td>the rc tag</td>
+</tr>
+<tr>
+<td>Tag <code>vX.Y.Z</code></td>
+<td>prod (auto-sync once tagged; <strong>cutting the tag is the human gate</strong>)</td>
+<td>the release tag</td>
+</tr>
+<tr>
+<td>Tag <code>ui-vX.Y.Z</code> / <code>api-vX.Y.Z</code> / <code>agent-vX.Y.Z</code></td>
+<td>Ships <em>only</em> frontend, api or agent (<code>componentTags</code> in products.yaml)</td>
+<td>prefixed tag</td>
+</tr>
+</tbody>
+</table>
+<h3 id="module-2-runbook-reading-list-one-lesson-each">Module 2 runbook reading list (one lesson each)</h3>
+<table>
+<thead>
+<tr>
+<th>Runbook</th>
+<th>Lesson</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/pipeline-wait-for-sync-image-updater-race.md">pipeline-wait-for-sync-image-updater-race.md</a></td>
+<td>CI never deploys anything itself; it pushes an image and <em>waits</em> for another controller. GitOps is eventually consistent.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/applicationset-generates-no-applications.md">applicationset-generates-no-applications.md</a></td>
+<td>Applications are generated from data. When one quietly vanishes, debug the <em>generator</em>, not the app.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p1/gitops-feature-branch-pinning.md">gitops-feature-branch-pinning.md</a></td>
+<td>The cluster follows <code>targetRevision</code>. A fix merged to <code>main</code> does nothing while apps pin a feature branch.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p1/push-pr-triggers-no-pipeline.md">push-pr-triggers-no-pipeline.md</a></td>
+<td>Event-driven CI has silent filter points (HMAC, repo list, ref regex). Start from GitHub's delivery log and work inward.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/rollout-no-autorollback-analysis-disabled.md">rollout-no-autorollback-analysis-disabled.md</a></td>
+<td>No canary analysis means no automatic rollback. Know the manual recovery path.</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>⚠️ Some runbook commands write <code>k-int-dev</code> / <code>k-int-tooling</code> (someone's personal aliases), or <code>k-ext-*</code> for the external
+platform. Substitute <code>$DEV_CTX</code> / <code>$TOOLING_CTX</code>. Skip any command that patches, annotates, restarts or undoes.</p>
+</blockquote>
+<h3 id="module-2-self-check">Module 2 self-check</h3>
+<ol>
+<li>Who changes <code>image.tag</code> on <code>okta-one-api</code>: the pipeline, Image Updater, or a git commit?</li>
+<li>You merge a ci.yaml change that adds <code>maxReplicas: 8</code>. List every component that acts on it, in order.</li>
+<li>Why do okta-one's Applications live in <code>argocd-dev</code> on the tooling cluster, not on the dev cluster?</li>
+<li>A teammate runs <code>kubectl scale rollout okta-one-api --replicas=1</code> on dev. What happens within minutes?</li>
+</ol>
+<details>
+<summary>Show answers</summary>
+<ol>
+<li>Image Updater. The pipeline only pushes the image to ECR and then waits.</li>
+<li>The appset-plugin re-reads ci.yaml (within 120s) → the AppSet updates the Application's Helm values → argocd-dev
+   auto-syncs → the HPA object changes. No pipeline run is needed for a config-only change.</li>
+<li>ArgoCD sub-instances run centrally in tooling and reach each workload cluster remotely, which isolates environments
+   and gives one control point. Workload clusters have no ArgoCD controller of their own.</li>
+<li>The HPA (which owns replicas) scales back to its minimum. ArgoCD ignores <code>/spec/replicas</code> drift for that reason. Either
+   way, the manual change is undone, and the dev read-only role can't do it anyway.</li>
+</ol>
+</details>
+<hr />
+<h2 id="module-3-aws-and-terraform-behind-okta-one-weeks-34-12h">Module 3 — AWS and Terraform behind okta-one (Weeks 3–4, ~12h)</h2>
+<p><strong>Part A</strong> teaches you to <em>read and understand</em> what SRE built. <strong>Part B</strong> is hands-on practice, so you can eventually
+contribute.</p>
+<h3 id="part-a-understanding-sres-terraform">Part A — Understanding SRE's Terraform</h3>
+<h3 id="31-terraform-in-five-minutes">3.1 Terraform in five minutes</h3>
+<p><strong>Concept.</strong> <strong>Terraform</strong> turns code (HCL files, <code>.tf</code>) into real cloud resources. You describe <em>what should exist</em>;
+Terraform works out the API calls.
+- <code>terraform init</code> downloads providers (plugins that talk to AWS) and connects to the <strong>state</strong>.
+- <code>terraform plan</code> shows the diff between code, state and reality. It changes nothing.
+- <code>terraform apply</code> makes the changes.
+- <code>terraform destroy</code> deletes everything in this configuration.</p>
+<p>Java/QA analogy: it's declarative like a Maven POM, not imperative like a script. <code>plan</code> is a dry run, and the <strong>state
+file</strong> is Terraform's cache of "what I created last time", like a test run's baseline snapshot.</p>
+<table>
+<thead>
+<tr>
+<th>Language piece</th>
+<th>Meaning</th>
+<th>Java-ish analogy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>resource "aws_s3_bucket" "x" {}</code></td>
+<td>A thing Terraform creates and owns</td>
+<td><code>new Bucket()</code></td>
+</tr>
+<tr>
+<td><code>data "aws_vpc" "x" {}</code></td>
+<td>A read-only lookup of something that already exists</td>
+<td>a GET call</td>
+</tr>
+<tr>
+<td><code>variable "env" {}</code></td>
+<td>An input parameter</td>
+<td>a method parameter</td>
+</tr>
+<tr>
+<td><code>locals { name = ... }</code></td>
+<td>A computed internal value</td>
+<td>a local variable</td>
+</tr>
+<tr>
+<td><code>output "id" {}</code></td>
+<td>A return value</td>
+<td>a return statement</td>
+</tr>
+<tr>
+<td><code>module "eks" { source = ... }</code></td>
+<td>Calls a reusable folder of .tf files</td>
+<td>calling a library method</td>
+</tr>
+<tr>
+<td><code>for_each</code> / <code>count</code></td>
+<td>Create N copies from a map/set, or 0/1 as an on/off switch</td>
+<td>a loop / an if</td>
+</tr>
+</tbody>
+</table>
+<h3 id="32-how-sre-lays-out-the-code">3.2 How SRE lays out the code</h3>
+<p><strong>Concept.</strong> <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/README.md">infra/README.md</a> puts it
+in one line: <em>"Environments orchestrate stacks. Stacks assemble modules. Modules contain resource definitions."</em></p>
+<pre><code class="language-text">bt-sre-platform-pipeline/infra/
+├─ bootstrap/                  run once per account: creates the S3 state bucket + DynamoDB lock table
+├─ environments/dev|uat|prod|tooling/   ← &quot;root modules&quot;: you run terraform HERE; one state file each
+│     main.tf  terraform.tf  providers.tf  variables.tf  locals.tf  data.tf  ssm-exports.tf  outputs.tf
+├─ stacks/core/                KMS, CI IAM role, ECR registry policy, subnet tags, platform secrets
+├─ stacks/eks/                 wraps modules/eks
+└─ modules/eks/                the real resources: cluster, node group, IAM, Karpenter, Pod Identity, access entries
+</code></pre>
+<p><strong>Follow one call chain</strong> (open each file):
+1. <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/environments/dev/main.tf">environments/dev/main.tf</a>:</p>
+<p>```hcl
+   module "core" {
+     source         = "../../stacks/core"
+     project_name   = var.project_name        # "platform-pipeline"
+     environment    = local.environment       # "dev"
+     vpc_id         = local.vpc_id
+     enable_vpc_endpoints = false
+   }</p>
+<p>module "eks" {
+     source      = "../../stacks/eks"
+     kms_key_arn = module.core.kms_key_arn    # output of one module → input of another
+     cluster_version = var.eks_cluster_version
+   }
+   ```</p>
+<p><code>module.core.kms_key_arn</code> passes one module's output into another. That also tells Terraform to build <code>core</code>
+   <strong>before</strong> <code>eks</code>; this is an implicit dependency.
+2. <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/stacks/eks/main.tf">stacks/eks/main.tf</a> calls <code>module "eks" { source = "../../modules/eks" }</code>.
+3. <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/main.tf">modules/eks/main.tf</a> finally creates the cluster:</p>
+<p>```hcl
+   resource "aws_eks_cluster" "main" {
+     name     = "${var.project_name}-eks-cluster-${var.environment}"   # → platform-pipeline-eks-cluster-dev
+     role_arn = aws_iam_role.eks_cluster_role.arn
+     version  = var.cluster_version                                    # "1.35"</p>
+<pre><code> lifecycle {
+   ignore_changes = [access_config, encryption_config]  # don't fight changes that would force a rebuild
+ }
+</code></pre>
+<p>}
+   ```</p>
+<h3 id="33-state-and-locking">3.3 State and locking</h3>
+<p><strong>Concept.</strong> The <strong>state</strong> file maps your code to real resource IDs. It's stored remotely so the whole team and CI share
+one copy. A <strong>lock</strong> stops two people from applying at the same time.</p>
+<p><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/environments/dev/terraform.tf">environments/dev/terraform.tf</a>:</p>
+<pre><code class="language-hcl">terraform {
+  backend &quot;s3&quot; {
+    bucket         = &quot;bt-sre-platform-pipeline-tfstate-nonprod&quot;
+    key            = &quot;platform-pipeline-dev/terraform.tfstate&quot;
+    region         = &quot;us-east-1&quot;            # state lives in us-east-1; resources are in us-west-2
+    encrypt        = true
+    dynamodb_table = &quot;bt-sre-platform-pipeline-tfstate-lock-dev&quot;
+  }
+}
+</code></pre>
+<ul>
+<li><strong>Who creates the bucket?</strong> <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/bootstrap/main.tf">infra/bootstrap/</a>,
+  using <em>local</em> state. It's a chicken-and-egg problem: the bucket can't store its own creation.</li>
+<li><strong>Why state is sensitive:</strong> it holds computed secrets in plaintext, such as generated database passwords. Never download it.</li>
+</ul>
+<h3 id="34-aws-concept-map-each-concept-and-the-file-that-creates-it">3.4 AWS concept map: each concept and the file that creates it</h3>
+<table>
+<thead>
+<tr>
+<th>AWS concept</th>
+<th>Plain English</th>
+<th>Where it's created</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>VPC / subnets / Transit Gateway</strong></td>
+<td>The private network; TGW connects networks (VPN, tooling ↔ dev)</td>
+<td><strong>Not here.</strong> Vended by another SRE repo; passed in as variables (<code>environments/dev/variables.tf</code>)</td>
+</tr>
+<tr>
+<td><strong>Security groups</strong></td>
+<td>Firewall rules for EC2 network interfaces</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/security-groups.tf">modules/eks/security-groups.tf</a></td>
+</tr>
+<tr>
+<td><strong>EKS cluster</strong></td>
+<td>AWS-managed Kubernetes control plane; private endpoint only, K8s 1.35</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/main.tf">modules/eks/main.tf</a> <code>aws_eks_cluster.main</code></td>
+</tr>
+<tr>
+<td><strong>Managed node group</strong></td>
+<td>A small fixed set of Bottlerocket ARM nodes for system pods and Karpenter itself</td>
+<td>same file, <code>aws_eks_node_group.bootstrap</code></td>
+</tr>
+<tr>
+<td><strong>Karpenter</strong></td>
+<td>Launches EC2 nodes on demand</td>
+<td>AWS side (IAM, SQS): <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/karpenter.tf">karpenter.tf</a>; NodePools are YAML: <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/tree/main/k8s/base/karpenter/workload">k8s/base/karpenter/workload/</a></td>
+</tr>
+<tr>
+<td><strong>IAM roles and policies</strong></td>
+<td>Who can do what in AWS</td>
+<td><code>modules/eks/iam.tf</code>, <code>karpenter.tf</code>, <code>eso-namespace-roles.tf</code></td>
+</tr>
+<tr>
+<td><strong>EKS access entries</strong></td>
+<td>Which IAM roles may use the Kubernetes API, and at what level</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/access-entries.tf">access-entries.tf</a>: DeveloperReadOnly → <code>AmazonEKSViewPolicy</code></td>
+</tr>
+<tr>
+<td><strong>KMS</strong></td>
+<td>Encryption keys</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/stacks/core/kms.tf">stacks/core/kms.tf</a></td>
+</tr>
+<tr>
+<td><strong>SSM Parameter Store</strong></td>
+<td>Key/value config store; used here to hand values between repos</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/environments/dev/ssm-exports.tf">environments/dev/ssm-exports.tf</a></td>
+</tr>
+</tbody>
+</table>
+<p>Here's how your future read-only access is granted, as an example of <code>count</code> used as an on/off switch:</p>
+<pre><code class="language-hcl">resource &quot;aws_eks_access_entry&quot; &quot;readonly&quot; {
+  count         = var.readonly_role_arn != &quot;&quot; ? 1 : 0     # create only if a role ARN was given
+  cluster_name  = aws_eks_cluster.main.name
+  principal_arn = var.readonly_role_arn                   # …AWSReservedSSO_DeveloperReadOnly_…
+}
+
+resource &quot;aws_eks_access_policy_association&quot; &quot;readonly_view&quot; {
+  count        = var.readonly_role_arn != &quot;&quot; ? 1 : 0
+  cluster_name = aws_eks_cluster.main.name
+  principal_arn = var.readonly_role_arn
+  policy_arn   = &quot;arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy&quot;
+  access_scope { type = &quot;cluster&quot; }
+  depends_on   = [aws_eks_access_entry.readonly]          # explicit ordering
+}
+</code></pre>
+<h3 id="35-okta-ones-own-aws-resources-the-service-catalog">3.5 okta-one's own AWS resources (the service catalog)</h3>
+<p>Since July 2026, product-specific infrastructure lives in a second SRE repo,
+<a href="https://github.com/atko-bt/bt-sre-platform-service-catalog">bt-sre-platform-service-catalog</a>. Each
+<code>service_definitions/&lt;service&gt;/&lt;env&gt;/</code> folder is its own root module with its own state, for example <code>service-catalog/okta-one-dev/terraform.tfstate</code>.</p>
+<p><strong>ECR repositories.</strong> <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/okta-one/dev/main.tf">service_definitions/okta-one/dev/main.tf</a>
+calls the <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/modules/ecr/main.tf">ecr module</a>, which loops over a list:</p>
+<pre><code class="language-hcl"># caller
+module &quot;ecr&quot; {
+  source = &quot;../../../modules/ecr&quot;
+  repositories = [
+    &quot;${var.app_name}/api&quot;,          # → okta-one/api
+    &quot;${var.app_name}/frontend&quot;,
+    &quot;${var.app_name}/agent&quot;,
+    &quot;${var.app_name}/migrations&quot;,
+    # …20 in total
+  ]
+}
+
+# module
+resource &quot;aws_ecr_repository&quot; &quot;this&quot; {
+  for_each             = toset(var.repositories)   # one repo per list item
+  name                 = each.key
+  image_tag_mutability = &quot;IMMUTABLE&quot;               # a tag can never be overwritten
+  image_scanning_configuration { scan_on_push = true }
+}
+</code></pre>
+<p><strong>Pod Identity: how a Kubernetes pod gets AWS permissions.</strong> This closes the loop with Module 1.4.</p>
+<pre><code class="language-text">Kubernetes side (DevProd chart)          AWS side (SRE Terraform)
+ServiceAccount okta-one-agent-sa   ──►   aws_eks_pod_identity_association  ──►  IAM role okta-one-AgentApp-dev
+(in namespace okta-one)                  (cluster + namespace + SA → role)        (Bedrock, rds-db:connect, S3, secrets…)
+</code></pre>
+<p>From <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/agents/dev/agents-iam.tf">service_definitions/agents/dev/agents-iam.tf</a>
+(the folder is named <code>agents</code>, but it holds okta-one's application stack):</p>
+<pre><code class="language-hcl">resource &quot;aws_eks_pod_identity_association&quot; &quot;agent_app&quot; {
+  cluster_name    = module.lookups.eks_cluster_name     # read from SSM (3.6)
+  namespace       = local.agent_namespace               # &quot;okta-one&quot;
+  service_account = var.agent_service_account           # &quot;okta-one-agent-sa&quot;
+  role_arn        = aws_iam_role.agent_app.arn          # okta-one-AgentApp-dev
+}
+</code></pre>
+<p>The role's <em>trust policy</em> says "the EKS Pod Identity service may assume me":</p>
+<pre><code class="language-hcl">Principal = { Service = &quot;pods.eks.amazonaws.com&quot; }
+Action    = [&quot;sts:AssumeRole&quot;, &quot;sts:TagSession&quot;]
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Kubernetes ServiceAccount (ns okta-one)</th>
+<th>IAM role</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>okta-one-agent-sa</code></td>
+<td><code>okta-one-AgentApp-&lt;env&gt;</code></td>
+<td>agent (and migrations)</td>
+</tr>
+<tr>
+<td><code>okta-one-api-sa</code></td>
+<td><code>okta-one-MiddlewareApp-&lt;env&gt;</code></td>
+<td>api</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The secrets chain.</strong> This connects to the <code>SecretStore</code> you met in 1.4.
+1. The ESO controller has its own Pod Identity.
+2. Through it, the controller assumes the role <code>platform-pipeline-eso-okta-one-&lt;env&gt;</code>, defined in <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/modules/eks/eso-namespace-roles.tf">eso-namespace-roles.tf</a> in the <em>pipeline</em> repo.
+3. That role can read only <code>ai-platform-internal/&lt;env&gt;/okta-one/*</code>, plus the shared Redis URL.
+4. <code>products.yaml</code> points at it: <code>secretStore.roleArn.dev: arn:aws:iam::814562774165:role/platform-pipeline-eso-okta-one-dev</code>.</p>
+<p><strong>Everything else okta-one needs:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Resource</th>
+<th>File</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Secrets Manager entries</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/agents/dev/agents-secrets.tf">agents-secrets.tf</a></td>
+<td>e.g. <code>ai-platform-internal/dev/okta-one/api</code>. Terraform creates the <em>empty</em> secret; values are set separately.</td>
+</tr>
+<tr>
+<td>Aurora PostgreSQL cluster <code>okta-one-&lt;env&gt;</code></td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/agents/dev/agents-aurora.tf">agents-aurora.tf</a></td>
+<td>Serverless v2, IAM database auth, <code>deletion_protection = true</code>, <code>prevent_destroy = true</code></td>
+</tr>
+<tr>
+<td>Databases <code>agent</code> and <code>middleware</code></td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/agents/dev/agents-databases.tf">agents-databases.tf</a></td>
+<td>Created through a <code>null_resource</code> that runs <code>psql</code>, because Terraform can't run SQL itself</td>
+</tr>
+<tr>
+<td>DNS and TLS certificate</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/agents/dev/agents-route53.tf">agents-route53.tf</a>, <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/agents/dev/agents-acm.tf">agents-acm.tf</a></td>
+<td><code>one.dev.atko.ai</code></td>
+</tr>
+<tr>
+<td>Shared Valkey (Redis)</td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/elasticache/dev/elasticache-redis.tf">elasticache-redis.tf</a></td>
+<td>Shared by all products; okta-one uses one DB index</td>
+</tr>
+</tbody>
+</table>
+<h3 id="36-handing-values-between-repos-ssm-exports">3.6 Handing values between repos: SSM exports</h3>
+<p><strong>Problem.</strong> The service catalog needs the cluster name, the node security group ID and the KMS key ARN, all of which
+the pipeline repo creates. Hard-coding them breaks when a cluster is rebuilt.</p>
+<p><strong>Solution.</strong> The pipeline repo <strong>writes</strong> them to SSM Parameter Store, and the catalog <strong>reads</strong> them:</p>
+<pre><code class="language-hcl"># WRITER — bt-sre-platform-pipeline/infra/environments/dev/ssm-exports.tf
+resource &quot;aws_ssm_parameter&quot; &quot;eks_cluster_name&quot; {
+  name  = &quot;/platform/platform-pipeline/dev/eks/cluster_name&quot;
+  type  = &quot;SecureString&quot;
+  value = module.eks.cluster_name
+}
+
+# READER — bt-sre-platform-service-catalog/modules/okta-platform-lookups/ssm.tf
+data &quot;aws_ssm_parameter&quot; &quot;eks_cluster_name&quot; {
+  name = &quot;${local.ssm_prefix}/eks/cluster_name&quot;     # same path
+}
+</code></pre>
+<p>Java analogy: the pipeline repo <em>publishes</em> a value to a shared registry, and other repos <em>look it up</em>. Neither needs
+to read the other's state file. Reader file: <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/modules/okta-platform-lookups/ssm.tf">ssm.tf</a>.</p>
+<h3 id="37-language-cheat-sheet-with-real-examples">3.7 Language cheat-sheet with real examples</h3>
+<table>
+<thead>
+<tr>
+<th>Concept</th>
+<th>Real example in these repos</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>variable</code> with <code>validation</code></td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/bootstrap/variables.tf">infra/bootstrap/variables.tf</a>: <code>contains(["dev","uat","prod","tooling"], var.environment)</code></td>
+</tr>
+<tr>
+<td><code>for_each</code> over a set</td>
+<td>ECR module, <code>toset(var.repositories)</code> (3.5)</td>
+</tr>
+<tr>
+<td><code>for_each</code> over a map</td>
+<td><code>aws_eks_addon.addons</code> in <code>modules/eks/main.tf</code> (one EKS add-on per map entry)</td>
+</tr>
+<tr>
+<td><code>count</code> as an on/off switch</td>
+<td><code>aws_eks_access_entry.readonly</code> (3.4); <code>count = var.environment == "dev" ? 1 : 0</code> for dev-only roles</td>
+</tr>
+<tr>
+<td><code>depends_on</code></td>
+<td><code>aws_eks_access_policy_association.readonly_view</code> (3.4)</td>
+</tr>
+<tr>
+<td><code>lifecycle { prevent_destroy }</code></td>
+<td>Aurora cluster (3.5): Terraform refuses to delete it</td>
+</tr>
+<tr>
+<td><code>lifecycle { ignore_changes }</code></td>
+<td>EKS cluster (3.2): tolerate drift that would force a rebuild</td>
+</tr>
+<tr>
+<td><code>lifecycle { create_before_destroy }</code></td>
+<td>EKS node group: create the replacement before removing the old one</td>
+</tr>
+<tr>
+<td><code>moved {}</code></td>
+<td><a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/blob/main/service_definitions/udp-rag/dev/udp-rag-iam.tf">udp-rag-iam.tf</a>: rename a resource in code without destroying the real one</td>
+</tr>
+<tr>
+<td><code>data</code> source</td>
+<td><code>data "aws_ssm_parameter"</code> (3.6); <code>data "aws_vpc"</code></td>
+</tr>
+<tr>
+<td>module output → input</td>
+<td><code>module.core.kms_key_arn</code> (3.2)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="38-how-sre-ships-changes">3.8 How SRE ships changes</h3>
+<table>
+<thead>
+<tr>
+<th>Repo</th>
+<th>Plan</th>
+<th>Apply</th>
+<th>Who approves</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bt-sre-platform-pipeline</td>
+<td>GitHub Actions <code>dev-plan.yml</code> on push to any non-main branch; <code>prod-plan.yml</code> on PRs to main</td>
+<td><code>dev-apply.yml</code> (and uat/prod/tooling) when a PR is <strong>merged to main</strong>: <code>terraform apply -auto-approve</code></td>
+<td><code>CODEOWNERS</code>: <code>@atko-bt/project-btsre-codeowner</code></td>
+</tr>
+<tr>
+<td>bt-sre-platform-service-catalog</td>
+<td><code>plan.yml</code> on PRs (only changed stacks)</td>
+<td><code>apply.yml</code>: <strong>manual dispatch only</strong></td>
+<td>SRE</td>
+</tr>
+</tbody>
+</table>
+<p>CI authenticates with <strong>OIDC</strong>. The GitHub runner exchanges its identity for short-lived AWS credentials through a chain
+of IAM roles, so no stored keys are involved.</p>
+<h3 id="aws-cli-tour-once-your-dev-profile-works">AWS CLI tour (once your dev profile works)</h3>
+<p>All read-only. They show you, live, what the Terraform above created.</p>
+<pre><code class="language-bash">P=&quot;--profile okta-bt-bt-sre-platform-dev --region us-west-2&quot;; C=platform-pipeline-eks-cluster-dev
+
+aws eks describe-cluster --name $C $P \
+  --query 'cluster.{version:version,publicEndpoint:resourcesVpcConfig.endpointPublicAccess,auth:accessConfig.authenticationMode}'
+aws eks list-nodegroups --cluster-name $C $P
+aws eks list-addons --cluster-name $C $P
+aws eks list-pod-identity-associations --cluster-name $C --namespace okta-one $P     # ← 3.5 in real life
+aws eks list-access-entries --cluster-name $C $P                                    # ← 3.4 in real life
+aws ecr describe-repositories $P --query &quot;repositories[?starts_with(repositoryName,'okta-one')].repositoryName&quot;
+aws ecr describe-images --repository-name okta-one/api $P --query 'sort_by(imageDetails,&amp;imagePushedAt)[-5:].imageTags'
+aws secretsmanager list-secrets $P --filters Key=name,Values=ai-platform-internal/dev/okta-one --query 'SecretList[].Name'
+aws rds describe-db-clusters --db-cluster-identifier okta-one-dev $P \
+  --query 'DBClusters[0].{engine:EngineVersion,iamAuth:IAMDatabaseAuthenticationEnabled,scaling:ServerlessV2ScalingConfiguration}'
+aws ssm get-parameters-by-path --path /platform/platform-pipeline/dev --recursive $P --query 'Parameters[].Name'
+aws iam get-role --role-name okta-one-AgentApp-dev --profile okta-bt-bt-sre-platform-dev --query 'Role.AssumeRolePolicyDocument'
+</code></pre>
+<blockquote>
+<p>⚠️ Never add <code>--with-decryption</code> to SSM calls, never run <code>secretsmanager get-secret-value</code>, and never download state files.
+<strong>Uncertainty:</strong> I'm not sure DeveloperReadOnly allows every call above (IAM and SSM reads in particular). An
+<code>AccessDenied</code> here is a permissions boundary, not a mistake on your part.</p>
+</blockquote>
+<h3 id="module-3-self-check">Module 3 self-check</h3>
+<ol>
+<li>okta-one wants a new ECR repo <code>okta-one/notifier</code>. Which repo and file change, and who applies it?</li>
+<li>What breaks if someone hard-codes the dev cluster's security group ID in the service catalog instead of reading SSM?</li>
+<li>Explain, in three hops, how the <code>okta-one-agent</code> pod is allowed to call Bedrock without any AWS keys.</li>
+</ol>
+<details>
+<summary>Show answers</summary>
+<ol>
+<li><code>bt-sre-platform-service-catalog/service_definitions/okta-one/dev/main.tf</code> (add it to the <code>repositories</code> list), plus
+   the prod equivalent. It's applied by SRE via the manual <code>apply.yml</code> dispatch after PR review.</li>
+<li>If the cluster is rebuilt and gets a new SG, the catalog's database and Redis security groups would allow the <em>old</em>
+   SG ID, and okta-one would lose database access.</li>
+<li>The pod runs as ServiceAccount <code>okta-one-agent-sa</code> → a Pod Identity association maps it to IAM role
+   <code>okta-one-AgentApp-dev</code> → that role's policy allows Bedrock invoke. The EKS Pod Identity agent hands the pod
+   short-lived credentials for the role.</li>
+</ol>
+</details>
+<h3 id="part-b-hands-on-terraform-practice">Part B — Hands-on Terraform practice</h3>
+<blockquote>
+<p>⚠️ <strong>Before Step 2, confirm with your manager</strong> that <code>okta-bt-ia-devprod-cicd</code> (020125249763) is OK to use for
+learning. You have PowerUser there, and it's your team's CI/CD account, so a typo could affect shared things. The lab
+only creates uniquely named, low-cost resources and destroys them at the end.</p>
+</blockquote>
+<h4 id="step-1-zero-risk-no-aws-calls-at-all">Step 1: zero risk (no AWS calls at all)</h4>
+<p>Use your team's own Terraform in <code>tdi-test-automation-portal/terraform/</code>. These commands only read files. They don't
+touch the S3 state or AWS:</p>
+<pre><code class="language-bash">cd ~/OKTA-WORKSPACE/tdi-test-automation-portal/terraform
+terraform fmt -check          # style check
+terraform init -backend=false # downloads providers, skips the remote state
+terraform validate            # syntax + type check  (verified: &quot;Success! The configuration is valid.&quot;)
+</code></pre>
+<p>Then <strong>read</strong> it for patterns. It's a single flat folder, much easier to follow than SRE's layers:
+- <code>main.tf</code>: an S3 backend with <code>use_lockfile = true</code>, Terraform 1.10's S3-native lock, so no DynamoDB table is needed (compare with 3.3).
+- <code>state-bucket/</code>: the "chicken and egg" bootstrap, the same idea as SRE's <code>infra/bootstrap/</code>.
+- <code>count</code> feature flags in <code>alb.tf</code> / <code>ecs.tf</code>, and a <code>lifecycle { precondition }</code> on <code>aws_ecs_service.portal</code>. A precondition is like an assertion checked during <em>plan</em>.
+- The workflow <code>.github/workflows/deploy.yml</code> shows how it's applied: manual dispatch, then <code>plan -out=tfplan</code>, then <code>apply tfplan</code>.</p>
+<h4 id="step-2-your-own-throwaway-lab-local-state">Step 2: your own throwaway lab (local state)</h4>
+<p>Create a new folder that is <strong>not</strong> inside any git repo, for example <code>~/devops-learning/tf-lab/</code>, and add these four
+files. The code was validated with <code>terraform validate</code> while writing this guide.</p>
+<p><strong><code>main.tf</code></strong></p>
+<pre><code class="language-hcl">terraform {
+  required_version = &quot;&gt;= 1.5&quot;
+  required_providers {
+    aws = {
+      source  = &quot;hashicorp/aws&quot;
+      version = &quot;~&gt; 5.0&quot;
+    }
+  }
+  # No backend block = state is saved locally in ./terraform.tfstate
+}
+
+provider &quot;aws&quot; {
+  region  = &quot;us-west-2&quot;
+  profile = var.aws_profile
+
+  default_tags {
+    tags = {
+      owner   = var.owner
+      purpose = &quot;devops-learning-lab&quot;
+    }
+  }
+}
+</code></pre>
+<p><strong><code>variables.tf</code></strong></p>
+<pre><code class="language-hcl">variable &quot;aws_profile&quot; {
+  description = &quot;AWS CLI profile to run the lab with&quot;
+  type        = string
+  default     = &quot;okta-bt-ia-devprod-cicd&quot;
+}
+
+variable &quot;owner&quot; {
+  description = &quot;Your name, used in resource names and tags (lowercase, dashes only)&quot;
+  type        = string
+
+  validation {
+    condition     = can(regex(&quot;^[a-z0-9-]+$&quot;, var.owner))
+    error_message = &quot;owner must be lowercase letters, numbers or dashes (e.g. nikhil-singh).&quot;
+  }
+}
+
+variable &quot;environments&quot; {
+  description = &quot;One SSM parameter is created per environment in this list&quot;
+  type        = list(string)
+  default     = [&quot;dev&quot;, &quot;uat&quot;]
+}
+</code></pre>
+<p><strong><code>lab.tf</code></strong></p>
+<pre><code class="language-hcl"># Data source = read-only lookup (like a GET call). Gives us the account ID.
+data &quot;aws_caller_identity&quot; &quot;current&quot; {}
+
+locals {
+  name_prefix = &quot;devops-lab-${var.owner}&quot;
+}
+
+# Resource #1: an S3 bucket (an empty bucket costs nothing).
+resource &quot;aws_s3_bucket&quot; &quot;lab&quot; {
+  bucket        = &quot;${local.name_prefix}-${data.aws_caller_identity.current.account_id}&quot;
+  force_destroy = true # lets `terraform destroy` delete it even if you put files in it
+}
+
+resource &quot;aws_s3_bucket_public_access_block&quot; &quot;lab&quot; {
+  bucket                  = aws_s3_bucket.lab.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Resource #2: one SSM parameter PER environment, using for_each
+# (same pattern as SRE's ssm-exports.tf and the ECR module).
+resource &quot;aws_ssm_parameter&quot; &quot;log_level&quot; {
+  for_each = toset(var.environments)
+
+  name  = &quot;/${local.name_prefix}/${each.key}/log-level&quot;
+  type  = &quot;String&quot;
+  value = each.key == &quot;dev&quot; ? &quot;DEBUG&quot; : &quot;INFO&quot;
+}
+
+# Not a resource: this only RENDERS a JSON policy locally, nothing is created in AWS.
+# It is the exact trust-policy shape SRE uses for okta-one's Pod Identity roles (3.5).
+data &quot;aws_iam_policy_document&quot; &quot;pod_identity_trust&quot; {
+  statement {
+    effect  = &quot;Allow&quot;
+    actions = [&quot;sts:AssumeRole&quot;, &quot;sts:TagSession&quot;]
+
+    principals {
+      type        = &quot;Service&quot;
+      identifiers = [&quot;pods.eks.amazonaws.com&quot;]
+    }
+  }
+}
+</code></pre>
+<p><strong><code>outputs.tf</code></strong></p>
+<pre><code class="language-hcl">output &quot;bucket_name&quot; {
+  value = aws_s3_bucket.lab.bucket
+}
+
+output &quot;ssm_parameter_names&quot; {
+  value = [for p in aws_ssm_parameter.log_level : p.name]
+}
+
+output &quot;pod_identity_trust_policy&quot; {
+  value = data.aws_iam_policy_document.pod_identity_trust.json
+}
+</code></pre>
+<p><strong>The exercise loop.</strong> Do it in order, and read every plan before you type <code>yes</code>:</p>
+<pre><code class="language-bash">cd ~/devops-learning/tf-lab
+aws sso login --profile okta-bt-ia-devprod-cicd
+
+terraform init
+terraform validate
+terraform console -var owner=nikhil-singh      # try: local.name_prefix   toset(var.environments)   (Ctrl-D to exit)
+
+terraform plan  -var owner=nikhil-singh        # 1. read: how many &quot;to add&quot;? (expect 4)
+terraform apply -var owner=nikhil-singh        # 2. type yes; read the outputs
+terraform state list                           # 3. what Terraform now tracks
+terraform plan  -var owner=nikhil-singh        # 4. expect &quot;No changes&quot; — code == reality
+
+# 5. Edit variables.tf: environments default = [&quot;dev&quot;, &quot;uat&quot;, &quot;prod&quot;]
+terraform plan  -var owner=nikhil-singh        #    expect: 1 to add (only prod) — that's for_each
+# 6. Edit lab.tf: change the uat value logic, or remove &quot;uat&quot; from the list
+terraform plan  -var owner=nikhil-singh        #    read the ~ (update) vs - (destroy) symbols
+terraform apply -var owner=nikhil-singh
+
+terraform plan  -var owner=BAD_NAME            # 7. watch the validation block reject it
+terraform graph | head -20                     # 8. the dependency graph Terraform built
+
+terraform destroy -var owner=nikhil-singh      # 9. ALWAYS finish here — removes everything
+</code></pre>
+<p><strong>What each step teaches:</strong>
+- Step 4: idempotency. Re-running changes nothing.
+- Step 5: <code>for_each</code> only touches what changed.
+- Step 6: the plan symbols <code>+</code> create, <code>~</code> update in place, <code>-</code> destroy, <code>-/+</code> replace.
+- Step 7: input validation.
+- Step 9: clean-up. Check with <code>aws s3 ls --profile okta-bt-ia-devprod-cicd | grep devops-lab</code> that nothing is left.</p>
+<p><strong>Stretch goals:</strong> add a <code>moved {}</code> block after renaming <code>aws_s3_bucket.lab</code> to <code>aws_s3_bucket.learning</code>, and confirm the
+plan shows a <em>move</em>, not destroy + create. Then add <code>lifecycle { prevent_destroy = true }</code> and watch <code>destroy</code> refuse.
+Remove it again afterwards.</p>
+<h4 id="step-3-the-path-to-contributing-to-sres-repos">Step 3: the path to contributing to SRE's repos</h4>
+<ol>
+<li>Branch off <code>main</code> in <code>bt-sre-platform-service-catalog</code> (or the pipeline repo).</li>
+<li>Make a small change. A good first one is adding a repo name to an ECR <code>repositories</code> list.</li>
+<li>Locally, run <code>terraform fmt</code> and <code>terraform init -backend=false &amp;&amp; terraform validate</code> in the changed <code>service_definitions/&lt;svc&gt;/&lt;env&gt;/</code> folder.</li>
+<li>Open a PR. CI posts the <strong>plan</strong> as a comment. Read it like a test report: exactly what will be created, changed or destroyed.</li>
+<li>Tag <code>@atko-bt/project-btsre-codeowner</code>. SRE reviews and applies.</li>
+</ol>
+<blockquote>
+<p>ℹ️ Discuss with SRE before your first PR. They own these repos, and they may prefer a ticket for some changes.</p>
+</blockquote>
+<hr />
+<h2 id="module-4-capstone-trace-and-triage-week-4-5h">Module 4 — Capstone: trace and triage (Week 4, ~5h)</h2>
+<h3 id="capstone-1-onboard-an-imaginary-service-on-paper">Capstone 1: onboard an imaginary service, on paper</h3>
+<p>okta-one wants a new background service called <code>notifier</code> (Python, port 8000, needs one secret and to read the <code>agent</code> database).
+List <strong>every file in every repo</strong> that would change, and in which order. Then check your answer.</p>
+<details>
+<summary>Show answer</summary>
+<ol>
+<li><strong>SRE, service catalog:</strong> add <code>okta-one/notifier</code> (and <code>-cache</code>) to <code>service_definitions/okta-one/{dev,prod}/main.tf</code> ECR lists.</li>
+<li><strong>SRE, service catalog:</strong> add a secret <code>ai-platform-internal/&lt;env&gt;/okta-one/notifier</code> in <code>agents-secrets.tf</code>. If it needs its own IAM role, add a role plus a Pod Identity association for <code>okta-one-notifier-sa</code> in <code>agents-iam.tf</code>.</li>
+<li><strong>okta-one repo:</strong> add a <code>notifier</code> entry under <code>services:</code> in <code>cicd/ci.yaml</code> (type, helmChart, port, env, <code>envOverrides</code>, compute, <code>connections: [db]</code>).</li>
+<li><strong>Platform repo:</strong> usually <strong>nothing</strong>. The appset-plugin picks it up within about 2 minutes and generates <code>okta-one-notifier</code>. Check whether the NetworkPolicies already allow what it needs.</li>
+<li><strong>First push to main:</strong> the pipeline builds <code>okta-one/notifier:&lt;sha&gt;</code>, Image Updater sets the tag, and ArgoCD syncs it.</li>
+</ol>
+</details>
+<h3 id="capstone-2-symptom-layer-runbook">Capstone 2: symptom → layer → runbook</h3>
+<p>For each symptom, name the layer (Kubernetes, ArgoCD/Argo, or AWS) and the runbook to open. Then walk through its
+read-only diagnosis commands.</p>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Layer</th>
+<th>Runbook</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>okta-one pods stuck <code>Pending</code> for 10 minutes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>okta-one-api</code> Application is <code>OutOfSync</code> with a <code>ComparisonError</code> about <code>image.tag</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>A PR was opened on okta-one but no pipeline started</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>The ExternalSecret shows <code>SecretSyncedError</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>argocd-dev</code> shows the dev cluster as <code>Unknown</code> / connection failed</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<details>
+<summary>Show answers</summary>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Layer</th>
+<th>Runbook</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pods stuck <code>Pending</code></td>
+<td>K8s scheduling + Karpenter (AWS)</td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/karpenter-pods-pending-not-provisioning.md">karpenter-pods-pending-not-provisioning.md</a></td>
+</tr>
+<tr>
+<td>OutOfSync, <code>image.tag</code> error</td>
+<td>ArgoCD + Image Updater</td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/image-updater-images-not-deploying.md">image-updater-images-not-deploying.md</a></td>
+</tr>
+<tr>
+<td>PR opened, no pipeline</td>
+<td>Argo Events</td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p1/push-pr-triggers-no-pipeline.md">push-pr-triggers-no-pipeline.md</a></td>
+</tr>
+<tr>
+<td><code>SecretSyncedError</code></td>
+<td>K8s ESO + AWS IAM</td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/externalsecret-not-syncing.md">externalsecret-not-syncing.md</a></td>
+</tr>
+<tr>
+<td>Dev cluster connection failed</td>
+<td>ArgoCD + AWS (Pod Identity, access entry, TGW)</td>
+<td><a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/docs/runbooks/p0/argocd-subinstance-cannot-reach-workload-cluster.md">argocd-subinstance-cannot-reach-workload-cluster.md</a></td>
+</tr>
+</tbody>
+</table>
+</details>
+<h3 id="shadowing-and-first-contributions">Shadowing and first contributions</h3>
+<ul>
+<li>[ ] Pair with the DevProd owner for one real okta-one deploy. Follow it in the Workflows UI, the ArgoCD UI and kubectl at the same time.</li>
+<li>[ ] Shadow one incident or runbook use.</li>
+<li>[ ] Optional first PR: fix one item from <a href="#docs-that-are-out-of-date-read-before-you-start">Docs that are out of date</a>, for example the canary description in the README. Agree it with the repo owner first.</li>
+<li>[ ] Optional: connect your SDET work to the pipeline. Read the <code>postsync-regression-test</code> template in <code>agents-pipeline-deploy.yaml</code>, which runs your team's <code>tdi-regression-tests-ai-agents</code> image after every dev deploy.</li>
+</ul>
+<hr />
+<h2 id="appendix-a-glossary">Appendix A — Glossary</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Plain English</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>AppProject</strong></td>
+<td>ArgoCD guardrail: which repos and destinations a group of Applications may use</td>
+</tr>
+<tr>
+<td><strong>Application (ArgoCD)</strong></td>
+<td>"Keep this source applied to this cluster/namespace"</td>
+</tr>
+<tr>
+<td><strong>ApplicationSet</strong></td>
+<td>A template plus a generator that stamps out many Applications</td>
+</tr>
+<tr>
+<td><strong>appset-plugin</strong></td>
+<td>Our Python service that turns <code>products.yaml</code> + <code>ci.yaml</code> into ApplicationSet rows</td>
+</tr>
+<tr>
+<td><strong>Argo Events</strong></td>
+<td>Turns webhooks into Workflow runs (EventSource → EventBus → Sensor)</td>
+</tr>
+<tr>
+<td><strong>Argo Rollouts</strong></td>
+<td>Deployment replacement with canary/blue-green and traffic shifting</td>
+</tr>
+<tr>
+<td><strong>Argo Workflows</strong></td>
+<td>Kubernetes-native CI engine; each step is a container</td>
+</tr>
+<tr>
+<td><strong>Aurora</strong></td>
+<td>AWS-managed PostgreSQL/MySQL; okta-one uses Aurora PostgreSQL Serverless v2</td>
+</tr>
+<tr>
+<td><strong>AuthorizationPolicy</strong></td>
+<td>Istio rule for which callers may reach which pods</td>
+</tr>
+<tr>
+<td><strong>Bottlerocket</strong></td>
+<td>AWS's minimal, container-only OS for EKS nodes</td>
+</tr>
+<tr>
+<td><strong>ClusterIP</strong></td>
+<td>A Service type reachable only inside the cluster</td>
+</tr>
+<tr>
+<td><strong>CronJob</strong></td>
+<td>Creates Jobs on a schedule</td>
+</tr>
+<tr>
+<td><strong>DAG</strong></td>
+<td>Directed acyclic graph: steps with dependencies, run in parallel where possible</td>
+</tr>
+<tr>
+<td><strong>EKS</strong></td>
+<td>AWS-managed Kubernetes</td>
+</tr>
+<tr>
+<td><strong>EKS access entry</strong></td>
+<td>Maps an IAM role to Kubernetes API permissions</td>
+</tr>
+<tr>
+<td><strong>ECR</strong></td>
+<td>AWS's container image registry (also stores our Helm charts as OCI artifacts)</td>
+</tr>
+<tr>
+<td><strong>ESO / ExternalSecret</strong></td>
+<td>External Secrets Operator; copies AWS Secrets Manager values into Kubernetes Secrets</td>
+</tr>
+<tr>
+<td><strong>GitOps</strong></td>
+<td>Git is the desired state; a controller makes the cluster match it</td>
+</tr>
+<tr>
+<td><strong>Helm / chart / values</strong></td>
+<td>YAML templating engine / a template package / its parameters</td>
+</tr>
+<tr>
+<td><strong>HPA</strong></td>
+<td>HorizontalPodAutoscaler: adds or removes pods on CPU/memory</td>
+</tr>
+<tr>
+<td><strong>Image Updater</strong></td>
+<td>Watches ECR and updates the image tag on ArgoCD Applications</td>
+</tr>
+<tr>
+<td><strong>Istio / sidecar</strong></td>
+<td>Service mesh / the <code>istio-proxy</code> container added to every pod</td>
+</tr>
+<tr>
+<td><strong>Job</strong></td>
+<td>Runs pods to completion once</td>
+</tr>
+<tr>
+<td><strong>Kaniko</strong></td>
+<td>Builds container images inside a container, without Docker</td>
+</tr>
+<tr>
+<td><strong>Karpenter / NodePool</strong></td>
+<td>Launches EC2 nodes on demand / a class of nodes it can launch</td>
+</tr>
+<tr>
+<td><strong>KMS</strong></td>
+<td>AWS encryption key service</td>
+</tr>
+<tr>
+<td><strong>Kustomize / base / overlay</strong></td>
+<td>Patch-based YAML customisation / shared YAML / per-env patches</td>
+</tr>
+<tr>
+<td><strong>Kyverno</strong></td>
+<td>Admission controller that enforces policies on every object</td>
+</tr>
+<tr>
+<td><strong>LimitRange</strong></td>
+<td>Per-container default and maximum resources in a namespace</td>
+</tr>
+<tr>
+<td><strong>mTLS</strong></td>
+<td>Mutual TLS: both sides prove identity with certificates</td>
+</tr>
+<tr>
+<td><strong>Namespace</strong></td>
+<td>A folder inside a cluster</td>
+</tr>
+<tr>
+<td><strong>NetworkPolicy</strong></td>
+<td>A pod-level firewall</td>
+</tr>
+<tr>
+<td><strong>OIDC (in CI)</strong></td>
+<td>Exchanging a CI job's identity for short-lived cloud credentials, with no stored keys</td>
+</tr>
+<tr>
+<td><strong>PDB</strong></td>
+<td>PodDisruptionBudget: limits voluntary pod disruptions</td>
+</tr>
+<tr>
+<td><strong>Pod</strong></td>
+<td>The smallest runnable unit: one or more containers sharing a network</td>
+</tr>
+<tr>
+<td><strong>Pod Identity</strong></td>
+<td>EKS feature: ServiceAccount → IAM role → short-lived AWS credentials</td>
+</tr>
+<tr>
+<td><strong>PreSync / PostSync hook</strong></td>
+<td>A Job ArgoCD runs before/after applying an Application</td>
+</tr>
+<tr>
+<td><strong>PriorityClass</strong></td>
+<td>Who gets evicted first when the cluster is full</td>
+</tr>
+<tr>
+<td><strong>Probe (startup/liveness/readiness)</strong></td>
+<td>Kubelet health checks: booted? / stuck? / ready for traffic?</td>
+</tr>
+<tr>
+<td><strong>ReplicaSet</strong></td>
+<td>Keeps N identical pods running</td>
+</tr>
+<tr>
+<td><strong>ResourceQuota</strong></td>
+<td>Total resource budget for a namespace</td>
+</tr>
+<tr>
+<td><strong>Root module (Terraform)</strong></td>
+<td>The folder you run <code>terraform</code> in; owns one state file</td>
+</tr>
+<tr>
+<td><strong>SecretStore</strong></td>
+<td>ESO config: how to authenticate to AWS Secrets Manager</td>
+</tr>
+<tr>
+<td><strong>Sensor</strong></td>
+<td>Argo Events filter + trigger</td>
+</tr>
+<tr>
+<td><strong>Service</strong></td>
+<td>Stable name and IP in front of a changing set of pods</td>
+</tr>
+<tr>
+<td><strong>ServiceAccount</strong></td>
+<td>A pod's identity inside Kubernetes</td>
+</tr>
+<tr>
+<td><strong>SSM Parameter Store</strong></td>
+<td>AWS key/value store, used here to share values between Terraform repos</td>
+</tr>
+<tr>
+<td><strong>State (Terraform)</strong></td>
+<td>Terraform's record of what it created; stored in S3 and locked during runs</td>
+</tr>
+<tr>
+<td><strong>Sync wave</strong></td>
+<td>ArgoCD ordering number; lower numbers apply first</td>
+</tr>
+<tr>
+<td><strong>Taint / toleration</strong></td>
+<td>"Keep out" on a node / "I'm allowed in" on a pod</td>
+</tr>
+<tr>
+<td><strong>targetRevision</strong></td>
+<td>The git branch/tag (or chart version) an ArgoCD Application follows</td>
+</tr>
+<tr>
+<td><strong>VirtualService</strong></td>
+<td>Istio routing rules (hosts, paths, traffic weights)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="appendix-b-read-only-command-cheat-sheet">Appendix B — Read-only command cheat-sheet</h2>
+<h3 id="kubernetes-dev-cluster">Kubernetes (dev cluster)</h3>
+<pre><code class="language-bash">export DEV_CTX=arn:aws:eks:us-west-2:814562774165:cluster/platform-pipeline-eks-cluster-dev
+kubectl --context $DEV_CTX -n okta-one get all
+kubectl --context $DEV_CTX -n okta-one get rollout,rs,pod,svc,hpa,pdb,sa,externalsecret
+kubectl --context $DEV_CTX -n okta-one describe pod &lt;pod&gt;
+kubectl --context $DEV_CTX -n okta-one logs &lt;pod&gt; -c &lt;container&gt; --tail=100
+kubectl --context $DEV_CTX -n okta-one get events --sort-by=.lastTimestamp | tail -20
+kubectl --context $DEV_CTX -n okta-one top pods                       # if metrics-server allows
+kubectl --context $DEV_CTX -n okta-one argo rollouts get rollout okta-one-api
+kubectl --context $DEV_CTX explain rollout.spec.strategy.canary       # built-in docs for any field
+</code></pre>
+<h3 id="argocd-and-argo-tooling-cluster">ArgoCD and Argo (tooling cluster)</h3>
+<pre><code class="language-bash">export TOOLING_CTX=arn:aws:eks:us-west-2:414348678967:cluster/platform-pipeline-eks-cluster-tooling
+kubectl --context $TOOLING_CTX -n argocd-dev get applicationsets,applications
+kubectl --context $TOOLING_CTX -n argocd-dev get application okta-one-api -o yaml | less
+kubectl --context $TOOLING_CTX -n argo-events get eventsource,sensor,eventbus
+kubectl --context $TOOLING_CTX -n argo-workflows get wf -l product=okta-one --sort-by=.metadata.creationTimestamp
+kubectl --context $TOOLING_CTX -n appset-plugin logs deploy/appset-plugin --tail=50
+</code></pre>
+<h3 id="aws">AWS</h3>
+<pre><code class="language-bash">aws sts get-caller-identity --profile okta-bt-bt-sre-platform-dev
+aws eks list-pod-identity-associations --cluster-name platform-pipeline-eks-cluster-dev --namespace okta-one --profile okta-bt-bt-sre-platform-dev --region us-west-2
+aws ecr describe-images --repository-name okta-one/api --profile okta-bt-bt-sre-platform-dev --region us-west-2 --query 'sort_by(imageDetails,&amp;imagePushedAt)[-5:].imageTags'
+</code></pre>
+<h3 id="terraform-safe-anywhere">Terraform (safe anywhere)</h3>
+<pre><code class="language-bash">terraform fmt -check
+terraform init -backend=false &amp;&amp; terraform validate
+</code></pre>
+<h3 id="dont-run-repeated-on-purpose">⛔ Don't run (repeated on purpose)</h3>
+<p><code>kubectl apply|edit|patch|delete|annotate|scale|rollout restart</code> · <code>argo rollouts promote|abort|undo</code> · ArgoCD
+Sync/Delete/Rollback buttons · <code>argo submit|resubmit|retry|stop</code> · <code>terraform plan|apply|destroy</code> in SRE repos ·
+<code>get-secret-value</code> · <code>kubectl get secret -o yaml</code> · SSM <code>--with-decryption</code></p>
+<hr />
+<h2 id="appendix-c-link-index">Appendix C — Link index</h2>
+<p><strong>Platform repo (<code>feature/okta-one-bootstrap</code>)</strong>
+- <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/README.md">README.md</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/CLAUDE.md">CLAUDE.md</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/products.yaml">products.yaml</a>
+- Charts: <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/ai-agent">ai-agent</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/next-app">next-app</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/product-namespace">product-namespace</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/migration-job">migration-job</a>
+- ArgoCD: <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd/root-app.yaml">root-app.yaml</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/overlays/tooling/manages-dev">manages-dev/</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/k8s/overlays/tooling/argocd-instances/dev/values.yaml">argocd-instances/dev/values.yaml</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/blob/feature/okta-one-bootstrap/appset-plugin/main.py">appset-plugin/main.py</a>
+- Pipelines: <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/agents-platform-workflow-templates/templates">workflow templates</a> · <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/k8s/charts/agents-platform-sensor/templates">sensors</a>
+- <a href="https://github.com/atko-bt/bt-devprod-ai-platform-internal/tree/feature/okta-one-bootstrap/docs/runbooks">All runbooks</a></p>
+<p><strong>okta-one (<code>main</code>)</strong>
+- <a href="https://github.com/atko-bt/okta-one/blob/main/cicd/ci.yaml">cicd/ci.yaml</a> · <a href="https://github.com/atko-bt/okta-one/blob/main/cicd/README.md">cicd/README.md</a></p>
+<p><strong>SRE pipeline (<code>main</code>)</strong>
+- <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/infra/README.md">infra/README.md</a> · <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/tree/main/infra/environments/dev">environments/dev/</a> · <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/tree/main/infra/modules/eks">modules/eks/</a> · <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/blob/main/docs/runbook.md">docs/runbook.md</a> · <a href="https://github.com/atko-bt/bt-sre-platform-pipeline/tree/main/.github/workflows">.github/workflows/</a></p>
+<p><strong>SRE service catalog (<code>main</code>)</strong>
+- <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/tree/main/service_definitions/okta-one">service_definitions/okta-one/</a> · <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/tree/main/service_definitions/agents/dev">service_definitions/agents/dev/</a> · <a href="https://github.com/atko-bt/bt-sre-platform-service-catalog/tree/main/modules">modules/</a></p>
+<p><strong>Upstream docs (for going deeper)</strong>
+- <a href="https://kubernetes.io/docs/concepts/">Kubernetes concepts</a> · <a href="https://helm.sh/docs/">Helm docs</a> · <a href="https://argo-cd.readthedocs.io/">Argo CD</a> · <a href="https://argo-workflows.readthedocs.io/">Argo Workflows</a> · <a href="https://argo-rollouts.readthedocs.io/">Argo Rollouts</a> · <a href="https://developer.hashicorp.com/terraform/tutorials">Terraform tutorials</a> · <a href="https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html">EKS Pod Identity</a></p></body></html>

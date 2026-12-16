@@ -1,0 +1,16 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Tooltip should match snapshot 1`] = `
+<div>
+  <button>
+    Trigger
+  </button>
+  <div
+    class="popover-tooltip"
+    data-position="bottom"
+    popover="manual"
+  >
+    Test label
+  </div>
+</div>
+`;

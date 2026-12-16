@@ -1,0 +1,50 @@
+---
+# =============================================================================
+# CONFIG — GITHUB WEBHOOK REDELIVER
+# =============================================================================
+# Allowlist + knobs for CronWorkflow github-webhook-redeliver.
+# Keep in sync with products.yaml (repo / additionalRepos / tagPrefix /
+# componentTags / primaryBranch) and sensor-push.yaml.
+#
+# GitHub numeric IDs are resolved at runtime — do not hardcode them.
+#
+# rag-infra is the UDP chart repo (Argo CD syncs it directly) — not listed.
+# Platform GitOps repo is omitted (no push sensor).
+# okta-one + studio + ui- tags share atko-bt/okta-one via extra_tag_prefixes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: github-webhook-redeliver-config
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/name: github-webhook-redeliver
+    app.kubernetes.io/part-of: ai-platform-internal
+data:
+  config.json: |
+    {
+      "user_agent": "ai-platform-webhook-redeliver",
+      "lookback_hours": 12,
+      "backoff_minutes": 15,
+      "max_attempts": 8,
+      "sleep_between_posts": 2,
+      "http_retries": 3,
+      "http_retry_sleep": 2,
+      "poison_codes": [400, 413, 422],
+      "events": ["push"],
+      "repos": [
+        {
+          "full_name": "atko-bt/okta-one",
+          "extra_tag_prefixes": ["studio-", "ui-", "api-", "agent-"]
+        },
+        {
+          "full_names": [
+            "atko-bt/rag-connectors",
+            "atko-bt/rag-connector-processor",
+            "atko-bt/rag-embedding",
+            "atko-bt/rag-kg-builder",
+            "atko-bt/oktaone-mcp-server"
+          ]
+        }
+      ]
+    }

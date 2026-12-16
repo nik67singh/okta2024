@@ -1,0 +1,19 @@
+# MCP framework
+mcp
+fastmcp==2.12.5
+starlette
+
+# Server
+uvicorn[standard]
+pydantic
+
+# AWS dependencies
+boto3
+botocore
+
+# Utilities
+loguru
+
+# Auth0 authentication
+python-jose[cryptography]>=3.3.1,<4.0.0
+requests==2.31.0

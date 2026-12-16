@@ -1,0 +1,11 @@
+apiVersion: v2
+name: cronjob
+description: Generic recurring/on-demand CronJob chart (N CronJobs from a values list, e.g. UDP RAG connectors). Consumed by the products-driven services AppSet via OCI Helm chart.
+type: application
+version: 1.0.5
+appVersion: "1.0.3"
+keywords:
+  - cronjob
+  - batch
+  - ai-platform
+maintainers: []

@@ -1,0 +1,128 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "mcp-server.name" . }}
+  namespace: {{ include "mcp-server.namespace" . }}
+  labels:
+    {{- include "mcp-server.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '3'
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "mcp-server.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      stableService: {{ include "mcp-server.name" . }}
+      canaryService: {{ include "mcp-server.name" . }}-canary
+      trafficRouting:
+        istio:
+          virtualService:
+            name: {{ include "mcp-server.name" . }}
+            routes:
+              - primary
+      steps:
+        {{- toYaml .Values.rollout.steps | nindent 8 }}
+      {{- if .Values.rollout.analysis.enabled }}
+      analysis:
+        templates:
+          - templateName: {{ include "mcp-server.name" . }}-canary-analysis
+        startingStep: 1
+      {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-server.labels" . | nindent 8 }}
+      annotations:
+        sidecar.istio.io/inject: 'true'
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "mcp-server.name" . }}-sa
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: {{ .Values.topologySpread.zone.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "mcp-server.selectorLabels" . | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: {{ .Values.topologySpread.node.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "mcp-server.selectorLabels" . | nindent 14 }}
+      nodeSelector:
+        karpenter.sh/nodepool: {{ .Values.nodePool | default "ai-agents" | quote }}
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      {{- if .Values.tolerations }}
+      tolerations:
+        {{- toYaml .Values.tolerations | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ include "mcp-server.name" . }}
+          image: {{ include "mcp-server.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.command }}
+          command:
+            {{- toYaml .Values.command | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          env:
+            - name: PORT
+              value: {{ .Values.service.port | quote }}
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range .Values.extraSecretKeys }}
+            - name: {{ .envVar }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mcp-server.name" $ }}-secrets
+                  key: {{ .secretKey }}
+            {{- end }}
+          {{- if and .Values.secrets .Values.secrets.envFromSm }}
+          envFrom:
+            - secretRef:
+                name: {{ include "mcp-server.name" . }}-secrets
+          {{- end }}
+          {{- if .Values.probes.enabled }}
+          startupProbe:
+            tcpSocket:
+              port: http
+            failureThreshold: 30
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+      {{- if .Values.appconfig.enabled }}
+      # TODO(DPE-447): inject appconfig-agent sidecar here once DPE-447 library chart is merged.
+      {{- end }}
+      securityContext:
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault

@@ -1,0 +1,122 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tika
+  namespace: litellm
+  labels:
+    # 1.1: Asset Management - Required metadata tags
+    owner: tdi-architecture
+    app.kubernetes.io/name: tika
+    app.kubernetes.io/component: document-parser
+    app.kubernetes.io/version: 3.3.1.0-full
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tika
+      app.kubernetes.io/component: document-parser
+  template:
+    metadata:
+      labels:
+        # 1.1: Asset Management tags
+        owner: tdi-architecture
+        app.kubernetes.io/name: tika
+        app.kubernetes.io/component: document-parser
+        app.kubernetes.io/version: 3.3.1.0-full
+    spec:
+      # 5.2: Use EKS Pod Identity if AWS access needed (minimal permissions)
+      serviceAccountName: tika-sa
+      # Security: Run containers as non-root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 35002  # tika user
+        runAsGroup: 35002
+        fsGroup: 35002
+        seccompProfile:
+          type: RuntimeDefault
+      # High availability: Spread pods across nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values: [tika]
+                topologyKey: kubernetes.io/hostname
+      # 6.2: Use approved node images (Bottlerocket)
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: tika
+          # 6.3: Image from approved ECR registry with version-specific tag
+          image: REPLACE_ECR_REGISTRY/tika:3.3.1.0-full
+          imagePullPolicy: IfNotPresent
+          # Security: Container-level security context
+          # Note: Tika requires ability to fork processes for document processing
+          securityContext:
+            allowPrivilegeEscalation: true  # Required for forking child processes
+            runAsNonRoot: true
+            runAsUser: 35002
+            runAsGroup: 35002
+            readOnlyRootFilesystem: false  # Tika needs temp space for document processing
+            capabilities:
+              drop: [ALL]
+              add:
+                - SYS_PTRACE  # May be needed for process forking
+          ports:
+            - name: http
+              containerPort: 9998
+              protocol: TCP
+          env:
+            # Java heap settings
+            - name: JAVA_OPTS
+              value: -Xms2g -Xmx4g
+          # Resource limits (2 CPU / 4Gi for document processing)
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 4Gi
+          # Health checks
+          livenessProbe:
+            httpGet:
+              path: /tika
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /tika
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Mount temp directory
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: tika-tmp
+              mountPath: /tika-tmp
+      volumes:
+        # Writable temporary directories for document processing
+        - name: tmp
+          emptyDir:
+            sizeLimit: 10Gi
+        - name: tika-tmp
+          emptyDir:
+            sizeLimit: 10Gi

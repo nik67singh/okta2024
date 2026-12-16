@@ -1,0 +1,69 @@
+---
+# DaemonSet that keeps argo-ci:v1-2 warm on all CI nodes.
+# Running a pod with the image on each CI node forces kubelet to pull it so
+# workflow pods skip the pull on every step. imagePullPolicy: Always ensures
+# a re-published same-tag image is fetched from ECR (default IfNotPresent would
+# reuse the stale node cache). To refresh after pushing a new argo-ci:v1-2:
+#
+#   kubectl --context k-int-tooling rollout restart daemonset/ci-image-prepuller \
+#     -n argo-workflows
+#
+# Rollout restart recreates pods; Always policy pulls the current v1-<N> digest
+# from ECR into each CI node's cache for workflow pods to reuse.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ci-image-prepuller
+  namespace: argo-workflows
+  labels:
+    app.kubernetes.io/name: ci-image-prepuller
+    app.kubernetes.io/component: image-prepuller
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ci-image-prepuller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ci-image-prepuller
+        owner: tdi-devprod
+        environment: tooling
+    spec:
+      tolerations:
+        - key: ci
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+        - key: node.k8s.aws/cni-not-ready
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: workload-type
+                    operator: In
+                    values:
+                      - ci
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: argo-ci
+          # Image replaced by tooling overlay kustomization via ecr.env ConfigMap.
+          image: REPLACE_ECR_ACCOUNT_ID.dkr.ecr.us-west-2.amazonaws.com/argo-ci:v1-2
+          imagePullPolicy: Always
+          command: ["/bin/sh", "-c", "sleep infinity"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true

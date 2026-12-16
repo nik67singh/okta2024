@@ -1,0 +1,20 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Post-Change Checklist" />
+
+# Post-Change Checklist
+
+Run these checks after every non-trivial change — they mirror what CI (`.github/workflows/frontend.yml`) runs on every PR, so passing locally means a green build.
+
+1. **ESLint** — `npx eslint --fix <changed files>` to auto-fix lint issues (CI runs `npx eslint .` without `--fix`, so it will fail on anything your fix left behind)
+2. **TypeScript** — `npx tsc --noEmit` to catch type errors
+3. **Prettier** — no local `prettier` binary is installed in this workspace; run `npx prettier --write <changed files>` (npx fetches it on demand)
+4. **Tests** — `npm run test -- --passWithNoTests` to confirm nothing broke; add `--updateSnapshot` when snapshots need refreshing after intentional UI changes
+5. **Storybook** — if you touched a `.stories.ts(x)` or `.mdx` file (including these guideline docs), run `npm run build-storybook` to catch broken MDX/story syntax; `.mdx` files are **not** covered by the pre-commit hook below, so this is the only local check that catches a broken doc before CI does
+6. **E2E** — for changes to page-level flows (chat shell, HITL, routing), run `npm run test:e2e` (Playwright, against the inline mock API in `tests/e2e/support/mock-api-server.mjs`); CI runs the full suite on every PR regardless, so run it locally first for anything touching those flows
+
+Pre-commit (`lint-staged`, via Husky) automatically runs on staged files only: `eslint --fix` + `prettier --write` on `.js/.jsx/.ts/.tsx/.mjs`, and `prettier --write` on `.json/.css/.scss/.md`. It does **not** run TypeScript, Jest, Playwright, or Storybook builds, and does not touch `.mdx` — steps 2, 4, 5, and 6 above still need to be run manually before pushing.
+
+Always update or add tests to reflect code changes — especially snapshot tests, which must be regenerated after intentional structural changes.
+
+After any update or refactor, remove dead code: unused imports, variables, functions, types, CSS classes, and style exports that are no longer referenced anywhere.

@@ -1,0 +1,11 @@
+# ServiceAccount for udp-rag connector CronJobs (cronjob chart, DPE-401).
+# cronjob chart does not create the SA — it expects it to be pre-provisioned
+# alongside the EKS Pod Identity Association (PIA) that grants S3, OpenSearch,
+# SecretsManager, Transcribe, and DynamoDB access to connector pods.
+# PIA provisioning requested from SRE 2026-07-22.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: udp-rag-connector-sa
+  namespace: udp-rag
+automountServiceAccountToken: false

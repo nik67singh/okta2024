@@ -1,0 +1,57 @@
+---
+# =============================================================================
+# Application: argo-events
+# =============================================================================
+# Installs Argo Events on the tooling cluster (controller + EventBus +
+# webhook receiver). See k8s/base/argo-workflows/values.yaml comments for
+# the bootstrapping context — same pattern.
+#
+# Note on `additional resources` (EventBus, EventSources, Sensors): the
+# Helm chart installs the controller only. EventBus / Sensors live as
+# separate manifests under k8s/base/argo-events/ (eventbus.yaml,
+# sensor-*.yaml) and get applied by a sibling Application (or via
+# manages-tooling/ when that lands).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-events
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/part-of: argo
+    owner: tdi-devprod
+spec:
+  project: default
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-events
+      targetRevision: "2.4.27"            # pinned in helm-versions.yaml
+      helm:
+        releaseName: argo-events
+        valueFiles:
+          - $values/k8s/base/argo-events/values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-events
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

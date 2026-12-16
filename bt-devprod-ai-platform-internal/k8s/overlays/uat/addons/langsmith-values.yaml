@@ -1,0 +1,251 @@
+---
+# =============================================================================
+# LANGSMITH HELM VALUES — UAT OVERLAY
+# =============================================================================
+# Patches base k8s/base/addons/langsmith-values.yaml for the uat workload
+# cluster (account 814562774165 — shared with dev). Sized between dev and
+# prod for pre-prod load testing.
+#
+# HPA + PDB shapes mirror litellm-infra-external/k8s/overlays/uat/addons/
+# langsmith-values.yaml. Numbers identical to the external precedent so the
+# two LangSmith deployments scale + survive node rotation the same way.
+# Internal LangSmith volume is currently lower than external's (~hundreds of
+# traces/week vs external's hundreds of thousands), but the HPA floors at
+# minReplicas: 2 cap idle cost to one extra pod per component — worth it
+# for the resilience window during canary rollouts and Karpenter drift.
+#
+# queue/ingestQueue maxReplicas capped below external's UAT values — internal
+# trace volume does not justify scaling queue to 20 (10 CPU at 500m/pod).
+# ClickHouse platform-pool pin lives in base langsmith-values.yaml (mirrors
+# external). The platform NodePool spans all three AZs; Karpenter provisions
+# in the PVC's zone — do not revert to default pool to "fix" AZ affinity.
+# =============================================================================
+
+config:
+  hostname: https://langsmith.uat.atko.ai
+  blobStorage:
+    bucketName: ai-platform-internal-langchain-artifacts-uat-814562774165
+    kmsKeyArn: arn:aws:kms:us-west-2:814562774165:key/0292696c-781a-4cc9-a57b-894c1850fd32
+
+podLabels:
+  environment: uat
+
+backend:
+  backfillCheck:
+    labels:
+      environment: uat
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 16
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+frontend:
+  service:
+    # ClusterIP: dev/UAT subnets lack kubernetes.io/role/internal-elb tag
+    # required for classic ELB. External access is via Istio VirtualService
+    # (langsmith-istio-resources Application). Mirrors external uat.
+    type: ClusterIP
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+queue:
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+ingestQueue:
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+hostBackend:
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1000Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+platformBackend:
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+aceBackend:
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1000Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+playground:
+  deployment:
+    labels:
+      environment: uat
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 8Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+clickhouse:
+  statefulSet:
+    labels:
+      environment: uat
+    # 3000m request / 8Gi mem: too big to pack on m7g.xlarge with
+    # istiod+ingress+Splunk, so Karpenter places m7g.2xlarge (platform
+    # pool already allows it). 2000m CFS on xlarge trips CPUThrottlingHigh
+    # after platform-node recycle (4 merge threads vs 2 CPU).
+    resources:
+      requests:
+        cpu: 3000m
+        memory: 8Gi
+      limits:
+        cpu: 6000m
+        memory: 16Gi
+    persistence:
+      # Target 600Gi — reclaim free-% headroom after 300Gi filled into the
+      # low 80s under Workspace Extended (120d). Patch live PVC after sync;
+      # VCT drift masked by ignoreDifferences on langsmith-clickhouse.
+      size: 600Gi
+    volumes:
+      - name: background-config
+        configMap:
+          name: langsmith-clickhouse-background-config
+      - name: system-log-config
+        configMap:
+          name: langsmith-clickhouse-system-log-config
+    volumeMounts:
+      - name: background-config
+        mountPath: /etc/clickhouse-server/config.d/background-pools.xml
+        subPath: background-pools.xml
+      - name: system-log-config
+        mountPath: /etc/clickhouse-server/config.d/system-log-retention.xml
+        subPath: system-log-retention.xml

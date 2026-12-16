@@ -1,0 +1,134 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-db-migration
+  namespace: litellm
+  labels:
+    # 1.1: Asset Management - Required metadata tags
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: db-migration
+    app.kubernetes.io/version: v0.11.4
+  annotations:
+    # Sync (not PreSync): first install has no Secret yet. Wave -1 is after
+    # ExternalSecrets (wave -2) and before the Deployment (wave 0).
+    argocd.argoproj.io/hook: Sync
+    # Recreate the immutable Job for each sync and remove it after success.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: '-1'
+    # Version-keyed marker makes schema reruns explicit in the desired state.
+    # Key is litellm.atko.ai/* because that is what update-manifests.sh keeps in
+    # sync (it matches on this literal); a per-app key would silently drift.
+    litellm.atko.ai/migration-revision: v0.11.4
+spec:
+  # Fail fast: a half-applied schema must never be retried blindly.
+  backoffLimit: 0
+  # v0.11.0's 9a1b2c3d4e5f backfills every row of chat (92k rows / 12 GB) through
+  # a server-side cursor and took ~7 minutes here. Allow generous headroom so the
+  # Job is never killed mid-transaction the way the pod startupProbe killed it.
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: openwebui
+        app.kubernetes.io/component: db-migration
+        app.kubernetes.io/version: v0.11.4
+      annotations:
+        litellm.atko.ai/migration-revision: v0.11.4
+        # Short-lived job; the sidecar would keep the pod from completing.
+        sidecar.istio.io/inject: 'false'
+    spec:
+      serviceAccountName: openwebui-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # 6.2: Use approved node images (Bottlerocket)
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      restartPolicy: Never
+      priorityClassName: agents-platform-standard
+      containers:
+        - name: alembic-migration
+          image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: [ALL]
+          workingDir: /app/backend/open_webui
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              # shellcheck source=/dev/null
+              source /opt/iam/iam-db-url.sh
+              exec alembic upgrade head
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_REGION
+              value: us-west-2
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: database_name
+            - name: WEBUI_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-secrets
+                  key: webui_secret_key
+            - name: ENABLE_DB_MIGRATIONS
+              value: 'false'
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: '2'
+              memory: 4Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: iam-db-url
+              mountPath: /opt/iam
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: iam-db-url
+          configMap:
+            name: openwebui-iam-db-url
+            defaultMode: 0755

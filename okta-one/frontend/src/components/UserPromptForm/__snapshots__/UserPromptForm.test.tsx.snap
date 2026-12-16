@@ -1,0 +1,57 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`UserPromptForm should match snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-2shyk2"
+  >
+    <div
+      class="MuiBox-root css-sog0qf"
+    >
+      <form
+        class="css-j1kvww"
+        id=":r1:"
+        name=":r1:"
+      >
+        <div
+          class="css-1rf7fcc"
+        />
+        <div>
+          <div
+            class="input-wrapper"
+          >
+            <textarea
+              autocomplete="off"
+              name=":r0:"
+              placeholder="Ask anything across IT, People, Travel, Expense…"
+              required=""
+              rows="1"
+              style="padding-right: 12px; opacity: 1; transition: opacity 0.15s ease;"
+            />
+          </div>
+        </div>
+      </form>
+    </div>
+    <div
+      class="MuiBox-root css-1o7aadf"
+    >
+      <p
+        class="MuiTypography-root MuiTypography-subtitle1 css-10wpov9-MuiTypography-root"
+        tabindex="-1"
+      >
+        <strong>
+          Okta One is AI-powered.
+        </strong>
+         Generated responses may be inaccurate, incomplete, or out of date. You are responsible for verifying the output for accuracy. 
+        <a
+          href="https://docs.google.com/document/d/1LP6RAKEWpXkwUVp-1xRgfjFd7r6eUubCo1KjdDe5nWc"
+          target="_blank"
+        >
+          Learn more
+        </a>
+        .
+      </p>
+    </div>
+  </div>
+</DocumentFragment>
+`;

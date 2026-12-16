@@ -1,0 +1,84 @@
+{{- if and .Values.rollout.analysis.enabled (or .Values.ingress.enabled .Values.rollout.istio.enabled) }}
+# AnalysisTemplate: background canary health gate using Istio metrics.
+# Argo Rollouts runs this continuously during the rollout; auto-aborts if
+# error rate or p99 latency exceeds thresholds.
+# Enabled when Istio traffic routing is active (ingress.enabled or rollout.istio.enabled).
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "ai-agent.name" . }}-canary-analysis
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: grafana-auth
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-prometheus-auth
+          key: authorization
+  metrics:
+    - name: success-rate
+      # Wait for traffic to accumulate before first check
+      initialDelay: {{ .Values.rollout.analysis.initialDelay }}
+      interval: {{ .Values.rollout.analysis.interval }}
+      # Require 99% success rate. The `> 0` filter on the denominator returns
+      # an empty series when no traffic in 5m (instead of producing 0/0=NaN
+      # which a `successCondition` of `>= 0.99` would treat as Failed). Empty
+      # then falls through to `or vector(1)` and the metric passes.
+      successCondition: result[0] >= {{ .Values.rollout.analysis.successRateThreshold }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      # Tolerate transient Grafana Cloud Prometheus query errors. Default is 4, which
+      # caused rollouts to abort during brief Grafana Cloud blips. With interval=2m,
+      # 10 means ~20 min of continuous query failures before aborting.
+      consecutiveErrorLimit: {{ default 10 .Values.rollout.analysis.consecutiveErrorLimit }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          # Default Argo Rollouts Prometheus timeout is 30s; bump so slow Grafana Cloud
+          # responses don't count as errors.
+          timeout: {{ default 60 .Values.rollout.analysis.prometheusTimeoutSeconds }}
+          headers:
+            - key: Authorization
+              value: "{{`{{args.grafana-auth}}`}}"
+          query: |
+            (
+              sum(rate(istio_requests_total{
+                destination_service_name="{{ include "ai-agent.name" . }}-canary",
+                destination_service_namespace="{{ include "ai-agent.namespace" . }}",
+                cluster="{{ .Values.cluster }}",
+                response_code!~"5.*"
+              }[5m]))
+              /
+              (sum(rate(istio_requests_total{
+                destination_service_name="{{ include "ai-agent.name" . }}-canary",
+                destination_service_namespace="{{ include "ai-agent.namespace" . }}",
+                cluster="{{ .Values.cluster }}"
+              }[5m])) > 0)
+            ) or vector(1)
+
+    - name: p99-latency
+      initialDelay: {{ .Values.rollout.analysis.initialDelay }}
+      interval: {{ .Values.rollout.analysis.interval }}
+      # Abort if p99 exceeds threshold (ms); use `or vector(0)` to pass when no traffic yet
+      successCondition: result[0] < {{ .Values.rollout.analysis.latencyP99ThresholdMs }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      consecutiveErrorLimit: {{ default 10 .Values.rollout.analysis.consecutiveErrorLimit }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          timeout: {{ default 60 .Values.rollout.analysis.prometheusTimeoutSeconds }}
+          headers:
+            - key: Authorization
+              value: "{{`{{args.grafana-auth}}`}}"
+          query: |
+            (
+              histogram_quantile(0.99, sum(rate(
+                istio_request_duration_milliseconds_bucket{
+                  destination_service_name="{{ include "ai-agent.name" . }}-canary",
+                  destination_service_namespace="{{ include "ai-agent.namespace" . }}",
+                  cluster="{{ .Values.cluster }}"
+                }[5m]
+              )) by (le))
+            ) or vector(0)
+{{- end }}

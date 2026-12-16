@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# agents-platform-pipeline-secrets — chart values
+# =============================================================================
+# Consumed by an ArgoCD Application using multi-source Helm. products.yaml
+# (loaded via `$values/products.yaml`) provides the products list; this
+# chart loops over each entry and emits one ExternalSecret per product per
+# enabled pipeline-secret type.
+# =============================================================================
+
+# Products list — comes from products.yaml at render time. Same shape the
+# other products-driven charts (agents-platform-events,
+# agents-platform-sensor, product-namespace) consume.
+#
+# A product opts INTO each secret type by carrying a standard `slug:`. To
+# temporarily exclude a product from Slack notifications, set
+# `<entry>.slack.enabled: false`. To share one webhook across products, set
+# `<entry>.slack.webhookSlug` to the owner's slug (only the owner gets an
+# ExternalSecret).
+products: []
+
+# Slack deploy-notification webhook secret. Per-product naming so each
+# product can route to its own #-deploys channel. Naming convention:
+#   K8s Secret name:  <k8sSecretNamePrefix>-<slug>
+#   SM key:           <smKeyPrefix>-<slug>
+# The chart hardcodes the per-product suffix; only the prefixes are
+# configurable so SRE-side renames can roll without a chart edit.
+slack:
+  # K8s Secret name prefix. The materialized Secret per product is
+  # `<this>-<slug>`. Must match the slack-notify template in
+  # agents-platform-workflow-templates which references the same
+  # composition: `<workflow-templates values>.slack.webhookSecretNamePrefix`.
+  k8sSecretNamePrefix: argo-workflows-slack-deploy-webhook
+  # K8s Secret key the materialized Secret carries (`url` matches Slack
+  # incoming-webhook payload convention and the slack-notify template's
+  # secretKeyRef.key).
+  k8sSecretKey: url
+  # AWS Secrets Manager key prefix. The SM secret per product is
+  # `<this>-<slug>` — ONE SM secret per product, JSON payload `{"url":
+  # "https://hooks.slack.com/..."}`.
+  smKeyPrefix: ai-platform-internal-tooling/slack/deploy-webhook
+  # JSON property within the SM secret that holds the webhook URL.
+  smProperty: url
+  # ExternalSecret refresh interval — controls how often the K8s Secret is
+  # re-read from SM. 1h matches platform convention.
+  refreshInterval: 1h
+  # ClusterSecretStore name — provisioned by SRE per BTI-1545.
+  clusterSecretStoreName: aws-secrets-manager
+
+# Common labels added to every emitted resource.
+commonLabels:
+  app.kubernetes.io/part-of: ai-platform-internal
+  owner: tdi-devprod

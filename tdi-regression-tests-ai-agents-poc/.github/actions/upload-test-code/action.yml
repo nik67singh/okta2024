@@ -1,0 +1,105 @@
+name: 'Upload test code for the portal'
+description: >
+  Copy the test files a job ran into its S3 run folder, under test_code/, so the
+  TDI DevProd portal's AI failure analysis can read the code exactly as it was
+  for that run (it has no access to this repo). Non-blocking: a missing path or
+  a failed upload prints a warning and never fails the job. Writes to
+  s3://BUCKET/PROJECT/ENV/CATEGORY/TIMESTAMP/test_code/<repo path>, the same
+  run folder publish-report and upload_report_to_s3 use. Only .py files are
+  uploaded (test modules and the conftest.py files next to them), and only
+  from under bot_tests/, so nothing outside the test code is ever copied.
+
+inputs:
+  paths:
+    description: >
+      Test files or directories the job ran, one per line or space-separated
+      (the pytest arguments, e.g. bot_tests/okta_one/smoke/ or
+      bot_tests/external_cs/smoke/test_security_smoke.py). Paths outside
+      bot_tests/ (e.g. site-packages) are skipped.
+    required: true
+  project-name:
+    description: 'S3 path segment: the project (PROJECT_NAME)'
+    required: true
+  test-env:
+    description: 'S3 path segment: the environment (TEST_ENV)'
+    required: true
+  test-category:
+    description: 'S3 path segment: the test category (TEST_CATEGORY)'
+    required: true
+  timestamp:
+    description: 'S3 path segment: the run timestamp (TEST_TIMESTAMP); the step is skipped when empty'
+    required: true
+  bucket:
+    description: 'S3 bucket'
+    required: false
+    default: 'tdi-ai-regression-tests'
+  region:
+    description: 'AWS region'
+    required: false
+    default: 'us-west-2'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Upload test code to the run folder
+      shell: bash
+      env:
+        # Passed via env:, not inlined with ${{ }}, so a multi-line value stays
+        # one argument (see validate-workflow-env-pattern for the same reason).
+        TEST_PATHS: ${{ inputs.paths }}
+        RUN_FOLDER: ${{ inputs.project-name }}/${{ inputs.test-env }}/${{ inputs.test-category }}/${{ inputs.timestamp }}
+        BUCKET: ${{ inputs.bucket }}
+        REGION: ${{ inputs.region }}
+        TIMESTAMP: ${{ inputs.timestamp }}
+      run: |
+        if [ -z "${TIMESTAMP}" ]; then
+          echo "⚠️  No run timestamp, so the run folder is unknown: skipping the test code upload."
+          exit 0
+        fi
+        # Every .py file under the paths the job ran, plus the conftest.py files
+        # above them, which hold the fixtures the tests use. Only bot_tests/.
+        # boto3 (installed with tdi-ai-testing, like the report upload) uses the
+        # job's AWS_PROFILE; the AWS CLI isn't installed on every runner.
+        python3 - <<'PY'
+        import os, pathlib
+
+        import boto3
+
+        root = pathlib.Path("bot_tests").resolve()
+        files = set()
+        for raw in os.environ["TEST_PATHS"].split():
+            p = pathlib.Path(raw.split("::")[0])
+            if not p.exists():
+                continue
+            p = p.resolve()
+            if root not in p.parents and p != root:
+                continue  # e.g. a suite that runs tests from the installed package
+            found = [p] if p.is_file() else [f for f in p.rglob("*.py") if "__pycache__" not in f.parts]
+            files.update(f for f in found if f.suffix == ".py")
+            for parent in ([p.parent] if p.is_file() else [p]) + list((p.parent if p.is_file() else p).parents):
+                if parent == root.parent:
+                    break
+                if (parent / "conftest.py").exists():
+                    files.add(parent / "conftest.py")
+        if not files:
+            print(f"ℹ️  No test files under bot_tests/ for: {os.environ['TEST_PATHS']}")
+            raise SystemExit(0)
+        try:
+            s3 = boto3.Session(profile_name=os.environ.get("AWS_PROFILE") or None).client("s3", region_name=os.environ["REGION"])
+        except Exception as e:  # noqa: BLE001 - never fail the job
+            print(f"⚠️  No S3 access, skipping the test code upload: {e}")
+            raise SystemExit(0)
+        count = 0
+        for f in sorted(files):
+            rel = f.relative_to(root.parent).as_posix()
+            key = f"{os.environ['RUN_FOLDER']}/test_code/{rel}"
+            try:
+                resolved = f.resolve()
+                if root not in resolved.parents or not resolved.is_file():
+                    continue
+                s3.upload_file(str(resolved), os.environ["BUCKET"], key, ExtraArgs={"ContentType": "text/x-python"})
+                count += 1
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠️  Couldn't upload {rel} (non-blocking): {e}")
+        print(f"Uploaded {count} test file(s) to s3://{os.environ['BUCKET']}/{os.environ['RUN_FOLDER']}/test_code/")
+        PY

@@ -1,0 +1,160 @@
+agent:
+  slug: okta-one
+  host: https://one.dev.atko.ai/api
+  default_endpoint: /langgraph/threads
+  query_methods: query_methods.py
+endpoints:
+  thread: /langgraph/threads
+  stream: /langgraph/threads/{thread_id}/runs/stream
+environments:
+  - name: dev
+    host: https://one.dev.atko.ai/api
+    secret: Okta_One_DEV_Credentials
+    login_url: https://one.dev.atko.ai/api/auth/login
+  - name: uat
+    host: https://one.uat.atko.ai/api
+    secret: Okta_One_UAT_Credentials
+    login_url: https://one.uat.atko.ai/api/auth/login
+    grafana: https://oktatdi.grafana.net/d/vixstq2/okta-one-uat-load-test
+    splunk: https://okta-bt.splunkcloud.com/en-US/app/search/clone_load_test_uat_okta_one_agent_clone
+  - name: prod
+    host: https://one.atko.ai/api
+    secret: Okta_One_PROD_Credentials
+    login_url: https://one.atko.ai/api/auth/login
+    # Prod authenticates against the prod Okta org, NOT the preview org in auth.auth_base_url
+    # (which dev/uat use). Without this override, primary auth would hit ooo-ai.oktapreview.com.
+    auth_base_url: https://okta.okta.com
+    # Prod's OIDC login can't complete headlessly (MFA / token-exchange), so instead of the
+    # login flow, workers read a ready-made session cookie from the secret's SESSION_COOKIE key.
+    # ONLY environments with this flag do that; dev/uat have no flag → they always authenticate.
+    use_static_cookie: true
+    grafana: https://oktatdi.grafana.net/d/vivd6b2/okta-one-prod-load-test
+    splunk: https://okta-bt.splunkcloud.com/en-US/app/search/clone_load_test_prod_okta_one_agent_clone_clone
+auth:
+  method: cookie
+  secret_name: Okta_One_UAT_Credentials
+  cookie_name: okta1_session
+  auth_base_url: https://ooo-ai.oktapreview.com
+  login_url: https://one.uat.atko.ai/api/auth/login
+test_mode: rps
+# Burst / one-shot mode. When true, each spawned user fires exactly ONE message then
+# idles for the rest of the run (no looping), so total requests ≈ the stress stage's
+# `users`. Use it to model a launch spike ("N people each send one message in a short
+# window") instead of sustained load. Recipe: set one_shot: true, test_mode: stress,
+# and a single stress stage, e.g. 1000 messages over ~10s then ~110s to drain:
+#   stress_stages: [{duration: 120, users: 1000, spawn_rate: 100}]
+# Leave false for normal sustained load / the RPS ceiling test.
+one_shot: false
+locust_file: locust_combined.py
+queries_source: testdata/load_queries.json
+requests_per_query: 2
+rps_stages:
+  - target_rps: 0.5
+    ramp_seconds: 10
+    hold_seconds: 180
+  - target_rps: 1
+    ramp_seconds: 15
+    hold_seconds: 180
+  - target_rps: 5
+    ramp_seconds: 30
+    hold_seconds: 120
+  - target_rps: 10
+    ramp_seconds: 30
+    hold_seconds: 120
+  - target_rps: 15
+    ramp_seconds: 20
+    hold_seconds: 60
+  - target_rps: 20
+    ramp_seconds: 20
+    hold_seconds: 60
+stress_stages:
+  - duration: 120
+    users: 1
+    spawn_rate: 1
+  - duration: 300
+    users: 5
+    spawn_rate: 2
+  - duration: 600
+    users: 10
+    spawn_rate: 2
+  - duration: 1200
+    users: 100
+    spawn_rate: 10
+  - duration: 2100
+    users: 500
+    spawn_rate: 20
+rps_simple_stages:
+  - rps: 1
+    duration: 10
+  - rps: 5
+    duration: 10
+  - rps: 10
+    duration: 10
+  - rps: 20
+    duration: 10
+  - rps: 30
+    duration: 10
+  - rps: 50
+    duration: 15
+  - rps: 75
+    duration: 15
+  - rps: 100
+    duration: 15
+distributed_phases:
+  - name: warmup
+    workers: 10
+    duration_s: 300
+  - name: moderate
+    workers: 50
+    duration_s: 300
+  - name: peak
+    workers: 100
+    duration_s: 300
+think_time:
+  min_seconds: 2
+  max_seconds: 5
+ip_spoofing:
+  spoof: true
+  address:
+    network_1: 222
+    network_2: 2
+    network_3_min: 0
+    network_3_max: 255
+    host_min: 1
+    host_max: 254
+worker_pool:
+  expected_workers: 8
+  pool_multiplier: 30
+  max_users_per_worker: 150
+  max_total_users: 1200
+rate_limit_phrases:
+  - "reached the daily limit"
+  - "sign in to your account"
+  - "unlock more requests"
+  - "rate limit"
+  - "too many requests"
+  - "quota exceeded"
+distributed:
+  worker_replicas: 8
+  external_ports:
+    web_ui: 8089
+    worker_communication: 5557
+  healthcheck:
+    interval: 10
+    timeout: 5
+    retries: 3
+infrastructure:
+  cpu:
+    master: 1024
+    worker: 512
+  memory:
+    master: 2048
+    worker: 1024
+  oidc_secret_name: ODIC_TDI_Locust_OktaOneBot_RITM0323841
+reporting:
+  bucket: tdi-test-locust-reports-okta-one
+  prefixes:
+    combined: combined-tests
+    rps_simple: rps-throughput-tests
+    stress: stress-tests
+    load_distributed: load-tests

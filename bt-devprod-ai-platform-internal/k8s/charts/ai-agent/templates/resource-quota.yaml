@@ -1,0 +1,51 @@
+{{- /*
+ResourceQuota — caps the product's namespace consumption so a runaway
+product can't starve other products on the shared agents-platform NodePool.
+
+Values are sourced per-environment from the platform's products.yaml,
+rendered into the AppSet template that calls this chart. The AppSet passes
+the env-specific quota block as `.Values.quotas` (e.g.
+`.Values.quotas.requests.cpu`, etc.).
+
+Only emitted when the api Application owns the namespace
+(`createNamespace=true`) to avoid ArgoCD multi-owner conflicts —
+matches the gating logic on namespace.yaml.
+*/ -}}
+{{- if and .Values.createNamespace .Values.quotas }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "ai-agent.namespace" . }}-quota
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '-2'
+spec:
+  hard:
+    {{- with .Values.quotas.requests }}
+    {{- with .cpu }}
+    requests.cpu: {{ . | quote }}
+    {{- end }}
+    {{- with .memory }}
+    requests.memory: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.quotas.limits }}
+    {{- with .cpu }}
+    limits.cpu: {{ . | quote }}
+    {{- end }}
+    {{- with .memory }}
+    limits.memory: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.quotas.pods }}
+    pods: {{ . | quote }}
+    {{- end }}
+    {{- with .Values.quotas.persistentvolumeclaims }}
+    persistentvolumeclaims: {{ . | quote }}
+    {{- end }}
+    {{- with .Values.quotas.services }}
+    services: {{ . | quote }}
+    {{- end }}
+{{- end }}

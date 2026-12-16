@@ -1,0 +1,57 @@
+---
+# =============================================================================
+# ArgoCD Ingress — main (tooling) ArgoCD instance
+# =============================================================================
+# Hostname: argo.tooling.atko.ai  (mirrors external: argo.tooling.agents.okta.com)
+# Cert:     Same SAN cert as the 4 sub-instance ingresses — SRE to add
+#           argo.tooling.atko.ai as a 5th SAN. Update certificate-arn once issued.
+#
+# Shares the tooling ALB via group.name: ai-platform-internal-tooling.
+# Same ALB as argocd-{dev,uat,prod} and workflows — multiplexed by Host.
+#
+# Backend: argocd-server runs in plaintext mode (server.insecure: "true").
+#
+# Route53: SRE to create argo.tooling.atko.ai → tooling ALB alias record.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd-tooling-ingress
+  namespace: argocd
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+    app.kubernetes.io/name: argocd-tooling-ingress
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: ai-platform-internal
+  annotations:
+    alb.ingress.kubernetes.io/group.name: ai-platform-internal-tooling
+    alb.ingress.kubernetes.io/load-balancer-name: ai-platform-internal-tooling
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/backend-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: '30'
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: '5'
+    alb.ingress.kubernetes.io/healthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: '3'
+    alb.ingress.kubernetes.io/success-codes: '200'
+    
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-west-2:414348678967:certificate/83f3e2b7-915f-4dfd-b186-40254e747a00
+spec:
+  ingressClassName: alb
+  rules:
+    - host: argo.tooling.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: argocd-server
+                port:
+                  number: 80

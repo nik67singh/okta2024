@@ -1,0 +1,39 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Project Layout" />
+
+# Project Layout
+
+```text
+frontend/
+├── public/                    # Static assets served at the web root (favicon, logos, icons)
+├── src/
+│   ├── app/                   # Next.js App Router (pages, layouts, API routes)
+│   ├── assets/                # Static assets (SVGs, PNGs) imported by components
+│   ├── components/            # Reusable React components
+│   │   └── ComponentName/
+│   │       ├── index.ts                   # Barrel export
+│   │       ├── ComponentName.tsx          # Component logic
+│   │       ├── ComponentName.styles.ts    # All styles (never in .tsx)
+│   │       ├── ComponentName.test.tsx     # Unit tests
+│   │       ├── ComponentName.stories.ts   # Storybook stories
+│   │       └── components/               # Sub-components (same structure)
+│   ├── docs/                  # Storybook docs: this Guidelines section, design tokens, per-hook docs
+│   │   ├── guidelines/                    # Engineering convention docs (this file, StylingConventions, etc.)
+│   │   ├── hooks/                         # One doc per hook in src/hooks/
+│   │   └── components/                    # Shared building blocks for docs pages (Swatch, TokenCardGrid, etc.)
+│   ├── hooks/                  # Custom React hooks
+│   ├── lib/                    # API/LangGraph clients, stream parsing, server fetch, cookies, URL helpers
+│   ├── types/                  # Ambient TypeScript declarations (e.g. static asset imports)
+│   ├── middleware.ts           # Edge middleware — redirects unauthenticated requests to /login
+│   ├── tokens.ts               # App-level design tokens (ConversationMaxWidth, OktaOnePurple)
+│   └── global.d.ts             # Global TypeScript types (Thread, Message, RecentChat, etc.)
+├── tests/e2e/                  # Playwright E2E tests + mock API server (`npm run test:e2e`)
+├── .storybook/                 # Storybook config
+├── .prettierrc                 # Prettier config
+├── eslint.config.mjs           # ESLint flat config
+├── next.config.ts              # Next.js config (dev API rewrites, monorepo output tracing)
+├── tsconfig.json                # TypeScript config — path alias @/* → ./src/*
+├── jest.config.mjs             # Jest config (unit tests)
+└── playwright.config.ts        # Playwright config (E2E tests)
+```

@@ -1,0 +1,158 @@
+"""Configuration management for WebSearch MCP Server - Google Programmable Search Engine powered."""
+
+import os
+import json
+import logging
+from dataclasses import dataclass, field
+from typing import List, Optional
+import boto3
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class AWSConfig:
+    """AWS configuration."""
+    region: str
+    profile: Optional[str] = None
+
+
+@dataclass
+class BedrockConfig:
+    """Bedrock reranking configuration."""
+    reranking_model_arn: str = "arn:aws:bedrock:us-west-2::foundation-model/cohere.rerank-v3-5:0"
+    region: str = "us-west-2"
+
+
+@dataclass
+class ServerConfig:
+    """Server configuration."""
+    host: str = "0.0.0.0"
+    port: int = 8080
+    workers: int = 1
+    log_level: str = "info"
+
+
+@dataclass
+class Auth0Config:
+    """Auth0 authentication configuration."""
+    domain: str
+    audience: str
+    issuer: str
+    algorithms: List[str] = field(default_factory=lambda: ["RS256"])
+    enabled: bool = True
+    jwks_cache_duration: int = 3600  # 1 hour
+    
+    @classmethod
+    def from_env(cls, aws_region: str) -> Optional['Auth0Config']:
+        """
+        Create Auth0 config from environment variables or AWS Secrets Manager.
+        
+        Returns None if Auth0 is not enabled.
+        """
+        auth0_enabled = os.getenv('AUTH0_ENABLED', 'false').lower() == 'true'
+        
+        if not auth0_enabled:
+            logger.info("Auth0 authentication is DISABLED")
+            return None
+        
+        logger.info("Auth0 authentication is ENABLED")
+        
+        # Try to load from AWS Secrets Manager first
+        secret_name = os.getenv('AUTH0_SECRET_NAME', 'mcp-servers-auth0-config')
+        
+        try:
+            logger.info(f"Attempting to load Auth0 config from Secrets Manager: {secret_name}")
+            session = boto3.session.Session()
+            client = session.client(
+                service_name='secretsmanager',
+                region_name=aws_region
+            )
+            
+            get_secret_value_response = client.get_secret_value(SecretId=secret_name)
+            secret_string = get_secret_value_response['SecretString']
+            secret_data = json.loads(secret_string)
+            
+            config = cls(
+                domain=secret_data['AUTH0_DOMAIN'],
+                audience=secret_data['AUTH0_AUDIENCE'],
+                issuer=secret_data['AUTH0_ISSUER'],
+                algorithms=secret_data.get('AUTH0_ALGORITHMS', ['RS256']),
+                enabled=True,
+                jwks_cache_duration=int(os.getenv('AUTH0_JWKS_CACHE_DURATION', '3600'))
+            )
+            
+            logger.info(f"✅ Successfully loaded Auth0 config from Secrets Manager")
+            logger.info(f"   Domain: {config.domain}")
+            logger.info(f"   Audience: {config.audience}")
+            
+            return config
+            
+        except Exception as e:
+            logger.warning(f"⚠️  Could not load Auth0 config from Secrets Manager: {e}")
+            logger.info("Falling back to environment variables...")
+            
+            # Fallback to environment variables
+            try:
+                config = cls(
+                    domain=os.getenv('AUTH0_DOMAIN'),
+                    audience=os.getenv('AUTH0_AUDIENCE'),
+                    issuer=os.getenv('AUTH0_ISSUER'),
+                    algorithms=os.getenv('AUTH0_ALGORITHMS', 'RS256').split(','),
+                    enabled=True,
+                    jwks_cache_duration=int(os.getenv('AUTH0_JWKS_CACHE_DURATION', '3600'))
+                )
+                
+                if not config.domain or not config.audience or not config.issuer:
+                    raise ValueError("Missing required Auth0 configuration")
+                
+                logger.info(f"✅ Successfully loaded Auth0 config from environment variables")
+                logger.info(f"   Domain: {config.domain}")
+                logger.info(f"   Audience: {config.audience}")
+                
+                return config
+                
+            except Exception as env_error:
+                logger.error(f"❌ Failed to load Auth0 config from environment: {env_error}")
+                logger.error("Auth0 authentication will be DISABLED")
+                return None
+
+
+class Config:
+    """Main configuration class - Google Programmable Search Engine powered."""
+    
+    def __init__(self):
+        self.aws = AWSConfig(
+            region=os.getenv("AWS_REGION", "us-west-2"),
+            profile=os.getenv("AWS_PROFILE")
+        )
+        
+        self.bedrock = BedrockConfig(
+            reranking_model_arn=os.getenv("BEDROCK_RERANKING_MODEL_ARN", "arn:aws:bedrock:us-west-2::foundation-model/cohere.rerank-v3-5:0"),
+            region=self.aws.region
+        )
+        
+        self.server = ServerConfig(
+            host=os.getenv("SERVER_HOST", "0.0.0.0"),
+            port=int(os.getenv("SERVER_PORT", "8080")),
+            workers=int(os.getenv("WORKERS", "1")),
+            log_level=os.getenv("LOG_LEVEL", "info")
+        )
+        
+        # Google Search credentials are loaded from AWS Secrets Manager
+        # Secret name is in GOOGLE_CREDENTIALS_SECRET env var
+        self.google_credentials_secret = os.getenv("GOOGLE_CREDENTIALS_SECRET", "google-search-credentials")
+        
+        # Initialize Auth0 configuration
+        self.auth0 = Auth0Config.from_env(self.aws.region)
+        
+        logger.info(f"Configuration loaded: Region={self.aws.region}, Search engine=Google PSE")
+    
+    @property
+    def is_auth_enabled(self) -> bool:
+        """Check if Auth0 authentication is enabled."""
+        return self.auth0 is not None and self.auth0.enabled
+
+
+# Global config instance
+config = Config()

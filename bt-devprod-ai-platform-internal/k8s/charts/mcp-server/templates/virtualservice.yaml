@@ -1,0 +1,53 @@
+{{- /*
+Always rendered — the Rollout's trafficRouting.istio.virtualService reference requires this VS
+to exist regardless of whether external ingress is enabled. Dropping the VS (ingress.enabled=false)
+would leave the Rollout referencing a non-existent resource and break Argo Rollouts traffic shifting.
+
+ingress.enabled: true  → VS is attached to both mesh and the Istio ingress gateway;
+                         hosts includes the external hostname for gateway routing.
+ingress.enabled: false → VS is mesh-only (gateways: [mesh]); no external hostname.
+                         Rollout canary traffic splitting still works via mesh.
+*/ -}}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "mcp-server.name" . }}
+  namespace: {{ include "mcp-server.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "mcp-server.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  hosts:
+    - {{ include "mcp-server.name" . }}.{{ include "mcp-server.namespace" . }}.svc.cluster.local
+    {{- if .Values.ingress.enabled }}
+    - {{ .Values.ingress.host | quote }}
+    {{- end }}
+  gateways:
+    - mesh
+    {{- if .Values.ingress.enabled }}
+    - {{ .Values.ingress.gateway | quote }}
+    {{- end }}
+  http:
+    - name: primary
+      match:
+        - uri:
+            prefix: {{ .Values.ingress.pathPrefix | default "/" }}
+      route:
+        - destination:
+            host: {{ include "mcp-server.name" . }}.{{ include "mcp-server.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 100
+        - destination:
+            host: {{ include "mcp-server.name" . }}-canary.{{ include "mcp-server.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 0
+      timeout: 300s
+      retries:
+        attempts: 3
+        perTryTimeout: 60s
+        retryOn: 5xx,reset,connect-failure,refused-stream

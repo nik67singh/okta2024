@@ -1,0 +1,64 @@
+# Istio mesh-level authorization. Default rules are products-driven —
+# the product's own namespace + platform-wide infrastructure namespaces.
+# Add product-specific allowed callers via .Values.additionalAllowedNamespaces
+# in the appset-plugin valuesObject (NEVER hardcode product names here).
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-ingress-and-mesh-{{ include "next-app.name" . }}
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "next-app.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+spec:
+  rules:
+    # Same-namespace traffic (frontend pods may serve mesh callers within
+    # the product, e.g. an api service calling back into the frontend for SSR).
+    - from:
+        - source:
+            namespaces: ["{{ include "next-app.namespace" . }}"]
+    # Istio ingress gateway (public-facing traffic from .ingress.gateway).
+    # IngressGateway data plane lives in istio-ingress (separate from the
+    # istio-system control plane).
+    - from:
+        - source:
+            namespaces: [istio-ingress]
+    # Kubernetes infrastructure (kubelet probes, etc.).
+    - from:
+        - source:
+            namespaces: [kube-system]
+    # Monitoring (Prometheus / Grafana Alloy scrapes).
+    - from:
+        - source:
+            namespaces: [monitoring]
+    {{- range .Values.additionalAllowedNamespaces }}
+    - from:
+        - source:
+            namespaces: [{{ . | quote }}]
+    {{- end }}
+{{- if .Values.metricsService.enabled }}
+---
+# Allow unauthenticated scraping of the metrics port from Alloy (no mTLS
+# principal). Istio's namespace-based RBAC requires mTLS to verify source
+# identity, so non-mesh clients (Alloy in monitoring namespace) always fail
+# the namespace check. This policy explicitly permits the metrics port
+# without requiring a principal.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-metrics-scrape-{{ include "next-app.name" . }}
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    {{- include "next-app.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  selector:
+    matchLabels:
+      {{- include "next-app.selectorLabels" . | nindent 6 }}
+  rules:
+    - to:
+        - operation:
+            ports: ["{{ .Values.metricsService.port }}"]
+{{- end }}

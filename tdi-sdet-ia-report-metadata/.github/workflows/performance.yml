@@ -1,0 +1,410 @@
+name: Performance Tests
+
+# Manual dispatch + daily schedule.
+# Schedule runs use defaults: agent=test_agent, environment=dev, profile=smoke.
+#
+# ──────────────────────────────────────────────────────────────────────
+# TEST PROFILES (estimated durations are approximate):
+#
+#   smoke       (~5 min)   - Quick health check across all modes.
+#                            Runs: concurrent 3 reqs, latency threshold,
+#                            sequential 1 min, sustained 1 min.
+#
+#   regression  (~20 min)  - Validates no performance regressions.
+#                            Runs: concurrent 5 reqs, sequential 5 min,
+#                            rampup 1→3, sustained 5 min.
+#
+#   load        (~50 min)  - Moderate stress test for release validation.
+#                            Runs: concurrent 10 reqs, sequential 15 min,
+#                            rampup 1→5, sustained 15 min.
+#
+#   endurance   (~2 hours) - Long-running stability & memory leak check.
+#                            Runs: sequential 60 min, rampup 2→6 step 2,
+#                            sustained 60 min.
+#
+#   advanced    (~40 min)  - Multi-turn, rapid burst, and context tests.
+#                            Runs: multiturn 3+6 turns, rapid burst tests,
+#                            context retention 6+12 turns.
+#
+#   stress      (~90 min)  - Stress testing to find breaking points.
+#                            Runs: spike tests, stress incremental/rapid,
+#                            realistic workload scenarios.
+#
+#   context     (~30 min)  - Context accuracy and limits validation.
+#                            Runs: context retention suite, large messages,
+#                            extreme conversation (50/100 turns).
+#
+#   memory      (~50 min)  - Memory leak detection tests.
+#                            Runs: 5 min, 15 min, 30 min memory tests.
+#
+#   full_suite  (~6+ hrs)  - All test cases across all files.
+#                            Use for nightly / scheduled runs only.
+# ──────────────────────────────────────────────────────────────────────
+
+on:
+#  schedule: #Disable daily scheduled runs for External CS until Authenticated Chat working to avoid Limit is resolved
+#    - cron: '0 6 * * *'   # daily at 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: 'Agent to test (both v1 API and LangGraph SDK supported)'
+        required: true
+        type: choice
+        default: 'external_cs'
+        options:
+          - external_cs
+          - ask_bt
+          - test_agent
+          - email_naboo
+          - okta_one
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        default: 'dev'
+        options:
+          - dev
+          - uat
+          - prod
+      test_profile:
+        description: 'Test profile to run'
+        required: true
+        type: choice
+        default: 'smoke'
+        options:
+          - smoke (~5 min) - quick health check
+          - regression (~20 min) - pre-merge validation
+          - load (~50 min) - release stress test
+          - endurance (~2 hours) - long-running stability
+          - advanced (~40 min) - multi-turn and context tests
+          - stress (~90 min) - stress testing to breaking point
+          - context (~30 min) - context accuracy validation
+          - memory (~50 min) - memory leak detection
+          - full_suite (~6+ hours) - all tests, nightly only
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  ECR_REPOSITORY: react-agent
+  SLACK_CHANNEL_ID: C0AAVB1PG03
+  SECRET_NAME_LOCATOR: React_agent_v4_config
+  TEST_ENV: ${{ github.event.inputs.environment || 'dev' }}
+  TEST_REPORT_NAME: ""  # set dynamically in 'Build pytest command' step after profile is sanitized
+  S3_REPORT_BUCKET: tdi-ai-test-report-sample
+  S3_REPORT_PATH: react-agent/performance/
+  CLOUDFRONT_SECRET_NAME: Test_Automation_Cloudfront
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  performance-tests:
+    name: Performance - ${{ github.event.inputs.agent || 'external_cs' }} (${{ github.event.inputs.test_profile || 'smoke' }}) [${{ github.event.inputs.environment || 'dev' }}]
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+        id: setup-python
+
+      - name: Install uv (GitHub Actions)
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        working-directory: .
+        run: |
+          # Ensure uv is in PATH (for manual installation fallback in act)
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+          if [ -f requirements.txt ] && [ -s requirements.txt ]; then
+            # Use --system flag to install into the system Python (no venv needed)
+            uv pip install --system -r requirements.txt
+          else
+            echo "No requirements.txt or it's empty (this is OK)"
+          fi
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "AWS CLI already installed"
+            aws --version
+          else
+            echo "Installing AWS CLI..."
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS Config File
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+          echo "AWS config file created from secret"
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Test AWS credentials
+        run: |
+          if [ -f ~/.aws/config ]; then
+            echo "Testing AWS credentials..."
+            aws sts get-caller-identity --profile ${{ env.AWS_PROFILE }} || echo "AWS credentials test failed (this is OK for local testing)"
+          else
+            echo "AWS config file not found (this is OK for local testing)"
+          fi
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${{ env.SECRET_NAME_LOCATOR }}" \
+            --region "${{ env.AWS_REGION }}" \
+            --profile "${{ env.AWS_PROFILE }}"
+        continue-on-error: true
+
+      - name: Copy test.env to .env
+        run: cp config/.env.example config/.env
+
+      - name: Build pytest command
+        id: build-command
+        run: |
+          AGENT="${{ github.event.inputs.agent || 'external_cs' }}"
+          ENV="${{ github.event.inputs.environment || 'dev' }}"
+          RAW_PROFILE="${{ github.event.inputs.test_profile || 'smoke' }}"
+
+          # Extract profile name (first word before space) from descriptive option
+          PROFILE=$(echo "$RAW_PROFILE" | awk '{print $1}')
+          echo "Resolved profile: ${PROFILE}"
+
+          # Set report name using the sanitized profile (no spaces/parens)
+          echo "TEST_REPORT_NAME=Performance_${AGENT}_${PROFILE}" >> $GITHUB_ENV
+
+          BASE_DIR="tdi_ai_testing/performance/pytest_tests"
+          # Collect all performance test files (using unified API layer)
+          COLLECT_FILES="load_concurrent_endpoint.py load_sequential_endpoint.py load_rampup_endpoint.py load_sustained_endpoint.py load_multiturn_endpoint.py load_rapid_turn_endpoint.py load_realistic_behavior.py load_spike_endpoint.py load_stress_to_failure.py test_context_accuracy.py test_context_limits.py test_memory_leak_detection.py"
+
+          # ── Map profile to pytest -k expression ──────────────────────
+          #
+          # Each profile picks specific tests across ALL test files using
+          # pytest's -k filter. This gives us fine-grained control without
+          # needing to list individual files.
+          #
+          # smoke       (~5 min)   - minimal coverage, all 4 modes touched
+          # regression  (~20 min)  - moderate coverage for pre-merge validation
+          # load        (~50 min)  - heavy coverage for release readiness
+          # endurance   (~2 hours) - long-running stability validation
+          # advanced    (~40 min)  - multi-turn, rapid burst, context tests
+          # stress      (~90 min)  - stress testing to breaking point
+          # context     (~30 min)  - context accuracy and limits
+          # memory      (~50 min)  - memory leak detection
+          # full_suite  (~6+ hrs)  - everything
+
+          case "$PROFILE" in
+            smoke)
+              # Quick health check: 3 concurrent + latency + 1 min sequential + 1 min sustained
+              K_EXPR="test_concurrent_3_requests or test_latency_threshold or test_sequential_1_minute or test_sustained_1_minute"
+              ;;
+            regression)
+              # Pre-merge validation: concurrent 3+5, sequential 5 min, rampup 1→3, sustained 5 min
+              K_EXPR="test_concurrent_3_requests or test_concurrent_5_requests or test_sequential_5_minutes or test_rampup_1_to_3 or test_sustained_5_minutes"
+              ;;
+            load)
+              # Release validation: concurrent 10, sequential 15 min, rampup 1→5, sustained 15 min
+              K_EXPR="test_concurrent_10_requests or test_sequential_15_minutes or test_rampup_1_to_5 or test_sustained_15_minutes"
+              ;;
+            endurance)
+              # Stability check: sequential 60 min, rampup 2→6 step 2, sustained 60 min
+              K_EXPR="test_sequential_60_minutes or test_rampup_2_to_6_step2 or test_sustained_60_minutes"
+              ;;
+            advanced)
+              # Multi-turn, rapid burst, and context tests
+              K_EXPR="test_multiturn_100_users_3_turns or test_multiturn_100_users_6_turns or test_rapid_burst_10_users_per_second or test_rapid_burst_50_users_per_second or test_context_retention_6_turns or test_context_retention_12_turns or test_realistic_think_time or test_session_abandonment"
+              ;;
+            stress)
+              # Stress testing to find breaking points
+              K_EXPR="test_spike_10x_traffic or test_spike_50x_traffic or test_spike_double_surge or test_stress_incremental_to_failure or test_stress_rapid_escalation or test_realistic_full_workload or test_mixed_query_complexity"
+              ;;
+            context)
+              # Context accuracy and limits validation
+              K_EXPR="test_context_retention_suite or test_context_mid_conversation_recall or test_context_multiple_facts or test_very_long_conversation_50_turns or test_extreme_conversation_100_turns or test_large_message_handling or test_context_switching_depth"
+              ;;
+            memory)
+              # Memory leak detection tests
+              K_EXPR="test_memory_leak_5_minutes or test_memory_leak_15_minutes or test_memory_leak_30_minutes"
+              ;;
+            full_suite)
+              K_EXPR=""
+              ;;
+          esac
+
+          # Build space-separated list of file paths for pytest
+          PERF_FILES=""
+          for f in $COLLECT_FILES; do
+            PERF_FILES="${PERF_FILES} ${BASE_DIR}/${f}"
+          done
+
+          # Export individual pieces so the run step can invoke pytest directly
+          echo "PERF_TEST_FILES=${PERF_FILES}" >> $GITHUB_ENV
+          echo "PERF_BOT=${AGENT}" >> $GITHUB_ENV
+          echo "PERF_ENV=${ENV}" >> $GITHUB_ENV
+          echo "PERF_K_EXPR=${K_EXPR}" >> $GITHUB_ENV
+
+      - name: Set dynamic test report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "from datetime import datetime, timezone; now = datetime.now(timezone.utc); print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond / 1000):03d}Z')")"
+          REPORT_BASENAME="${TEST_REPORT_NAME}_${{ env.TEST_ENV }}_${TEST_TIMESTAMP}"
+          REPORT_HTML="${REPORT_BASENAME}.html"
+          S3_RUN_PREFIX="${{ env.S3_REPORT_PATH }}${{ github.event.inputs.agent || 'external_cs' }}/${{ env.TEST_ENV }}/${TEST_TIMESTAMP}"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_BASENAME=${REPORT_BASENAME}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}" >> $GITHUB_ENV
+          echo "S3_RUN_PREFIX=${S3_RUN_PREFIX}" >> $GITHUB_ENV
+
+          echo "Using run prefix: ${S3_RUN_PREFIX}"
+          echo "Main report file: ${REPORT_HTML}"
+
+      - name: Run Performance Tests
+        id: run_tests
+        continue-on-error: true
+        working-directory: .
+        shell: bash
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":info-circle: Running Performance Tests on GitHub pipeline. ${RUN_URL} \n Agent: ${{ github.event.inputs.agent || 'external_cs' }} | Profile: ${{ github.event.inputs.test_profile || 'smoke' }} | Env: ${{ github.event.inputs.environment || 'dev' }}"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+
+          echo "============================================================"
+          echo "Profile: ${{ github.event.inputs.test_profile || 'smoke' }}"
+          echo "============================================================"
+
+          mkdir -p reports
+          set +e  # Don't exit on test failures
+          if [ -n "$PERF_K_EXPR" ]; then
+            pytest -v -s $PERF_TEST_FILES \
+              -k "$PERF_K_EXPR" \
+              --bot="$PERF_BOT" \
+              --env="$PERF_ENV" \
+              --html="reports/${REPORT_HTML}" \
+              2>&1 | tee reports/performance_test.log
+          else
+            pytest -v -s $PERF_TEST_FILES \
+              --bot="$PERF_BOT" \
+              --env="$PERF_ENV" \
+              --html="reports/${REPORT_HTML}" \
+              2>&1 | tee reports/performance_test.log
+          fi
+          TEST_EXIT_CODE=$?
+          set -e
+
+          echo "TEST_EXIT_CODE=${TEST_EXIT_CODE}" >> $GITHUB_ENV
+
+          if [ $TEST_EXIT_CODE -eq 0 ]; then
+            echo "✅ All performance tests passed"
+          else
+            echo "⚠️ Some performance tests failed (exit code: ${TEST_EXIT_CODE})"
+            echo "Continuing to generate reports..."
+          fi
+
+          echo "Test execution completed. Report generated at reports/${REPORT_HTML}"
+
+      - name: Upload test reports to S3 and get CloudFront URL
+        if: always()
+        working-directory: .
+        run: |
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --base-path "${S3_REPORT_PATH}" \
+            --test-env "${TEST_ENV}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "${REPORT_HTML}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          REPORT_URL="$(python -c "import json, pathlib; path = pathlib.Path('reports/publish_result.json'); data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}; print(data.get('cloudfront_signed_url') or '')")"
+
+          echo "REPORT_URL=${REPORT_URL}" >> "$GITHUB_ENV"
+
+          {
+            echo "## Performance Test Report"
+            echo ""
+            echo "- Agent: \`${{ github.event.inputs.agent || 'external_cs' }}\`"
+            echo "- Environment: \`${{ github.event.inputs.environment || 'dev' }}\`"
+            echo "- Profile: \`${{ github.event.inputs.test_profile || 'smoke' }}\`"
+            echo "- S3 bucket: \`${S3_REPORT_BUCKET}\`"
+            echo "- S3 run prefix: \`${S3_RUN_PREFIX}\`"
+            echo "- Main report: \`${REPORT_HTML}\`"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "- CloudFront signed URL: ${REPORT_URL}"
+            else
+              echo "- CloudFront signed URL: _not generated_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Analyze test failure with LLM
+        if: env.TEST_EXIT_CODE != '0'
+        run: |
+          ANALYZE_ARGS=()
+          for p in ${PERF_TEST_FILES}; do
+            ANALYZE_ARGS+=(--test-files "$p")
+          done
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            --reports "reports/${REPORT_HTML}" \
+            --logs reports/performance_test.log \
+            "${ANALYZE_ARGS[@]}" \
+            --context "This is the tdi_ai_testing performance/load test suite (agent: ${{ github.event.inputs.agent || 'external_cs' }}, profile: ${{ github.event.inputs.test_profile || 'smoke' }})." \
+            --output-file reports/failure_analysis.txt
+          {
+            DELIM="ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            echo "FAILURE_ANALYSIS<<${DELIM}"
+            cat reports/failure_analysis.txt
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+        continue-on-error: true
+
+      - name: Send Slack Alert on Test Result
+        if: always()
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          # Determine message based on test exit code
+          if [ "${TEST_EXIT_CODE:-1}" -eq 0 ]; then
+            echo "Tests passed. Sending success alert to Slack..."
+            MESSAGE=":greentick: ${TEST_TIMESTAMP} Performance Test Completed Successfully. <${REPORT_URL}|View your test report here>.\`\`\`Agent: ${{ github.event.inputs.agent || 'external_cs' }} \nProfile: ${{ github.event.inputs.test_profile || 'smoke' }} \nEnv: ${{ github.event.inputs.environment || 'dev' }} \nGH Run: ${RUN_URL}\`\`\`"
+            MESSAGE="${MESSAGE//\\n/$'\n'}"
+            python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+          else
+            echo "Tests failed. Sending failure alert to Slack..."
+            MESSAGE=":error: ${TEST_TIMESTAMP} Performance Test Failed (Exit Code: ${TEST_EXIT_CODE}). <${REPORT_URL}|View your test report here>. \`\`\`Agent: ${{ github.event.inputs.agent || 'external_cs' }} \nProfile: ${{ github.event.inputs.test_profile || 'smoke' }} \nEnv: ${{ github.event.inputs.environment || 'dev' }} \nGH Run: ${RUN_URL}\`\`\`"
+            if [ -n "${SLACK_TAG}" ]; then
+              MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+            fi
+            if [ -n "${FAILURE_ANALYSIS}" ]; then
+              MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+            fi
+            MESSAGE="${MESSAGE//\\n/$'\n'}"
+            TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}")
+            if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+              python -m tdi_ai_testing.tools.slack_notify \
+                --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+                --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+                --thread-ts "${TS}"
+            fi
+          fi
+
+      - name: Fail job if performance tests failed
+        if: env.TEST_EXIT_CODE != '0'
+        run: |
+          echo "❌ Performance tests failed (exit code: ${TEST_EXIT_CODE})"
+          exit 1

@@ -1,0 +1,71 @@
+---
+# =============================================================================
+# Application: argo-events-infra
+# =============================================================================
+# Sibling to `argo-events.yaml` (which installs the Helm chart / controller
+# only). This Application owns the supporting resources under
+# k8s/base/argo-events/ — eventbus, ingress, rbac, network-policies — that
+# the chart does NOT install.
+#
+# Mirrors external (litellm-infra-external/k8s/base/argocd/applications/
+# argo-events-infra.yaml). values.yaml in the source dir is consumed by the
+# helm chart Application as $values; exclude it here so kustomize doesn't
+# try to render it as a manifest.
+#
+# Sync wave 5: after the helm chart Application (wave 1) and after
+# argo-workflows-infra (wave 3) — sensors in this stack reference the
+# argo-workflows namespace, so the workflows-side RBAC must exist first.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-events-infra
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/name: argo-events-infra
+    app.kubernetes.io/part-of: argo
+    component: infrastructure
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/argo-events
+    # ArgoCD auto-detects kustomization.yaml in the path and renders via
+    # kustomize. values.yaml is excluded simply by not listing it in the
+    # kustomization.yaml resources block — the helm chart Application
+    # consumes it via $values.
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-events
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  ignoreDifferences:
+    # Argo Events controller updates /status on its CRDs; suppress the diff.
+    - group: argoproj.io
+      kind: EventBus
+      jsonPointers: [/status]
+    - group: argoproj.io
+      kind: EventSource
+      jsonPointers: [/status]
+    - group: argoproj.io
+      kind: Sensor
+      jsonPointers: [/status]

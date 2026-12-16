@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" errors="1" failures="1" skipped="1" tests="5" time="0.050">
+    <testcase classname="tests.generated.test_demo_unit" name="test_req01_known_caller_is_allowed[REQ-01-alice]" time="0.001"/>
+    <testcase classname="tests.generated.test_demo_unit" name="test_req01_known_caller_is_allowed[REQ-01-bob]" time="0.002"/>
+    <testcase classname="tests.generated.test_demo_unit" name="test_req02_unknown_caller_is_denied" time="0.003">
+      <failure message="AssertionError: expected ValueError">def test_req02_unknown_caller_is_denied():
+&gt;       assert False
+E       AssertionError: expected ValueError &lt;script&gt;</failure>
+    </testcase>
+    <testcase classname="tests.generated.test_demo_api_live" name="test_req03_health[REQ-03-get]" time="0.000">
+      <skipped type="pytest.skip" message="DEMO_TOKEN not set">skipped</skipped>
+    </testcase>
+    <testcase classname="tests.test_existing" name="test_existing_behaviour" time="0.004">
+      <error message="fixture 'db' not found">E       fixture 'db' not found</error>
+    </testcase>
+  </testsuite>
+</testsuites>

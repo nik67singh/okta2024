@@ -1,0 +1,9 @@
+[
+  {
+    "test_id": "awardco_login_issue",
+    "subcategory": "Technical - Application Access",
+    "name": "Awardco Platform Login Issue",
+    "prompt": "I am experiencing a technical issue logging into the Awardco platform and cannot redeem my accumulated recognition points. Please create a ticket for this issue.",
+    "expected_keywords": ["Awardco", "login", "access", "recognition"]
+  }
+]

@@ -1,0 +1,1 @@
+export { DexLogo } from './DexLogo';

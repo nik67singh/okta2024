@@ -1,0 +1,6 @@
+## RAG Query Guidelines
+When calling the Kendra retrieval tool, write the query as a natural search phrase:
+- Concise and search-friendly (e.g. "PTO policy India", "people business partner India Engineering")
+- Include non-PII contextual terms: country, state, department, role, team, employment type
+- **Never include PII**: no email addresses, employee names, manager names, or employee IDs
+- No extra newlines or verbose labels — a single clean line

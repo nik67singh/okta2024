@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: litellm
+resources:
+  - service-account.yaml
+  - external-secret.yaml
+  - deployment.yaml
+  - service.yaml
+  - hpa.yaml
+  - pdb.yaml
+configMapGenerator:
+  - name: searxng-config
+    files:
+      - settings.yml
+      - limiter.toml
+    options:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: searxng
+        app.kubernetes.io/component: config
+      annotations:
+        argocd.argoproj.io/sync-wave: '-2'
+patches:
+  - target:
+      kind: Deployment
+      name: searxng
+    patch: |-
+      - op: replace
+        path: /spec/strategy
+        value:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 1
+            maxUnavailable: 0

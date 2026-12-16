@@ -1,0 +1,27 @@
+# MCP framework
+mcp==1.27.0
+fastmcp==3.2.4
+starlette==1.0.0
+
+# HTTP client for Google Custom Search API calls
+httpx==0.28.1
+
+# Server
+uvicorn[standard]==0.44.0
+pydantic==2.13.0
+
+# AWS
+boto3==1.42.89
+botocore==1.42.89
+
+# Web Scraping + BM25 Ranking (using requests + ThreadPoolExecutor for parallel I/O)
+requests==2.33.1
+beautifulsoup4==4.14.3
+bm25s==0.3.3
+# PyStemmer removed - no wheel for Python 3.14, code handles gracefully
+
+# Utilities
+loguru==0.7.3
+
+# Auth0 authentication
+python-jose[cryptography]==3.5.0

@@ -1,0 +1,75 @@
+{{- /*
+AppProject — one per chart render, scoped to argocd-<env> sub-instance on
+the tooling cluster. Loops .Values.products to enumerate per-product
+sourceRepos (one entry per product GitHub repo). Static sourceRepos +
+resource whitelists/blacklists come from .Values.
+
+Sync wave -10: must exist before any Application or ApplicationSet that
+references `project: ai-platform-internal` syncs. The parent Application
+(appproject-app.yaml in manages-<env>/) carries sync-wave -10 too so the
+manages-<env>-app applies the AppProject child Application before
+product-namespace-app, image-updater-app, services-appset, and so on.
+*/ -}}
+{{- include "agents-platform-appproject.validateEnv" . -}}
+{{- include "agents-platform-appproject.validateClusterName" . -}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ .Values.projectName }}
+  namespace: {{ printf "argocd-%s" .Values.env }}
+  labels:
+    {{- include "agents-platform-appproject.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: {{ printf "Platform AppProject for products managed by argocd-%s sub-instance." .Values.env | quote }}
+
+  sourceRepos:
+    {{- /* Static repos (platform repo + Argo Helm + ECR OCI registries) */ -}}
+    {{- range $repo := .Values.sourceRepos }}
+    - {{ $repo | quote }}
+    {{- end }}
+    {{- /* Per-product GitHub repos — one entry per products.yaml entry */ -}}
+    {{- range $product := .Values.products }}
+    {{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo }}
+    - {{ printf "https://github.com/%s.git" $repo | quote }}
+    {{- end }}
+
+  destinations:
+    # Workload cluster — wildcard namespace lets per-product Apps land in
+    # their own ns (provisioned by product-namespace chart) without needing
+    # to enumerate them here. Targeted by cluster NAME (not URL) since
+    # name-based registration survives endpoint rotations.
+    - name: {{ .Values.clusterName | quote }}
+      namespace: '*'
+    # Sub-instance namespace (in-cluster on tooling) — for app-of-apps
+    # children synced into argocd-<env> by manages-<env>-app
+    # (image-updater, product-namespace-app, services-appset, etc.).
+    - server: 'https://kubernetes.default.svc'
+      namespace: {{ printf "argocd-%s" .Values.env | quote }}
+
+  clusterResourceWhitelist:
+    {{- range $entry := .Values.clusterResourceWhitelist }}
+    - group: {{ $entry.group | quote }}
+      kind: {{ $entry.kind | quote }}
+    {{- end }}
+
+  namespaceResourceWhitelist:
+    {{- range $entry := .Values.namespaceResourceWhitelist }}
+    - group: {{ $entry.group | quote }}
+      kind: {{ $entry.kind | quote }}
+    {{- end }}
+
+  {{- /* Omit field entirely when empty — AppProject CRD rejects an empty
+         field rendering as `null` (must be an array if present). Using `with`
+         skips the block when .Values.namespaceResourceBlacklist is []. */ -}}
+  {{- with .Values.namespaceResourceBlacklist }}
+  namespaceResourceBlacklist:
+    {{- range $entry := . }}
+    - group: {{ $entry.group | quote }}
+      kind: {{ $entry.kind | quote }}
+    {{- end }}
+  {{- end }}

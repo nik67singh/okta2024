@@ -1,0 +1,233 @@
+name: External CS Prod Chat Smoke
+
+# Unauthenticated probes to /v1/chat/wait and /v1/chat/stream — verifies the prod bot
+# responds to a public question on both endpoints. Mirrors _run_prod_public_chat_smoke()
+# in run_argo_pipeline_tests.py but runs as a standalone on-demand workflow.
+# Prod-only: no environment input — always targets support.okta.com.
+
+on:
+  workflow_dispatch:
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  SECRET_NAME_LOCATOR: External_CS_PROD_Credentials
+  SMOKE_TEST_BASE_URL: https://support.okta.com
+  TEST_ENV: prod
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  PROJECT_NAME: external_cs
+  TEST_CATEGORY: prod_smoke_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: External_CS_Prod_Chat_Smoke
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  prod-chat-smoke:
+    name: External CS Prod Public Chat Smoke
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Python test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          aws-config-data: ${{ secrets.aws_config_data }}
+          environment: prod
+          install-playwright: 'false'
+          aws-profile: ${{ env.AWS_PROFILE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set report timestamp
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${TEST_REPORT_NAME}_${TEST_TIMESTAMP}.html" >> $GITHUB_ENV
+
+      - name: Run prod public chat smoke
+        run: |
+          mkdir -p reports
+          python3 << 'PYEOF'
+          import requests, sys, os, html as _html
+          base_url = os.environ.get("SMOKE_TEST_BASE_URL", "https://support.okta.com").rstrip("/")
+          question = "What can you help me with?"
+          ts = os.environ.get("TEST_TIMESTAMP", "")
+          report_html = os.environ.get("REPORT_HTML", "prod_smoke_report.html")
+          # --- /v1/chat/wait ---
+          wait_url = f"{base_url}/v1/chat/wait"
+          wait_passed, wait_error, wait_answer, wait_http = False, "", "", ""
+          try:
+              resp = requests.post(wait_url, json={"message": question}, timeout=60)
+              wait_http = str(resp.status_code)
+              if resp.status_code == 200:
+                  msgs = (resp.json() or {}).get("messages", [])
+                  last = msgs[-1] if msgs else ""
+                  if isinstance(last, str) and last.strip():
+                      wait_passed, wait_answer = True, last
+                  else:
+                      wait_error = f"HTTP 200 but empty messages — got: {repr(last)[:200]}"
+              else:
+                  wait_error = f"HTTP {resp.status_code}"
+          except Exception as exc:
+              wait_error = str(exc)
+          # --- /v1/chat/stream ---
+          stream_url = f"{base_url}/v1/chat/stream"
+          stream_passed, stream_error, stream_bytes, stream_http = False, "", 0, ""
+          try:
+              with requests.post(stream_url, json={"message": question}, stream=True, timeout=60) as sr:
+                  stream_http = str(sr.status_code)
+                  if sr.status_code == 200:
+                      first_chunk = next((c for c in sr.iter_content(chunk_size=512) if c), b"")
+                      if first_chunk:
+                          stream_passed, stream_bytes = True, len(first_chunk)
+                      else:
+                          stream_error = "Stream returned no data"
+                  else:
+                      stream_error = f"HTTP {sr.status_code}"
+          except Exception as exc:
+              stream_error = str(exc)
+          overall_passed = wait_passed and stream_passed
+          status = "PASSED" if overall_passed else "FAILED"
+          color = "green" if overall_passed else "red"
+          e = _html.escape
+          def badge(p):
+              c = "green" if p else "red"
+              t = "PASS" if p else "FAIL"
+              return f'<span style="color:{c};font-weight:bold">{t}</span>'
+          wait_detail = e(wait_answer[:500]) if wait_passed else f'<em style="color:red">{e(wait_error)}</em>'
+          stream_detail = f"{stream_bytes} bytes received" if stream_passed else f'<em style="color:red">{e(stream_error)}</em>'
+          report = f"""<!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <title>External CS Prod Chat Smoke — {status}</title></head>
+          <body style="font-family:sans-serif;max-width:900px;margin:24px auto;padding:0 16px">
+          <h1>External CS — Prod Public Chat Smoke</h1>
+          <h2 style="color:{color}">{status}</h2>
+          <table border="1" cellpadding="6" style="border-collapse:collapse;margin-bottom:16px">
+          <tr><th>Timestamp</th><td>{e(ts)}</td></tr>
+          <tr><th>Probe message</th><td>What can you help me with?</td></tr>
+          <tr><th>Overall result</th><td><b>{status}</b></td></tr>
+          </table>
+          <h3>Endpoint Results</h3>
+          <table border="1" cellpadding="6" style="border-collapse:collapse;width:100%">
+          <thead><tr style="background:#f0f0f0">
+          <th>Endpoint</th><th>HTTP</th><th>Result</th><th>Detail</th>
+          </tr></thead>
+          <tbody>
+          <tr><td>{e(wait_url)}</td><td>{e(wait_http)}</td><td>{badge(wait_passed)}</td><td>{wait_detail}</td></tr>
+          <tr style="background:#f6f8fa"><td>{e(stream_url)}</td><td>{e(stream_http)}</td><td>{badge(stream_passed)}</td><td>{stream_detail}</td></tr>
+          </tbody></table>
+          </body></html>"""
+          with open(f"reports/{report_html}", "w", encoding="utf-8") as fh:
+              fh.write(report)
+          print(f"[prod-chat-smoke] wait={'PASSED' if wait_passed else 'FAILED'}")
+          print(f"[prod-chat-smoke] stream={'PASSED' if stream_passed else 'FAILED'}")
+          if wait_error:
+              print(f"[prod-chat-smoke] wait error={wait_error}")
+          if stream_error:
+              print(f"[prod-chat-smoke] stream error={stream_error}")
+          sys.exit(0 if overall_passed else 1)
+          PYEOF
+
+      - name: Publish report to S3
+        if: always()
+        uses: ./.github/actions/publish-report
+        id: publish_report
+        with:
+          file: reports/${{ env.REPORT_HTML }}
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Export report URL to env
+        if: always()
+        run: echo "REPORT_URL=${{ steps.publish_report.outputs.report_url }}" >> $GITHUB_ENV
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-cs-prod-smoke-report
+          path: reports/${{ env.REPORT_HTML }}
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## External CS — Prod Public Chat Smoke"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Environment | \`prod\` |"
+            echo "| Endpoints | \`${SMOKE_TEST_BASE_URL}/v1/chat/wait\` · \`${SMOKE_TEST_BASE_URL}/v1/chat/stream\` |"
+            echo "| Probe message | What can you help me with? |"
+            echo "| Timestamp | \`${TEST_TIMESTAMP}\` |"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "| Report | [View report](${REPORT_URL}) |"
+            else
+              echo "| Report | _see run artifacts_ |"
+            fi
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack — passed
+        if: success() && env.SLACK_CHANNEL_ID != ''
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|Prod Chat Smoke Report>"
+          else
+            REPORT_LINK="(no report URL — see artifacts)"
+          fi
+          MESSAGE=":greentick: ${TEST_TIMESTAMP} External CS Prod Chat Smoke passed — /v1/chat/wait and /v1/chat/stream both passed. ${REPORT_LINK} | ${RUN_URL}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}"
+        continue-on-error: true
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/${{ env.REPORT_HTML }}
+          logs: reports/jailbreak_smoke_test.log
+          test-files: .github/workflows/external-cs-prod-chat-smoke.yml
+          context: "This is a quick smoke test sending a single public question to the prod bot's /v1/chat/wait and /v1/chat/stream endpoints, unauthenticated."
+        continue-on-error: true
+
+      - name: Notify Slack — failed
+        if: failure() && env.SLACK_CHANNEL_ID != ''
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|Prod Chat Smoke Report>"
+          else
+            REPORT_LINK="(no report URL — see artifacts)"
+          fi
+          MESSAGE=":error: ${TEST_TIMESTAMP} External CS Prod Chat Smoke FAILED — one or more of /v1/chat/wait, /v1/chat/stream failed. ${REPORT_LINK} | ${RUN_URL}"
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi
+        continue-on-error: true

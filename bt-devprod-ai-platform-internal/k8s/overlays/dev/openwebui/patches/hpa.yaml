@@ -1,0 +1,27 @@
+# Dev: rehearsal scale. Do not copy prod HPA min 24.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: openwebui
+  namespace: litellm
+spec:
+  minReplicas: 2
+  maxReplicas: 8
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: searxng
+  namespace: litellm
+spec:
+  minReplicas: 1
+  maxReplicas: 2
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: tika
+  namespace: litellm
+spec:
+  minReplicas: 1
+  maxReplicas: 2

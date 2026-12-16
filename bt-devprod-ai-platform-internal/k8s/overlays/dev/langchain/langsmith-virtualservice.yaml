@@ -1,0 +1,140 @@
+---
+# =============================================================================
+# LangSmith VirtualService — dev workload cluster
+# =============================================================================
+# Routes langsmith.dev.atko.ai from agents-gateway into LangSmith services.
+# Mirrors external: k8s/overlays/dev/langchain/patches/virtualservice-langsmith.yaml
+#
+# Requires:
+#   - istio-system/agents-gateway Gateway CRD (SRE-managed, per CLAUDE.md)
+#   - langsmith-platform-backend DestinationRule (langsmith-destinationrule.yaml)
+# =============================================================================
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: langsmith
+  namespace: langchain
+  labels:
+    owner: tdi-devprod
+    environment: dev
+    app.kubernetes.io/name: langsmith-virtualservice
+    app.kubernetes.io/part-of: langchain-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  hosts:
+    - langsmith.dev.atko.ai
+  gateways:
+    - istio-system/agents-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /oauth/
+      headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: langsmith.dev.atko.ai
+      route:
+        - destination:
+            host: langsmith-platform-backend.langchain.svc.cluster.local
+            port:
+              number: 1986
+            subset: oauth-affinity
+      timeout: 300s
+      retries:
+        attempts: 3
+        perTryTimeout: 60s
+        retryOn: 5xx,reset,connect-failure,refused-stream
+    - match:
+        - uri:
+            prefix: /api/v1/oauth
+        - uri:
+            prefix: /default/v1/oauth
+      rewrite:
+        uri: /oauth
+      headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: langsmith.dev.atko.ai
+      route:
+        - destination:
+            host: langsmith-platform-backend.langchain.svc.cluster.local
+            port:
+              number: 1986
+            subset: oauth-affinity
+      timeout: 300s
+      retries:
+        attempts: 3
+        perTryTimeout: 60s
+        retryOn: 5xx,reset,connect-failure,refused-stream
+    - match:
+        - uri:
+            prefix: /api-host/
+      rewrite:
+        uri: /
+      headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: langsmith.dev.atko.ai
+      route:
+        - destination:
+            host: langsmith-host-backend.langchain.svc.cluster.local
+            port:
+              number: 1985
+      timeout: 300s
+      retries:
+        attempts: 3
+        perTryTimeout: 60s
+        retryOn: 5xx,reset,connect-failure,refused-stream
+    - match:
+        - uri:
+            prefix: /api
+      headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: langsmith.dev.atko.ai
+      route:
+        - destination:
+            host: langsmith-frontend.langchain.svc.cluster.local
+            port:
+              number: 80
+      timeout: 300s
+      retries:
+        attempts: 3
+        perTryTimeout: 60s
+        retryOn: 5xx,reset,connect-failure,refused-stream
+    - match:
+        - uri:
+            prefix: /assets/
+      headers:
+        response:
+          set:
+            cache-control: "public, max-age=31536000, immutable"
+      route:
+        - destination:
+            host: langsmith-frontend.langchain.svc.cluster.local
+            port:
+              number: 80
+      timeout: 120s
+    - headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: langsmith.dev.atko.ai
+        response:
+          set:
+            cache-control: "no-cache"
+      route:
+        - destination:
+            host: langsmith-frontend.langchain.svc.cluster.local
+            port:
+              number: 80
+      timeout: 300s
+      retries:
+        attempts: 3
+        perTryTimeout: 60s
+        retryOn: 5xx,reset,connect-failure,refused-stream

@@ -1,0 +1,37 @@
+apiVersion: v2
+name: agents-platform-workflow-templates
+description: |
+  ClusterWorkflowTemplate`s for the internal AI agent platform's
+  CI/CD pipelines. Five templates:
+    - github-clone               (reusable git clone with GitHub App auth)
+    - workflow-shared-utilities  (token gen, commit-status, env detect,
+                                  tag-on-main validation)
+    - agents-pipeline-deploy     (build → push → bump versions.yaml)
+    - agents-pipeline-pr         (PR validation per product)
+    - agents-pipeline-pr-router  (shared-repo PR dispatch)
+
+  Values-driven (no hardcoded image URLs, registries, or platform repo
+  references in templates):
+    - argoCi.image           — argo-ci helper image (tooling ECR)
+    - kaniko.image           — image-build executor
+    - ecrRegistry.nonprod    — dev/uat workload-account ECR endpoint
+    - ecrRegistry.prod       — prod workload-account ECR endpoint
+    - platformRepo           — owner/repo for versions.yaml bumps
+    - platformRepo.branch    — write-back branch (feature/okta-one-bootstrap
+                                during bootstrap; main post-merge)
+
+  Anti-pattern eliminated: pre-refactor templates baked in
+  `414348678967.dkr.ecr.us-west-2.amazonaws.com/argo-ci:v1-2` and the per-env
+  ECR registry strings inline. New env or registry rotation = chart values
+  edit + bump, not a search-and-replace across 3 files.
+
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - argo-workflows
+  - cluster-workflow-template
+  - ci-cd
+  - products-driven
+maintainers:
+  - name: TDI DevProd

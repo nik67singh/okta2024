@@ -1,0 +1,162 @@
+---
+# =============================================================================
+# Migration Jobs — Alembic upgrade head, gated by RDS IAM auth init container
+# =============================================================================
+# ONE Job per logical DB in .Values.databases. Each is an ArgoCD PreSync
+# hook. BeforeHookCreation deletes any prior Job with the same name
+# before creating a fresh one on each pipeline-triggered sync.
+# HookSucceeded/HookFailed also delete the Job when the sync finishes so a
+# Failed PreSync cannot linger (ttlSecondsAfterFinished) and poison the next
+# CD sync — ArgoCD would otherwise report BackoffLimitExceeded in ~0s without
+# re-running alembic.
+#
+# Each Job's init container generates a fresh RDS IAM auth token (15-minute
+# TTL is fine since the Job's whole lifecycle is shorter) for THAT DB's
+# user/host/db and writes a complete DATABASE_URL to a shared emptyDir. The
+# alembic container reads from there and runs
+# `alembic [--name <section>] upgrade head`. No static credentials, no SM
+# secret involvement for the DB URL.
+#
+# Job names are unique per DB (<release>-<suffix>). NetworkPolicy is owned by
+# the product-namespace chart (namespace-wide podSelector: {}), not this chart —
+# mirrors external migrations chart (jobs only).
+#
+# Mirrors litellm-infra-external/k8s/charts/migrations/templates/job.yaml.
+# =============================================================================
+{{- range $db := .Values.databases }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "migration-job.name" $ }}-{{ $db.suffix }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "migration-job.labels" $ | nindent 4 }}
+    migration-db: {{ $db.suffix | quote }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded,HookFailed
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  backoffLimit: {{ $.Values.backoffLimit }}
+  activeDeadlineSeconds: {{ $.Values.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: 10800
+  template:
+    metadata:
+      labels:
+        # migration-job.labels emits the SHARED app.kubernetes.io/name (the
+        # release name) on every per-DB Job pod, so the namespace
+        # NetworkPolicies select them all. Per-DB identity = `migration-db`.
+        {{- include "migration-job.labels" $ | nindent 8 }}
+        migration-db: {{ $db.suffix | quote }}
+      annotations:
+        # Skip Istio sidecar — short-lived Job, sidecar can prevent clean exit
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: {{ $db.serviceAccountName | required "databases[].serviceAccountName is required (set by AppSet to {slug}-agent-sa)" }}
+      restartPolicy: OnFailure
+      {{- with $.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $.Values.nodePool }}
+      nodeSelector:
+        karpenter.sh/nodepool: {{ $.Values.nodePool | quote }}
+      {{- end }}
+      {{- with $.Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      # ----- IAM auth token init container -----------------------------------
+      # Uses the SAME image as the alembic container — the migration image
+      # already has Python + boto3 (alembic is a Python tool), so we don't
+      # need a separate aws-cli image.
+      initContainers:
+        - name: rds-auth-token
+          image: "{{ $.Values.image.repository }}:{{ required "image.tag must be set (Argo CD Image Updater helm parameter)" $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python3", "-c"]
+          args:
+            - |
+              import boto3, urllib.parse
+              client = boto3.client('rds', region_name={{ $.Values.awsRegion | default "us-west-2" | quote }})
+              token = client.generate_db_auth_token(
+                  DBHostname={{ $db.rdsHost | required "databases[].rdsHost is required" | quote }},
+                  Port=5432,
+                  DBUsername={{ $db.rdsDbUser | required "databases[].rdsDbUser is required" | quote }},
+              )
+              encoded = urllib.parse.quote(token, safe='')
+              uri = 'postgresql://{{ $db.rdsDbUser }}:' + encoded + '@{{ $db.rdsHost }}:5432/{{ $db.rdsDbName | required "databases[].rdsDbName is required" }}?sslmode=require'
+              open('/migration-env/database-uri', 'w').write(uri)
+          volumeMounts:
+            - name: migration-env
+              mountPath: /migration-env
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            capabilities:
+              drop: [ALL]
+      # ----- Alembic migration container -------------------------------------
+      containers:
+        - name: alembic-migration
+          image: "{{ $.Values.image.repository }}:{{ required "image.tag must be set (Argo CD Image Updater helm parameter)" $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              # PYTHONUNBUFFERED + stdbuf: force line-buffered output so
+              # alembic's INFO logs appear in `kubectl logs` even when the
+              # container exits fast. Without this, fast-exit kubelet log
+              # flushing can drop output and make a silent success
+              # indistinguishable from a silent no-op.
+              set -e
+              export PYTHONUNBUFFERED=1
+              export DATABASE_URL="$(cat /migration-env/database-uri)"
+              {{- if $db.alembicSection }}
+              # Multi-DB alembic: --name selects which [<section>] in the
+              # product's alembic.ini to use (different version_locations
+              # per section). Section name resolved by the appset-plugin
+              # from ci.yaml's `database:` field on this type:job entry.
+              # See https://learningtotest.com/2021/06/17/managing-alembic-migrations-with-a-single-alembic-ini-env-py/
+              # for the recommended single-ini multi-section pattern.
+              stdbuf -oL -eL alembic --name {{ $db.alembicSection | quote }} upgrade head
+              echo "---"
+              echo "Current revision (section={{ $db.alembicSection }}):"
+              alembic --name {{ $db.alembicSection | quote }} current
+              {{- else }}
+              # Single-DB alembic (no `database:` on the ci.yaml entry):
+              # default [alembic] section, no --name flag. Backwards-compat
+              # for products with one DB per migration project.
+              stdbuf -oL -eL alembic upgrade head
+              echo "---"
+              echo "Current revision:"
+              alembic current
+              {{- end }}
+          volumeMounts:
+            - name: migration-env
+              mountPath: /migration-env
+              readOnly: true
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: migration-env
+          emptyDir: {}
+{{- end }}

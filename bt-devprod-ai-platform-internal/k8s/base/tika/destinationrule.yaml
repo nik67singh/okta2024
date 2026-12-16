@@ -1,0 +1,25 @@
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: tika
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: tika
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  host: tika.litellm.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 50
+        maxRequestsPerConnection: 100
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50

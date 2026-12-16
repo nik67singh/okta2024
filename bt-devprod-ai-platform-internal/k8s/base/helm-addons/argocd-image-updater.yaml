@@ -1,0 +1,102 @@
+---
+# =============================================================================
+# ARGOCD IMAGE UPDATER — HELM ADDON APPLICATION
+# =============================================================================
+# Single install watching argocd-dev, argocd-uat, argocd-prod namespaces
+# via config.watch.namespaces. Mirrors external's single-install pattern.
+#
+# ECR auth: base contains a placeholder registry replaced by the tooling
+# overlay via JSON patch (adds the two cross-account assume-role registries).
+#
+# Mirrors external: k8s/base/helm-addons/argocd-image-updater.yaml
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-image-updater
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argocd-image-updater
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argocd-image-updater
+    targetRevision: "1.3.1"
+    helm:
+      releaseName: argocd-image-updater
+      valuesObject:
+        config:
+          applicationsAPIKind: kubernetes
+          interval: 20s
+          watch.namespaces: "argocd-dev,argocd-uat,argocd-prod"
+          # Placeholder — tooling overlay replaces with real ECR registries
+          registries:
+            - name: ecr
+              api_url: https://REPLACE_ECR_REGISTRY
+              prefix: REPLACE_ECR_REGISTRY
+              credentials: ext:/scripts/ecr-login.sh
+              credsexpire: 10h
+        authScripts:
+          enabled: true
+          scripts:
+            ecr-login.sh: |
+              #!/bin/sh
+              echo "AWS:$(aws ecr get-login-password --region us-west-2)"
+        serviceAccount:
+          create: true
+          name: argocd-image-updater
+        rbac:
+          enabled: true
+        createClusterRoles: true
+        tolerations:
+          - key: platform
+            operator: Exists
+            effect: NoSchedule
+        nodeSelector:
+          workload-type: platform
+        # 20s poll bursts peg the old 200m CFS cap (CPUThrottlingHigh).
+        # Request tracks observed burst; limit is headroom so the cycle is not
+        # period-throttled. Interval stays 20s — do not slow the controller.
+        resources:
+          requests:
+            cpu: 200m
+            memory: 128Mi
+            ephemeral-storage: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+        metrics:
+          enabled: true
+          serviceMonitor:
+            enabled: false
+        podLabels:
+          owner: tdi-devprod
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.portNumber: "8081"
+          k8s.grafana.com/metrics.path: "/metrics"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

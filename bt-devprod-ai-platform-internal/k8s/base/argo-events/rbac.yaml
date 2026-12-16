@@ -1,0 +1,88 @@
+---
+# =============================================================================
+# RBAC for Argo Events Sensors → Argo Workflows
+# =============================================================================
+# Sensors run in the argo-events namespace and submit Workflows into the
+# argo-workflows namespace via ClusterWorkflowTemplate references. Required
+# permissions:
+#
+#   - GET / LIST / WATCH on clusterworkflowtemplates  (cluster-scoped CRD)
+#   - CREATE / GET / LIST / WATCH / UPDATE / PATCH on workflows
+#
+# ClusterWorkflowTemplate is cluster-scoped, so a namespaced Role cannot
+# grant access to it — must be a ClusterRole. We use a single ClusterRole
+# bound to the sensor SA, mirroring litellm-infra-external's pattern (see
+# litellm-infra-external/k8s/base/argo-events/rbac.yaml).
+#
+# Sensor SA: argo-events-sa  (referenced by agents-platform-sensor chart's
+# sensorServiceAccount value, and by Workflow templates' serviceAccountName
+# via workflowServiceAccount).
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argo-events-sa
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-events-sensor
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+rules:
+  # ClusterWorkflowTemplate is cluster-scoped — sensors GET it to resolve
+  # the workflowTemplateRef when submitting a Workflow.
+  - apiGroups: [argoproj.io]
+    resources: [clusterworkflowtemplates]
+    verbs: [get, list, watch]
+
+  # WorkflowTemplate is namespace-scoped; granted at cluster scope so the
+  # same SA can read templates from any product namespace if a sensor ever
+  # submits a Workflow with a WorkflowTemplate (vs ClusterWorkflowTemplate)
+  # ref. Matches external's posture.
+  - apiGroups: [argoproj.io]
+    resources: [workflowtemplates]
+    verbs: [get, list, watch]
+
+  # Workflow create + lifecycle. Sensors submit into argo-workflows; granted
+  # cluster-wide because ClusterRole has no namespace selector — the only
+  # namespace running an Argo Workflows controller is argo-workflows
+  # anyway, so effective scope is the same.
+  - apiGroups: [argoproj.io]
+    resources: [workflows, workfloweventbindings]
+    verbs: [create, get, list, watch, update, patch]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-events-sensor
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argo-events-sensor
+subjects:
+  - kind: ServiceAccount
+    name: argo-events-sa
+    namespace: argo-events

@@ -1,0 +1,35 @@
+apiVersion: v2
+name: agents-platform-events
+description: |
+  Argo Events `EventSource` + GitHub-webhook ExternalSecret(s) for the
+  internal AI agent platform. Products-driven: the EventSource's
+  `repositories` list is built by looping `.Values.products`
+  (loaded from `products.yaml` via multi-source `$values`).
+
+  Architecture:
+    - ONE GitHub App for the platform → ONE webhook secret → ONE EventSource
+      with all products' repos under a single `github-app-events` event.
+      Sensors filter on `body.repository.full_name` to route per product
+      (handled by the agents-platform-sensor chart).
+    - ONE ExternalSecret syncs the platform-level GitHub webhook HMAC value
+      from Secrets Manager into a K8s Secret in argo-events ns.
+
+  Onboarding a new product = ONE entry in products.yaml + the platform's
+  GitHub App installed on the new repo → chart picks up the repo on next
+  sync, no EventSource edits required.
+
+  Anti-pattern this chart eliminates:
+    - eventsource-github.yaml hand-listing `okta-one` under repositories
+    - external-secret-github-webhook.yaml hardcoding the per-product
+      `ai-platform-internal-tooling/github-webhook/okta-one` SM path
+
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - argo-events
+  - eventsource
+  - github
+  - products-driven
+maintainers:
+  - name: TDI DevProd

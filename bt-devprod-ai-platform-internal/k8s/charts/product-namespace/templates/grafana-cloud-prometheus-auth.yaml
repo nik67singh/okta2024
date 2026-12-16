@@ -1,0 +1,74 @@
+{{- /*
+Per-product ExternalSecret rendering an HTTP Basic Authorization header for
+Argo Rollouts AnalysisTemplates and KEDA ScaledObjects to query Grafana
+Cloud Managed Prometheus.
+
+The secretKeyRef in the chart's analysis-template.yaml + scaledobject.yaml
+resolves from the AnalysisRun/ScaledObject's namespace, so EVERY product
+namespace running canary analysis (or KEDA-driven autoscaling against
+Grafana metrics) needs its own copy of this secret.
+
+All products in a given env share the SAME SM key — Grafana Cloud
+credentials are cluster-wide, not per-product. Per-env split only.
+
+Sync wave -2: same as the cluster-wide grafana-cloud-secrets ExternalSecrets
+in monitoring NS, so per-product secrets land before any Rollout (default
+wave 0) tries to render an AnalysisTemplate referencing them.
+
+Gated on `.Values.grafanaCloudPrometheusAuth.enabled` (default false).
+Flip to true once SRE has populated the AWS SM secret
+`ai-platform-internal-{env}/grafana-cloud-token` per
+docs/sre-asks/observability-sm-secrets.md. Until then this template is a
+no-op so the Application stays Healthy and Synced. Today no consumer
+references this secret (rollout.analysis is disabled across services
+during bootstrap; KEDA isn't wired) — safe to defer.
+*/ -}}
+{{- if .Values.grafanaCloudPrometheusAuth.enabled }}
+{{- include "product-namespace.validateEnv" . -}}
+{{- range $product := .Values.products }}
+{{- $namespace := include "product-namespace.namespace" $product }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-cloud-prometheus-auth
+  namespace: {{ $namespace }}
+  labels:
+    # productLabels provides app.kubernetes.io/name (= product slug) +
+    # app.kubernetes.io/part-of + owner. We add component here so any
+    # future overlay patch can target this secret via labelSelector.
+    app.kubernetes.io/component: grafana-cloud-prometheus-auth
+    {{- include "product-namespace.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshInterval: 1h
+  # Stays on the shared ClusterSecretStore (NOT migrated to the namespace
+  # SecretStore under DPE-493): this pulls the cluster-wide
+  # `ai-platform-internal-{env}/grafana-cloud-token`, which the per-namespace
+  # ESO roles do NOT grant (they cover each product's own secrets only). This
+  # template is also disabled by default (grafanaCloudPrometheusAuth.enabled),
+  # so it renders nothing today. If it is ever enabled per-namespace, add
+  # grafana-cloud-token to the per-namespace role and flip this to SecretStore.
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: grafana-cloud-prometheus-auth
+    creationPolicy: Owner
+    template:
+      data:
+        # Full "Basic <base64>" header — used by Argo Rollouts
+        # AnalysisTemplates and KEDA custom authMode (customAuthValue
+        # parameter). Single-stack design: internal ships everything to
+        # Grafana Cloud Prod; no activeStack toggle.
+        authorization: >-
+          Basic {{ "{{" }} printf "%s:%s" .metricsUsername .token | b64enc {{ "}}" }}
+        # Static header name for KEDA custom authMode (customAuthHeader).
+        authorizationHeader: "Authorization"
+  dataFrom:
+    - extract:
+        key: ai-platform-internal-{{ $.Values.env }}/grafana-cloud-token
+        conversionStrategy: Unicode
+{{- end }}
+{{- end }}

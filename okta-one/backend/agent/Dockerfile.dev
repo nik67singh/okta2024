@@ -1,0 +1,61 @@
+# =============================================================================
+# backend/agent/Dockerfile.dev — local development variant
+# =============================================================================
+# Same base as the production Dockerfile (identical runtime to dev cluster),
+# but skips baking model caches into the image layer. Instead, fastembed and
+# spaCy caches are mounted from host paths at run time via docker compose.
+#
+# Why: the production Dockerfile COPYs fastembed_cache/ and spacy_cache/ from
+# the build context (populated by S3 in CI). Those dirs are gitignored and not
+# present in a fresh local checkout, so the production target can't be built
+# locally without the platform pipeline's setup steps. This target skips those
+# COPY directives and the USER 65532 model-validation RUN.
+#
+# Build (from repo root):
+#   docker build --target dev -f backend/agent/Dockerfile.dev -t okta-one-agent-dev .
+#
+# Do NOT ship this image — it is for local developer workstations only.
+# =============================================================================
+ARG BASE_IMAGE=langchain/langgraph-api:0.16.9-py3.12-wolfi
+FROM ${BASE_IMAGE}
+
+# ----- Python dependencies ---------------------------------------------------
+COPY backend/agent/requirements.txt /api/agent-requirements.txt
+RUN pip install --no-cache-dir --ignore-installed -c /api/constraints.txt \
+    -r /api/agent-requirements.txt
+
+# ----- langgraph-cli (for `langgraph dev`) -----------------------------------
+RUN pip install --no-cache-dir -c /api/constraints.txt \
+    "langgraph-cli[inmem]==0.4.40" "langgraph-api==0.16.9"
+
+# ----- Shared observability lib ----------------------------------------------
+COPY libs/python/observability /api/observability
+RUN pip install --no-cache-dir /api/observability
+
+# ----- Agent source ----------------------------------------------------------
+COPY backend/agent/graph.py        /api/graph.py
+COPY backend/agent/auth.py         /api/auth.py
+COPY backend/agent/agent_core/     /api/agent_core/
+COPY backend/agent/langgraph.json  /api/langgraph.json
+
+# ----- Runtime env -----------------------------------------------------------
+# Model caches are mounted at /api/.cache/* from the host by docker compose.
+# HF_HUB_OFFLINE is intentionally NOT set here: if the host cache is present,
+# fastembed finds it; if not, it downloads on first use (unlike the production
+# image which hardcodes offline mode to catch missing caches at build time).
+ENV HOME=/api \
+    FASTEMBED_CACHE_PATH=/api/.cache/fastembed \
+    HF_HOME=/api/.cache/huggingface \
+    SENTENCE_TRANSFORMERS_HOME=/api/.cache \
+    SPACY_HOME=/api/.cache/spacy \
+    SPACY_MODEL_PATH=/api/.cache/spacy/en_core_web_md \
+    LANGGRAPH_AUTH='{"path": "/api/auth.py:auth", "disable_studio_auth": true}' \
+    LANGGRAPH_HTTP='{"middleware_order": "auth_first"}' \
+    LANGSERVE_GRAPHS='{"okta-one-orchestrator": "/api/graph.py:compiled_graph"}'
+
+EXPOSE 8000
+
+# `langgraph dev` serves the graph with an in-memory checkpointer and hot
+# reloads /api on source changes. The agent_core/ source is mounted read-only
+# by docker compose so edits on the host trigger a reload without rebuilding.
+ENTRYPOINT ["langgraph", "dev", "--no-browser", "--host", "0.0.0.0", "--port", "8000"]

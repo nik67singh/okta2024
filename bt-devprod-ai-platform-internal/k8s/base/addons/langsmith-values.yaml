@@ -1,0 +1,493 @@
+---
+# =============================================================================
+# LANGSMITH HELM VALUES (BASE)
+# =============================================================================
+# Self-hosted LangSmith — workload-cluster install, ArgoCD-deployed via per-env
+# Application (manages-{env}/langsmith-app.yaml). Per-env overlays in
+# k8s/overlays/{dev,uat,prod}/addons/langsmith-values.yaml override hostname,
+# bucketName, replicas, and resources.
+#
+# Architecture (SRE-provisioned per BTI-1545):
+#   - Aurora PostgreSQL Serverless v2  (DB name: langsmith, IAM auth)
+#   - ElastiCache Valkey  (DB index 3 for LangSmith)
+#   - S3                  (ai-platform-internal-langchain-artifacts-{env}-{account})
+#   - Pod Identity        (SA: langchain/langsmith-app → IAM role
+#                          ai-platform-internal-LangSmithApp-{env})
+#   - Okta SSO            (OIDC client + issuer URL in SM)
+#
+# Reference: litellm-infra-external/k8s/base/addons/langsmith-values.yaml.
+# Divergences from external are flagged inline (search "INTERNAL DIVERGENCE").
+# =============================================================================
+
+# =============================================================================
+# GLOBAL CONFIGURATION
+# =============================================================================
+config:
+  # Default hostname; overlays patch per env (langsmith.{dev,uat}.atko.ai or
+  # langsmith.atko.ai for prod). Must include https:// per LangSmith SSO docs.
+  hostname: https://langsmith.atko.ai
+
+  # First user to log in via SSO becomes org admin (LangSmith bootstrap).
+  initialOrgAdminEmail: andrew.hummel@okta.com
+
+  authType: mixed
+
+  # Disable LangChain beacon telemetry — VPC has no egress to beacon.langchain.com,
+  # and the self-hosted postgres/redis/clickhouse metrics crons emit noisy
+  # sslmode URL parse warnings due to a LangSmith bug with SSL query strings in
+  # DATABASE_URL. (Kept for parity with external; observability is via Grafana
+  # Cloud → k8s-monitoring/Alloy, not LangSmith's beacon.)
+  telemetry:
+    logs: false
+    metrics: false
+    traces: false
+
+  # Chart default is "info". UAT langchain NS was ~85% of cluster Splunk volume
+  # (ingest + queue INFO). Do NOT set FF_PERSIST_BATCHED_RUNS_SUCCESS_LOGGING in
+  # commonEnv/extraEnv: the chart hardcodes it to "true" in langsmith.commonEnv
+  # and detectDuplicates fails Helm (verified 0.15.13 and 0.16.5).
+  logLevel: "warning"
+
+  # K8s Secret synced from AWS SM via ExternalSecret (langsmith-config).
+  existingSecretName: langsmith-config
+
+  oauth:
+    enabled: true
+    oauthClientIdSecretKey: oauth_client_id
+    oauthClientSecretSecretKey: oauth_client_secret
+    oauthIssuerUrlSecretKey: oauth_issuer_url
+    oauthScopes: email,profile,openid,offline_access
+    oauthSessionMaxSec: "86400" # 24h
+
+  # S3 blob storage — bucketName patched per-env in overlays.
+  blobStorage:
+    enabled: true
+    engine: S3
+    useWorkloadIdentity: true     # Pod Identity (SA: langsmith-app)
+    kmsEncryptionEnabled: true
+    # Without kmsKeyArn, LangSmith PutObject uses the AWS-managed S3 key
+    # (alias/aws/s3), which cannot be shared cross-account (e.g. Cyber Defense
+    # DCO read access). Set per-env in overlays to the platform CMK that
+    # matches the langchain-artifacts bucket default encryption.
+    # If S3 PutObject fails with KMS access denied, confirm Pod Identity IAM
+    # allows kms:Decrypt/GenerateDataKey on this key (mirrors external fix).
+    minBlobStorageSizeKb: "0"
+
+  # TTL prefix routing (ttl_s=14d shortlived, ttl_l=400d longlived). Mirrors
+  # external; S3 lifecycle rules on the bucket should match these durations
+  # (SRE-managed via langchain-artifacts bucket policy).
+  ttl:
+    enabled: true
+
+  licenseKeySecretKey: langsmith_license_key
+  apiSaltSecretKey: api_key_salt
+
+# =============================================================================
+# GLOBAL POD LABELS (KYVERNO COMPLIANCE)
+# =============================================================================
+# `owner` is enforced by `require-owner-label` Kyverno policy (audit→Enforce).
+# `environment` is overridden per env in overlays.
+podLabels:
+  owner: tdi-architecture
+  environment: prod
+
+# =============================================================================
+# EXTERNAL POSTGRESQL (Aurora Serverless v2 — IAM auth)
+# =============================================================================
+# Mirrors external (litellm-infra-external/k8s/base/addons/langsmith-values.yaml).
+# `iamAuthProvider: "aws"` tells the LangSmith chart's backend code to fetch
+# RDS IAM auth tokens via the AWS SDK and rotate them in-process before the
+# 15-min TTL expires — no pgbouncer sidecar needed (the chart owns the
+# connection lifecycle natively, unlike langgraph-api which requires the
+# external pgbouncer sidecar pattern in the ai-agent chart).
+#
+# Requires DATABASE_URL in SM (langsmith-database-url) to be IAM-style:
+#   postgresql://langsmith@<endpoint>:5432/langsmith?sslmode=require
+# (no embedded password — IAM auth supplies it). Plus the `langsmith` user
+# on the LangSmith Aurora cluster must have `rds_iam` granted, and the
+# langsmith pods' Pod Identity must allow `rds-db:connect` on
+# `dbuser:<cluster-resource-id>/langsmith`.
+postgres:
+  external:
+    enabled: true
+    connectionUrlSecretKey: DATABASE_URL
+    existingSecretName: langsmith-secrets
+    iamAuthProvider: "aws"
+  enabled: false
+
+# =============================================================================
+# EXTERNAL REDIS (ElastiCache Valkey — DB index 3)
+# =============================================================================
+redis:
+  external:
+    enabled: true
+    connectionUrlSecretKey: REDIS_URL
+    existingSecretName: langsmith-secrets
+  enabled: false
+
+# =============================================================================
+# CLICKHOUSE (analytics — embedded StatefulSet)
+# =============================================================================
+# LangSmith requires ClickHouse for analytics. We run the chart's embedded
+# single-node StatefulSet on gp3 — same as external. Migrate to managed
+# ClickHouse if scale demands.
+#
+# Pin to the on-demand `platform` NodePool (mirrors external). ClickHouse is a
+# single-replica stateful store; spot interruption or default-pool consolidation
+# forces EBS reattach and breaks tracing ingestion. The platform NodePool spans
+# all three AZs (SRE: bt-sre-platform-pipeline nodepool-platform.yaml), so
+# Karpenter provisions a node in the PVC's zone — it does NOT schedule onto an
+# existing platform node in a different AZ. A brief Pending window on first
+# apply is normal while Karpenter scales the pool in the correct zone.
+clickhouse:
+  statefulSet:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    nodeSelector:
+      kubernetes.io/arch: arm64
+      pool: platform
+    tolerations:
+      - key: platform
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+    resources:
+      requests:
+        cpu: 2000m
+        memory: 8Gi
+      limits:
+        cpu: 4000m
+        memory: 16Gi
+    persistence:
+      size: 100Gi
+      # Per-env overlays may override size (dev/uat/prod all pin 100Gi).
+      # gp3 SC (k8s/base/langchain/gp3-storageclass.yaml) has
+      # allowVolumeExpansion: true for live PVC growth without SS recreate.
+      # gp3 is annotated as the cluster-default StorageClass
+      # (storageclass.kubernetes.io/is-default-class: "true") via
+      # k8s/base/langchain/gp3-storageclass.yaml, so PVCs with no
+      # explicit storageClassName automatically bind to gp3.
+      #
+      # Setting storageClassName: gp3 explicitly here would be correct,
+      # but the existing StatefulSet was created WITHOUT the field, and
+      # Kubernetes treats volumeClaimTemplates as immutable — adding the
+      # field causes "spec: Forbidden: updates to statefulset spec".
+      # Omitting it matches the live StatefulSet's VCT spec and eliminates
+      # the immutability conflict while still using gp3 in practice.
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1   # single-node SS — required for Karpenter drains
+
+# =============================================================================
+# BACKEND API
+# =============================================================================
+# INTERNAL DIVERGENCE: SA name is `langsmith-app` (matches SRE-provisioned Pod
+# Identity Association); external used `langsmith-sa`.
+backend:
+  migrations:
+    ttlSecondsAfterFinished: 30
+  authBootstrap:
+    ttlSecondsAfterFinished: 30
+  clickhouseMigrations:
+    ttlSecondsAfterFinished: 30
+  # 0.16+ pre-upgrade Job (ArgoCD Sync wave -2, backoffLimit 0). Default TTL
+  # 600s stalls Karpenter drains via PDB disruptionsAllowed=0; match other
+  # hook Jobs. Labels required for Kyverno require-owner-label.
+  backfillCheck:
+    ttlSecondsAfterFinished: 30
+    labels:
+      owner: tdi-architecture
+  serviceAccount:
+    create: true
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+    startupProbe:
+      httpGet:
+        path: /health
+        port: 1984
+      failureThreshold: 12
+      periodSeconds: 10
+      timeoutSeconds: 10
+    livenessProbe:
+      httpGet:
+        path: /health
+        port: 1984
+      failureThreshold: 6
+      periodSeconds: 10
+      timeoutSeconds: 10
+    readinessProbe:
+      httpGet:
+        path: /health
+        port: 1984
+      failureThreshold: 3
+      periodSeconds: 5
+      timeoutSeconds: 10
+    initContainers:
+      - name: wait-for-clickhouse
+        image: public.ecr.aws/docker/library/busybox:1.37
+        command:
+          - /bin/sh
+          - -c
+          - |
+            echo "Waiting for ClickHouse..."
+            until wget -qO- http://langsmith-clickhouse:8123/ping 2>/dev/null | grep -q "Ok."; do
+              echo "ClickHouse not ready, retrying in 2s..."
+              sleep 2
+            done
+            echo "ClickHouse is ready"
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    keda:
+      enabled: false
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+# =============================================================================
+# FRONTEND
+# =============================================================================
+frontend:
+  service:
+    # ClusterIP — Istio handles north-south traffic via the shared
+    # istio-ingress/agents-gateway. No classic ELB.
+    type: ClusterIP
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    keda:
+      enabled: false
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+# =============================================================================
+# QUEUE WORKER (writes traces to S3)
+# =============================================================================
+queue:
+  serviceAccount:
+    create: false   # Reuse langsmith-app from backend; avoids RepeatedResourceWarning
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    keda:
+      enabled: false
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+# =============================================================================
+# INGEST QUEUE (async writer)
+# =============================================================================
+ingestQueue:
+  serviceAccount:
+    create: false
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+# =============================================================================
+# HOST BACKEND (Prompts hub — /api-host/*)
+# =============================================================================
+# Disabled by default in chart; explicit enable required so /api-host/* doesn't
+# get caught by the /api VirtualService rule and 404 against langsmith-backend.
+hostBackend:
+  enabled: true
+  serviceAccount:
+    create: false
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    extraEnv:
+      - name: LANGSMITH_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: langsmith-config
+            key: langsmith_api_key
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+# =============================================================================
+# PLATFORM BACKEND (Go)
+# =============================================================================
+platformBackend:
+  serviceAccount:
+    create: false
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+    # Force the OAuth session length to OAUTH_SESSION_MAX_SEC regardless of the
+    # ID token's own exp claim. Without this, LangSmith ends sessions at the
+    # IdP-issued ID token boundary (observed ~10-15 min on our Okta tenant),
+    # which forced re-login mid-work. The chart's `oauthSessionMaxSec: "86400"`
+    # (rendered into the langsmith-config ConfigMap as OAUTH_SESSION_MAX_SEC)
+    # only sets the upper bound for refresh-token-extended sessions; if Okta
+    # isn't returning a usable refresh_token, the cap is never reached. Setting
+    # OAUTH_OVERRIDE_TOKEN_EXPIRY=true bypasses the ID token expiry entirely
+    # and uses OAUTH_SESSION_MAX_SEC directly. Per LangChain self-host SSO docs:
+    #   https://docs.langchain.com/langsmith/self-host-sso#session-length-controls
+    # Not exposed as a chart value at v0.15.9 — must go via extraEnv.
+    extraEnv:
+      - name: OAUTH_OVERRIDE_TOKEN_EXPIRY
+        value: "true"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+# =============================================================================
+# ACE BACKEND
+# =============================================================================
+# INTERNAL DIVERGENCE: ace-backend sandbox runs evaluator code paths that call
+# Bedrock; reuse langsmith-app SA (Pod Identity) like backend/queue. External
+# leaves chart-default SA (create: true) — no Bedrock evaluators there yet.
+aceBackend:
+  serviceAccount:
+    create: false
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+
+# =============================================================================
+# PLAYGROUND
+# =============================================================================
+# INTERNAL DIVERGENCE: Playground makes Bedrock calls (model providers) and
+# needs AWS credentials via Pod Identity. Point at langsmith-app SA which
+# already has the Pod Identity Association (BTI-1545 / BTI-1715).
+playground:
+  serviceAccount:
+    create: false
+    name: langsmith-app
+    automountServiceAccountToken: true
+  deployment:
+    labels:
+      owner: tdi-architecture
+      environment: prod
+
+# =============================================================================
+# ISTIO SIDECAR INJECTION
+# =============================================================================
+podAnnotations:
+  sidecar.istio.io/inject: "true"
+
+# =============================================================================
+# NODE AFFINITY (ARM64 GRAVITON)
+# =============================================================================
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations:
+  - key: kubernetes.io/arch
+    operator: Equal
+    value: arm64
+    effect: NoSchedule
+
+# =============================================================================
+# NEW 0.15.x SERVICES — DISABLED UNTIL SM KEYS PROVISIONED
+# =============================================================================
+# Insights, Polly, and Fleet are new in 0.15.x and enabled by default.
+# They require encryption keys in the langsmith-config secret that SRE
+# has not yet provisioned (insights_encryption_key, polly_encryption_key).
+# Disabled here to unblock the initial deploy. Re-enable once SM is populated.
+insights:
+  enabled: false
+
+polly:
+  enabled: false
+
+fleet:
+  enabled: false
+
+# =============================================================================
+# 0.16.x OPT-IN — KEEP DISABLED (DPE-564 / DPE-611)
+# =============================================================================
+# SmithDB / Engine / Sandboxes ship inert templates while enabled: false.
+# Chart defaults are already false; pin them so a default flip cannot deploy
+# them. Do not enable here — SmithDB is DPE-611 follow-up (PG 18 metastore,
+# NVMe NodePool, dedicated S3). Engine needs Sandboxes + beacon egress.
+smithdb:
+  enabled: false
+
+engine:
+  enabled: false
+
+sandboxes:
+  enabled: false

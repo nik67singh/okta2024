@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(PIP_CONFIG_FILE=/dev/null /Users/nikhil.singh/OKTA-WORKSPACE/ai-doc-chat/venv/bin/pip install:*)",
+      "Bash(rtk read *)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

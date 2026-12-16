@@ -1,0 +1,319 @@
+name: Run Agent Tests (Unified)
+
+# Single parameterized pipeline that can run any bot's tests
+# (smoke, openevals, performance) by passing inputs at dispatch time.
+#
+# Replaces per-agent workflow files with a single reusable workflow.
+# Existing openevals.yml and performance.yml remain as-is.
+#
+# ─── Bot / Test-Type matrix ──────────────────────────────────────────────────
+#
+#   Bot Name      | smoke                          | openevals                          | performance
+#   ──────────────┼────────────────────────────────┼────────────────────────────────────┼───────────────────────────────────
+#   external-cs   | bot_tests/external_cs/smoke/   | bot_tests/external_cs/openevals/   | bot_tests/external_cs/performance/
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  push:
+    branches:
+      - master
+      - framework-review
+  pull_request:
+    branches:
+      - master
+      - framework-review
+  workflow_dispatch:
+    inputs:
+      i_BOT_NAME:
+        type: choice
+        description: 'Bot / agent to test'
+        required: false
+        default: 'external-cs'
+        options:
+          - external-cs
+      i_TEST_TYPE:
+        type: choice
+        description: 'Type of tests to run'
+        required: false
+        default: 'smoke'
+        options:
+          - smoke
+          - openevals
+          - performance
+      i_TEST_ENV:
+        type: choice
+        description: 'Which environment to test'
+        required: false
+        default: 'DEV'
+        options:
+          - DEV
+          - UAT
+      i_SECRET_NAME_LOCATOR:
+        type: string
+        description: 'Which Secret Config To Use (AWS acct: okta-bt-ia-devprod-cicd)'
+        required: false
+        default: 'External_CS_DEV_Credentials'
+      i_TEST_REPORT_NAME:
+        type: string
+        description: 'Base name for the test report (leave blank to auto-generate from bot+type)'
+        required: false
+        default: ''
+      i_S3_REPORT_PATH:
+        type: string
+        description: 'Base S3 path for storing reports (leave blank to auto-generate from bot+type)'
+        required: false
+        default: ''
+
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  ECR_REPOSITORY: tdi-sdet-ia
+  SECRET_NAME_LOCATOR: ${{ github.event.inputs.i_SECRET_NAME_LOCATOR || 'External_CS_DEV_Credentials' }}
+  TEST_ENV: ${{ github.event.inputs.i_TEST_ENV || 'DEV' }}
+  S3_REPORT_BUCKET: tdi-ai-test-report-sample
+  CLOUDFRONT_SECRET_NAME: Test_Automation_Cloudfront
+  EVAL_WRITE_DB: false
+
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-test:
+    name: "${{ github.event.inputs.i_BOT_NAME || 'external-cs' }} / ${{ github.event.inputs.i_TEST_TYPE || 'smoke' }} / ${{ github.event.inputs.i_TEST_ENV || 'DEV' }} (${{ github.ref_name }})"
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+        id: setup-python
+
+      - name: Install uv (GitHub Actions)
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        working-directory: .
+        run: |
+          # Ensure uv is in PATH (for manual installation fallback in act)
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+          if [ -f requirements.txt ] && [ -s requirements.txt ]; then
+            # Use --system flag to install into the system Python (no venv needed)
+            uv pip install --system -r requirements.txt
+          else
+            echo "ℹ️  No requirements.txt or it's empty (this is OK)"
+          fi
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "✅ AWS CLI already installed"
+            aws --version
+          else
+            echo "📦 Installing AWS CLI..."
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS Config File
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+          echo "✅ AWS config file created from secret"
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Test AWS credentials
+        run: |
+          if [ -f ~/.aws/config ]; then
+            echo "Testing AWS credentials..."
+            aws sts get-caller-identity --profile ${{ env.AWS_PROFILE }} || echo "⚠️  AWS credentials test failed (this is OK for local testing)"
+          else
+            echo "⚠️  AWS config file not found (this is OK for local testing)"
+          fi
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Get Slack Channel ID from AWS Secret Manager
+        run: |
+          SLACK_CHANNEL_ID=$(aws secretsmanager get-secret-value --no-cli-pager --region ${{ env.AWS_REGION }} --profile ${{ env.AWS_PROFILE }} --secret-id "${{ env.SECRET_NAME_LOCATOR }}" --query SecretString --output text | python3 -c "import json, sys; print(json.load(sys.stdin).get('SLACK_CHANNEL_ID', ''))")
+
+          if [ -z "$SLACK_CHANNEL_ID" ]; then
+            echo "::error::SLACK_CHANNEL_ID not found in secret ${{ env.SECRET_NAME_LOCATOR }}. Aborting."
+            exit 1
+          fi
+
+          echo "SLACK_CHANNEL_ID=${SLACK_CHANNEL_ID}" >> $GITHUB_ENV
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Copy test.env to .env
+        run: cp config/.env.example config/.env
+
+      - name: Resolve test path and report metadata
+        id: resolve
+        run: |
+          BOT_NAME="${{ github.event.inputs.i_BOT_NAME || 'external-cs' }}"
+          TEST_TYPE="${{ github.event.inputs.i_TEST_TYPE || 'smoke' }}"
+
+          # ── Resolve pytest target path from bot + test type ──────────────
+          case "${BOT_NAME}__${TEST_TYPE}" in
+            external-cs__smoke)
+              TEST_PATH="tdi_ai_testing/smoke/test_basic_connectivity.py"
+              ;;
+            external-cs__openevals)
+              TEST_PATH="bot_tests/external_cs/openevals/test_eval_correctness.py"
+              ;;
+            external-cs__performance)
+              TEST_PATH="bot_tests/external_cs/performance/"
+              ;;
+            *)
+              echo "::error::No test path defined for bot='${BOT_NAME}' type='${TEST_TYPE}'. Add it to the case statement."
+              exit 1
+              ;;
+          esac
+
+          # ── Default S3 path and report name if not provided ──────────────
+          INPUT_S3_PATH="${{ github.event.inputs.i_S3_REPORT_PATH }}"
+          INPUT_REPORT_NAME="${{ github.event.inputs.i_TEST_REPORT_NAME }}"
+
+          S3_REPORT_PATH="${INPUT_S3_PATH:-${BOT_NAME}/${TEST_TYPE}/}"
+          TEST_REPORT_NAME="${INPUT_REPORT_NAME:-${BOT_NAME}_${TEST_TYPE}}"
+
+          echo "TEST_PATH=${TEST_PATH}"           >> $GITHUB_ENV
+          echo "S3_REPORT_PATH=${S3_REPORT_PATH}" >> $GITHUB_ENV
+          echo "TEST_REPORT_NAME=${TEST_REPORT_NAME}" >> $GITHUB_ENV
+
+          echo "Resolved:"
+          echo "  TEST_PATH=${TEST_PATH}"
+          echo "  S3_REPORT_PATH=${S3_REPORT_PATH}"
+          echo "  TEST_REPORT_NAME=${TEST_REPORT_NAME}"
+
+      - name: Set dynamic test report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "from datetime import datetime, timezone; now = datetime.now(timezone.utc); print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond / 1000):03d}Z')")"
+          REPORT_BASENAME="${TEST_REPORT_NAME}_${TEST_ENV}_${TEST_TIMESTAMP}"
+          REPORT_HTML="${REPORT_BASENAME}.html"
+          S3_RUN_PREFIX="${S3_REPORT_PATH}${TEST_ENV}/${TEST_TIMESTAMP}"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_BASENAME=${REPORT_BASENAME}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}"         >> $GITHUB_ENV
+          echo "S3_RUN_PREFIX=${S3_RUN_PREFIX}"     >> $GITHUB_ENV
+
+          echo "Using run prefix: ${S3_RUN_PREFIX}"
+          echo "Main report file: ${REPORT_HTML}"
+
+      - name: Test Runner
+        working-directory: .
+        shell: bash
+        run: |
+          RUN_DETAIL="Triggered by PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}. PR author: ${{ github.event.pull_request.user.login }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":info: Running ${TEST_REPORT_NAME} [${TEST_ENV}] on GitHub pipeline. ${RUN_URL} \n Details: ${RUN_DETAIL}"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message "${MESSAGE}"
+
+          mkdir -p reports
+          python -m pytest -v -s ${TEST_PATH} --html="reports/${REPORT_HTML}" \
+            2>&1 | tee reports/agent_test.log
+          echo "✅ Test execution completed. Report: reports/${REPORT_HTML}"
+
+      - name: Upload test reports to S3 and get CloudFront URL
+        if: always()
+        working-directory: .
+        run: |
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --base-path "${S3_REPORT_PATH}" \
+            --test-env "${TEST_ENV}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "${REPORT_HTML}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          REPORT_URL="$(python -c "import json, pathlib; path = pathlib.Path('reports/publish_result.json'); data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}; print(data.get('cloudfront_signed_url') or '')")"
+
+          echo "REPORT_URL=${REPORT_URL}" >> "$GITHUB_ENV"
+
+          {
+            echo "## Test Report — ${TEST_REPORT_NAME}"
+            echo ""
+            echo "- Bot: \`${{ github.event.inputs.i_BOT_NAME || 'external-cs' }}\`"
+            echo "- Test type: \`${{ github.event.inputs.i_TEST_TYPE || 'smoke' }}\`"
+            echo "- Environment: \`${TEST_ENV}\`"
+            echo "- S3 bucket: \`${S3_REPORT_BUCKET}\`"
+            echo "- S3 run prefix: \`${S3_RUN_PREFIX}\`"
+            echo "- Main report: \`${REPORT_HTML}\`"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "- CloudFront signed URL: ${REPORT_URL}"
+            else
+              echo "- CloudFront signed URL: _not generated_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send Slack Alert on Test Result
+        if: success()
+        run: |
+          RUN_DETAIL="Triggered by PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}. PR author: ${{ github.event.pull_request.user.login }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":greentick: ${TEST_TIMESTAMP} ${TEST_REPORT_NAME} Completed Successfully. <${REPORT_URL}|View your test report here>.\`\`\`TestName: ${TEST_REPORT_NAME} \nTestEnv: ${TEST_ENV} \nGH Run Details: ${RUN_DETAIL} ${RUN_URL}\`\`\`"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message "${MESSAGE}"
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        run: |
+          ANALYZE_ARGS=()
+          for p in ${TEST_PATH}; do
+            ANALYZE_ARGS+=(--test-files "$p")
+          done
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            --reports "reports/${REPORT_HTML}" \
+            --logs reports/agent_test.log \
+            "${ANALYZE_ARGS[@]}" \
+            --context "This is the ${TEST_REPORT_NAME} pytest run." \
+            --output-file reports/failure_analysis.txt
+          {
+            DELIM="ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            echo "FAILURE_ANALYSIS<<${DELIM}"
+            cat reports/failure_analysis.txt
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+        continue-on-error: true
+
+      - name: Send Slack Alert on Test Failure
+        if: failure()
+        run: |
+          RUN_DETAIL="Triggered by PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}. PR author: ${{ github.event.pull_request.user.login }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":error: ${TEST_TIMESTAMP} ${TEST_REPORT_NAME} Failed. <${REPORT_URL}|View your test report here>. \`\`\`TestName: ${TEST_REPORT_NAME} \nTestEnv: ${TEST_ENV} \nGH Run Details: ${RUN_DETAIL} ${RUN_URL}\`\`\`"
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

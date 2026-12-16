@@ -1,0 +1,13 @@
+[
+  {"query": "What is Okta Verify and how does it work?"},
+  {"query": "How do I set up multi-factor authentication?"},
+  {"query": "I'm locked out of my account, what should I do?"},
+  {"query": "How do I enroll a new device in Okta?"},
+  {"query": "What browsers does Okta support?"},
+  {"query": "How do I contact Okta support?"},
+  {"query": "Can I use Okta on a mobile device?"},
+  {"query": "What is single sign-on?"},
+  {"query": "How do I update my security question in Okta?"},
+  {"query": "Why is my Okta Verify push notification not working?"},
+  {"query": "How do I add a new application in Okta?"}
+]

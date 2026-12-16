@@ -1,0 +1,319 @@
+---
+# =============================================================================
+# NetworkPolicies: langchain namespace
+# =============================================================================
+# Required by the cluster's Kyverno `require-network-policy` admission policy
+# (every workload namespace must have at least one NetworkPolicy before pods
+# can schedule). Without these, the langsmith chart's StatefulSet/Deployment
+# admissions get rejected — observed 2026-06-01:
+#   resource StatefulSet/langchain/langsmith-clickhouse was blocked due to
+#   the following policies: require-network-policy ...
+#
+# Pod-to-pod traffic on this namespace stays inside the namespace; egress
+# scope is limited to the AWS-managed services LangSmith depends on:
+#   - Aurora PostgreSQL    (5432, IAM auth)
+#   - ElastiCache Valkey   (6379, TLS auth)
+#   - S3                   (443, blob storage for traces/artifacts)
+#   - AWS APIs / STS / SM  (443, Pod Identity IAM credentials + ESO syncs)
+#
+# Public ingress (UI / API) reaches the langsmith-frontend Service via
+# istio-ingress/agents-gateway — allowed below.
+# =============================================================================
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# Pods within langchain talk to each other (backend ↔ ClickHouse, queue ↔
+# backend, frontend ↔ backend, etc.). Without intra-namespace traffic the
+# chart's microservices can't reach each other.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: langchain
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: langchain
+
+---
+# Public traffic enters via istio-ingress/agents-gateway → Istio sidecar in
+# this namespace → langsmith-frontend / langsmith-backend. Allow ingress
+# from istio-ingress to all pods (frontend on 1980, backend on 1984, etc.
+# are all accepted; chart-side mTLS gates further auth).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-istio
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-ingress
+
+---
+# Product agent namespaces call LangSmith for trace ingestion + prompt pulls
+# (langsmith-backend:1984), and LangGraph for self-hosted runtime. Selector is
+# label-based — the product-namespace chart stamps `agents-platform: "true"`
+# on every product namespace, so onboarding a new product needs no edit here.
+# Mirrors external's `allow-ingress-from-ai-agents` (H4 selector) in
+# litellm-infra-external/k8s/base/apps/network-policies/netpol-langchain.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-product-agents
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              agents-platform: "true"
+
+---
+# Prometheus / kube-prometheus-stack scrapes `/metrics` on chart pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-monitoring
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+
+---
+# Kubelet runs liveness/readiness/startup probes from the node IP. Internal
+# workload-cluster VPCs use 172.27.0.0/16 (per SRE BTI-1545 BotttRocket
+# config); /16 is broad enough to cover dev/uat/prod since each cluster's
+# nodes live in its own VPC primary CIDR.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet-probes
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# AWS Pod Identity Agent — pods call 169.254.170.23:80 to fetch the IAM
+# role's session credentials (langsmith-app SA → ai-platform-internal-
+# LangSmithApp-{env} role). Required for S3 blob storage + IAM auth to
+# Aurora.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-pod-identity
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - port: 80
+          protocol: TCP
+
+---
+# Egress to anything on TCP 443. Covers:
+#   - S3 (s3.us-west-2.amazonaws.com)              blob storage
+#   - SM (secretsmanager.us-west-2.amazonaws.com)  ESO + IAM auth fallback
+#   - STS (sts.us-west-2.amazonaws.com)            Pod Identity → token
+#   - RDS-IAM token endpoint                       lc_database IAM auth
+# Could be tightened to specific CIDRs (VPC endpoints) if/when SRE adds
+# them, but with NAT egress today this is the practical scope.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+
+---
+# Egress to Aurora PostgreSQL. Cluster endpoint resolves via DNS to a VPC
+# IP — leaving the destination wildcard since the IP isn't stable.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-postgres
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+
+---
+# Egress to ElastiCache Valkey. TLS-enabled (`rediss://`); auth token
+# from SM. DB index 3 = LangSmith, DB index 4 = ai-agents (separate
+# logical DB on the shared cluster).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-redis
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 6379
+          protocol: TCP
+
+---
+# Egress to ClickHouse on its native port. Embedded chart StatefulSet
+# (langsmith-clickhouse) runs in this namespace, so technically covered
+# by allow-intra-namespace already — this policy is here for the future
+# case of pointing langsmith at a managed ClickHouse outside the cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-clickhouse
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 8123        # HTTP API
+          protocol: TCP
+        - port: 9000        # native protocol
+          protocol: TCP
+
+---
+# Egress to istiod for sidecar bootstrap. The langchain namespace has
+# `istio-injection: enabled`, so every pod gets an istio-proxy sidecar
+# (in initContainers when holdApplicationUntilProxyStarts is true) that
+# must reach istiod in istio-system to receive its xDS config + workload
+# certs. Without this, the sidecar's startup probe fails with
+# `connection refused` (Istio can't connect to its control plane), the
+# init container never goes Ready, and any sidecar-injected pod stays
+# Init:N/M forever — including the chart's migration Jobs.
+#
+# Ports per Istio's required-traffic doc:
+#   15012 = XDS + cert distribution (TLS, primary)
+#   15010 = XDS plaintext (legacy fallback; some installs disable)
+#   15014 = Pilot monitoring / metrics
+#   15017 = sidecar-injector webhook (admission-time, but istiod runs it)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-istiod
+  namespace: langchain
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/part-of: langchain-platform
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+      ports:
+        - port: 15012
+          protocol: TCP
+        - port: 15010
+          protocol: TCP
+        - port: 15014
+          protocol: TCP
+        - port: 15017
+          protocol: TCP

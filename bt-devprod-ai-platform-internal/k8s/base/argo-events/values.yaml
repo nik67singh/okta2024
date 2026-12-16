@@ -1,0 +1,85 @@
+---
+# =============================================================================
+# ARGO EVENTS HELM VALUES (tooling cluster, all products)
+# =============================================================================
+# Helm chart: argo/argo-events  (version pin: helm-versions.yaml)
+# ArtifactHub: https://artifacthub.io/packages/helm/argo/argo-events
+#
+# Deploy with:
+#   helm upgrade --install argo-events argo/argo-events \
+#     --namespace argo-events \
+#     --values k8s/base/argo-events/values.yaml \
+#     --version 2.4.27 --wait --timeout 5m
+#
+# Multi-product: this install is product-agnostic. The shared JetStream
+# EventBus (k8s/base/argo-events/eventbus.yaml) carries every product's
+# webhook traffic. Per-product EventSources + Sensors land in TICKET-07.
+#
+# Tolerations + nodeSelector below assume the tooling cluster has nodes tainted
+# `platform=true:NoSchedule` and labeled `workload-type: platform`. If those
+# nodes don't yet exist, the controller pod will sit in Pending — strip these
+# blocks for the initial install or coordinate with SRE on node provisioning.
+# =============================================================================
+
+# =============================================================================
+# CONTROLLER
+# =============================================================================
+controller:
+  replicas: 1
+
+  # Internal tooling cluster's `platform` Karpenter NodePool taints nodes with
+  # key=platform (no value) and labels them workload-type=platform. Use Exists
+  # to tolerate any value (or none) on the platform key.
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+
+  nodeSelector:
+    workload-type: platform
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 8737
+    fsGroup: 8737
+
+  # Grafana Cloud annotation autodiscovery (k8s-monitoring chart picks up the
+  # k8s.grafana.com/* annotations and scrapes /metrics:7777 for the controller).
+  podAnnotations:
+    k8s.grafana.com/scrape: "true"
+    k8s.grafana.com/metrics.portNumber: "7777"
+    k8s.grafana.com/metrics.path: "/metrics"
+
+  metrics:
+    enabled: true
+    port: 7777
+    path: /metrics
+
+# =============================================================================
+# CRDS
+# =============================================================================
+crds:
+  install: true
+  keep: true
+
+# =============================================================================
+# GLOBAL
+# =============================================================================
+global:
+  image:
+    pullPolicy: IfNotPresent
+
+# =============================================================================
+# POD LABELS
+# =============================================================================
+podLabels:
+  owner: tdi-devprod
+  environment: tooling

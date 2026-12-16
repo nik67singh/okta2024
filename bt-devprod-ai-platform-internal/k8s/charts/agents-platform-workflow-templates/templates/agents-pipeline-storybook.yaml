@@ -1,0 +1,967 @@
+---
+# ClusterWorkflowTemplate: agents-pipeline-storybook
+# Triggered by okta-one-storybook-deploy / -destroy Sensors.
+#
+# Entrypoints:
+#   deploy  — clone + generate-github-token (parallel) → check-enabled
+#             (storybook.enabled + watchPaths, via PR changed-files API) →
+#             kaniko build (linux/arm64 — matches this cluster's
+#             Bottlerocket arm64 nodes) → helm upgrade --install → upsert
+#             PR comment with preview URL
+#   destroy — helm uninstall → ECR cleanup → delete PR comment
+#
+# URL pattern: https://storybook-pr-{N}.dev.atko.ai
+#
+# Prerequisites (BTSRE-4147 — SRE delivery, merged):
+#   - ECR repos okta-one/storybook-preview + okta-one/storybook-preview-cache
+#     in account 814562774165 (bt-sre-platform-service-catalog#29)
+#   - IAM role okta-one-StorybookAutomation-dev, cross-account-assumable only
+#     by the tooling account's ai-platform-internal-argo-workflows-tooling
+#     role (the identity backing this template's argo-workflows-sa Pods).
+#     Trust policy requires --external-id okta-one-storybook-pipeline on
+#     every sts:AssumeRole call (see automation-role-external-id parameter).
+#   - K8s Role/RoleBinding for the okta-one-storybook-automation group,
+#     scoped to the okta-one-storybook namespace (bt-sre-platform-pipeline#46)
+#     — namespace + its NetworkPolicy must exist first (DPE-625).
+#   - ECR push for okta-one/* rides existing product ECR access — no
+#     separate role assumption needed for the kaniko step.
+#   - DNS wildcard *.dev.atko.ai / ACM / agents-gateway already cover
+#     storybook-pr-*.dev.atko.ai — no SRE Terraform change was needed.
+#
+# v1 scope — okta-one only, despite the products-driven Sensor shape:
+# fires on all okta-one PR events; skips at runtime if cicd/ci.yaml lacks
+# storybook.enabled: true, or if set but none of the PR's changed files
+# fall under storybook.watchPaths. Only `enabled` and `watchPaths` are
+# read from ci.yaml today — the documented optional overrides
+# (dockerfile, ecrRepo, hostPattern, resources) are NOT yet consumed;
+# this template hardcodes okta-one's IAM role, ECR repos, namespace, and
+# domain (see arguments below). A second product setting
+# storybook.sensorEnabled: true would build/deploy/delete against these
+# same okta-one resources — do not enable for another product without
+# threading per-product infra values through first.
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: agents-pipeline-storybook
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: dev
+
+  # EFS-backed workspace — shared between clone and kaniko steps.
+  volumeClaimTemplates:
+    - metadata:
+        name: workspace
+      spec:
+        accessModes: [ReadWriteMany]
+        storageClassName: {{ .Values.workspaceVolume.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.workspaceVolume.storageRequest }}
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  arguments:
+    parameters:
+      - name: pr-number
+      - name: revision
+      - name: branch
+      - name: product
+        value: okta-one
+      - name: repo-url
+        value: https://github.com/atko-bt/okta-one.git
+      - name: repo
+        value: atko-bt/okta-one
+      # Sub-product path: empty for repo-root products, non-empty for
+      # sub-products that share a repo with their parent (products.yaml
+      # `path:` field). When set, ci.yaml lives at <ci-path>/cicd/ci.yaml
+      # — same convention as agents-pipeline-deploy / agents-pipeline-pr.
+      - name: ci-path
+        value: ""
+      - name: dev-account
+        value: "814562774165"
+      - name: region
+        value: us-west-2
+      - name: cluster-name
+        value: platform-pipeline-eks-cluster-dev
+      # IAM role (BTSRE-4147): grants ECR push to okta-one/storybook-preview,
+      # eks:DescribeCluster on platform-pipeline-eks-cluster-dev, and
+      # helm RBAC in okta-one-storybook namespace. Trust policy requires this
+      # ExternalId on every sts:AssumeRole call (SRE-assigned, BTSRE-4147).
+      - name: automation-role
+        value: "arn:aws:iam::814562774165:role/okta-one-StorybookAutomation-dev"
+      - name: automation-role-external-id
+        value: okta-one-storybook-pipeline
+      - name: storybook-ecr-repo
+        value: okta-one/storybook-preview
+      - name: kaniko-cache-repo
+        value: okta-one/storybook-preview-cache
+      - name: storybook-domain
+        value: dev.atko.ai
+      - name: platform-repo-url
+        value: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      - name: platform-repo-branch
+        value: {{ .Values.platformRepo.branch | quote }}
+      - name: workflow-base-url
+        value: {{ .Values.workflowsUiBase }}/workflows/argo-workflows
+
+  # One lock per (product, pr-number) pair: serializes concurrent deploy/
+  # destroy triggers for the same PR (e.g., two rapid pushes, or a push
+  # racing a close), scoped per product so two products on different repos
+  # sharing the same PR number don't share one lock — mirrors
+  # okta-one-pipeline-sandbox's identical mutex pattern.
+  synchronization:
+    mutexes:
+      - name: "{{ `{{workflow.parameters.product}}` }}-storybook-pr-{{ `{{workflow.parameters.pr-number}}` }}"
+
+  activeDeadlineSeconds: 1800
+
+  templates:
+
+    # =========================================================================
+    # deploy entrypoint
+    # =========================================================================
+    - name: deploy
+      dag:
+        tasks:
+          - name: clone
+            templateRef:
+              name: github-clone
+              template: clone
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repo-url
+                  value: "{{ `{{workflow.parameters.repo-url}}` }}"
+                - name: revision
+                  value: "{{ `{{workflow.parameters.revision}}` }}"
+
+          # Runs in parallel with clone — needed by check-storybook (PR
+          # changed-files lookup) and both comment steps.
+          - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"pull_requests":"write"}'
+
+          # helm-deploy clones the platform chart repo, which is not the PR
+          # repo. A token scoped only to the product repo cannot git-clone it.
+          - name: generate-platform-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.platform-repo-url}}` }}'
+                - name: permissions
+                  value: '{"contents":"read"}'
+
+          - name: check-storybook
+            depends: "clone.Succeeded && generate-github-token.Succeeded"
+            template: check-storybook-enabled
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}"
+
+          - name: kaniko-build
+            depends: "check-storybook.Succeeded"
+            when: "\"{{ `{{tasks.check-storybook.outputs.parameters.skip}}` }}\" == \"false\""
+            template: kaniko-build-storybook
+
+          - name: helm-deploy
+            depends: "kaniko-build.Succeeded && generate-platform-token.Succeeded"
+            template: helm-deploy-storybook
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{tasks.generate-platform-token.outputs.parameters.github-token}}` }}"
+
+          - name: github-comment-ready
+            depends: "helm-deploy.Succeeded"
+            template: github-comment-upsert-steps
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}"
+                - name: message
+                  value: |
+                    <!-- storybook-preview -->
+                    **Storybook preview:** https://storybook-pr-{{ `{{workflow.parameters.pr-number}}` }}.{{ `{{workflow.parameters.storybook-domain}}` }}
+
+                    > Built from `{{ `{{workflow.parameters.revision}}` }}` — [view workflow]({{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }}) _(VPN required)_
+
+          - name: github-comment-failure
+            # generate-github-token.Succeeded is required, not just implied:
+            # this task consumes its output parameter, and clone runs in
+            # parallel with token generation — a fast clone failure could
+            # otherwise make this task eligible before the token exists.
+            # If token generation itself fails, no comment can be posted
+            # regardless, so this task simply never fires in that case.
+            depends: >-
+              generate-github-token.Succeeded &&
+              (
+                (clone.Failed || clone.Errored) ||
+                (check-storybook.Failed || check-storybook.Errored) ||
+                (kaniko-build.Failed || kaniko-build.Errored) ||
+                (generate-platform-token.Failed || generate-platform-token.Errored) ||
+                (helm-deploy.Failed || helm-deploy.Errored)
+              )
+            template: github-comment-upsert-steps
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}"
+                - name: message
+                  value: |
+                    <!-- storybook-preview -->
+                    ❌ **Storybook build failed** for PR #{{ `{{workflow.parameters.pr-number}}` }}
+
+                    [View workflow logs]({{ `{{workflow.parameters.workflow-base-url}}` }}/{{ `{{workflow.name}}` }}) — push a new commit to retry.
+
+    # =========================================================================
+    # destroy entrypoint
+    # =========================================================================
+    - name: destroy
+      dag:
+        tasks:
+          - name: helm-destroy
+            template: helm-destroy-storybook
+
+          - name: ecr-cleanup
+            depends: "helm-destroy"
+            template: ecr-cleanup-storybook
+
+          - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"pull_requests":"write"}'
+
+          - name: github-comment-delete
+            depends: "helm-destroy && generate-github-token.Succeeded"
+            template: github-comment-delete-steps
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}"
+
+    # =========================================================================
+    # check-storybook-enabled
+    # Reads cicd/ci.yaml from the cloned repo and outputs skip=true when:
+    #   - storybook.enabled is absent or false, OR
+    #   - storybook.watchPaths is set and none of the PR's changed files
+    #     (GitHub Pulls Files API, paginated) start with any watched prefix.
+    # An absent/empty watchPaths list means "no path restriction" — matches
+    # every PR, same as ci-path-less products in agents-pipeline-pr-router.
+    # Changed-files lookup fails open (treat as matched) on API error, same
+    # rationale as agents-pipeline-pr-router: a real PR should still get a
+    # preview attempt rather than silently no-op on a transient GitHub error.
+    # Idempotent — safe to re-run.
+    # =========================================================================
+    - name: check-storybook-enabled
+      inputs:
+        parameters:
+          - name: github-token
+      outputs:
+        parameters:
+          - name: skip
+            valueFrom:
+              path: /tmp/skip
+      retryStrategy:
+        limit: 1
+        # OnFailure, not OnError: every failure mode in this task's script
+        # is a nonzero exit from the main container (application-level),
+        # which Argo classifies as "Failed" — OnError only covers
+        # controller/init/wait-container errors and would never fire here.
+        retryPolicy: OnFailure
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            echo -n "true" > /tmp/skip
+
+            # Sub-product path — same convention as agents-pipeline-deploy /
+            # agents-pipeline-pr: empty for repo-root products, "<ci-path>/"
+            # prefix for sub-products sharing a repo with their parent.
+            CI_PATH="{{ `{{workflow.parameters.ci-path}}` }}"
+            CI_PATH="${CI_PATH%/}"
+            CI_PREFIX=""
+            if [ -n "$CI_PATH" ]; then
+              CI_PREFIX="${CI_PATH}/"
+              echo "Sub-product path: $CI_PATH"
+            fi
+            CI_YAML="/workspace/repo/${CI_PREFIX}cicd/ci.yaml"
+
+            if [ ! -f "$CI_YAML" ]; then
+              echo "${CI_PREFIX}cicd/ci.yaml not found in repo — storybook disabled"
+              exit 0
+            fi
+
+            # No swallowing here: a malformed ci.yaml (bad YAML, wrong types)
+            # must fail this task loudly, not silently resolve to "disabled"
+            # — that would mask real config errors as a successful no-op.
+            # `enabled is True` (strict identity, not truthiness) ensures a
+            # YAML string like enabled: "false" is rejected rather than
+            # treated as enabled (Python truthy-checks any non-empty string).
+            PARSE_OUT=$(python3 -c "
+            import sys, yaml
+            with open('$CI_YAML') as f:
+                cfg = yaml.safe_load(f)
+            sb = cfg.get('storybook', {}) if cfg else {}
+            enabled_raw = sb.get('enabled', False)
+            if not isinstance(enabled_raw, bool):
+                print(f'ERROR: storybook.enabled must be a YAML boolean, got {enabled_raw!r}', file=sys.stderr)
+                sys.exit(1)
+            enabled = 'true' if enabled_raw is True else 'false'
+            watch_paths = sb.get('watchPaths', []) or []
+            if not isinstance(watch_paths, list):
+                print(f'ERROR: storybook.watchPaths must be a YAML list, got {watch_paths!r}', file=sys.stderr)
+                sys.exit(1)
+            paths = ','.join(watch_paths)
+            print(enabled, paths or '-')
+            ") || { echo "ERROR: failed to parse ${CI_PREFIX}cicd/ci.yaml"; exit 1; }
+            read -r ENABLED WATCH_PATHS <<< "$PARSE_OUT"
+
+            if [ "$ENABLED" != "true" ]; then
+              echo "storybook.enabled not set or false — skipping"
+              exit 0
+            fi
+            echo "storybook.enabled=true"
+
+            if [ "$WATCH_PATHS" = "-" ]; then
+              echo "storybook.watchPaths not set — no path restriction, proceeding"
+              echo -n "false" > /tmp/skip
+              exit 0
+            fi
+            echo "storybook.watchPaths=${WATCH_PATHS}"
+
+            # Paginated GitHub Pulls Files API, mirroring
+            # agents-pipeline-pr-router's detect-products-touched: retry
+            # transient errors, then fail-open (proceed) rather than
+            # silently skip a real PR.
+            CHANGED=""
+            PAGE=1
+            FAIL_OPEN=0
+            HEADERS=$(mktemp); BODY=$(mktemp)
+            trap 'rm -f "$HEADERS" "$BODY"' EXIT
+            while true; do
+              URL="https://api.github.com/repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100&page=${PAGE}"
+              HTTP_CODE=$(curl -sS --max-time 60 --connect-timeout 15 \
+                -o "$BODY" -D "$HEADERS" -w "%{http_code}" \
+                -H "Authorization: token ${TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "$URL") || { echo "WARNING: curl failed fetching PR files — fail-open"; FAIL_OPEN=1; break; }
+              if [ "$HTTP_CODE" != "200" ]; then
+                echo "WARNING: GitHub pulls files HTTP ${HTTP_CODE} — fail-open"
+                FAIL_OPEN=1
+                break
+              fi
+              COUNT=$(jq 'length' "$BODY")
+              [ "$COUNT" = "0" ] && break
+              CHANGED="${CHANGED}$(jq -r '.[].filename' "$BODY")"$'\n'
+              grep -qiE 'rel="next"' "$HEADERS" || break
+              PAGE=$((PAGE + 1))
+              if [ "$PAGE" -gt 30 ]; then
+                echo "WARNING: hit 3000-file pagination cap — fail-open"
+                FAIL_OPEN=1
+                break
+              fi
+            done
+
+            if [ "$FAIL_OPEN" = "1" ]; then
+              echo "proceeding without path filter (fail-open)"
+              echo -n "false" > /tmp/skip
+              exit 0
+            fi
+
+            echo "changed files:"; echo "$CHANGED"
+            MATCHED=false
+            IFS=',' read -ra PATHS <<< "$WATCH_PATHS"
+            # Bash glob prefix match, not grep/regex — watch paths (e.g.
+            # ".storybook/") must match literally; "." in a regex would
+            # match any character and false-positive on unrelated paths.
+            # watchPaths in ci.yaml are relative to the product root, but
+            # $CHANGED filenames are repo-root-relative — apply the same
+            # CI_PREFIX used to locate ci.yaml above.
+            while IFS= read -r changed_file; do
+              [ -z "$changed_file" ] && continue
+              for watch_path in "${PATHS[@]}"; do
+                if [[ "$changed_file" == "${CI_PREFIX}${watch_path}"* ]]; then
+                  echo "change detected in watched path: ${CI_PREFIX}${watch_path} (${changed_file})"
+                  MATCHED=true
+                  break 2
+                fi
+              done
+            done <<< "$CHANGED"
+
+            if [ "$MATCHED" = "true" ]; then
+              echo -n "false" > /tmp/skip
+            else
+              echo "no changed file matched watchPaths — skipping"
+            fi
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+
+    # =========================================================================
+    # kaniko-build-storybook
+    # Builds frontend/Dockerfile.storybook targeting linux/arm64 -- this
+    # cluster's EKS nodes are Bottlerocket arm64 (CLAUDE.md), and the
+    # storybook-preview chart's own nodeSelector requires
+    # kubernetes.io/arch: arm64 on the ai-agents pool, same as every other
+    # workload chart in this repo (ai-agent/next-app/mcp-server/worker).
+    # An amd64 image would fail to run on that node. Tag pattern:
+    # storybook-pr-{N}-{sha_short}. Skips if tag already exists (idempotent).
+    # =========================================================================
+    - name: kaniko-build-storybook
+      retryStrategy:
+        limit: 1
+        # OnFailure, not OnError: every failure mode in this task's script
+        # is a nonzero exit from the main container (application-level),
+        # which Argo classifies as "Failed" — OnError only covers
+        # controller/init/wait-container errors and would never fire here.
+        retryPolicy: OnFailure
+      container:
+        image: {{ .Values.argoCi.image }}
+        workingDir: /workspace/repo
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            ECR_REGISTRY="{{ .Values.ecrRegistry.nonprod }}"
+            ECR_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            ECR_REPO="{{ `{{workflow.parameters.storybook-ecr-repo}}` }}"
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            SHA="{{ `{{workflow.parameters.revision}}` }}"
+            SHA_SHORT="${SHA:0:8}"
+            TAG="storybook-pr-${PR_NUMBER}-${SHA_SHORT}"
+            DEST="${ECR_REGISTRY}/${ECR_REPO}:${TAG}"
+            DOCKERFILE="frontend/Dockerfile.storybook"
+            CONTEXT="dir:///workspace/repo"
+
+            # ------------------------------------------------------------------
+            # 1. Skip if target tag already exists (idempotent on retries)
+            # ------------------------------------------------------------------
+            echo "Checking if $TAG already exists in ECR..."
+            EXISTING=$(aws ecr describe-images \
+              --registry-id "$ECR_ACCOUNT" \
+              --repository-name "$ECR_REPO" \
+              --image-ids imageTag="$TAG" \
+              --region "$REGION" \
+              --query 'imageDetails[0].imageDigest' \
+              --output text 2>/dev/null || echo "")
+            if [ -n "$EXISTING" ] && [ "$EXISTING" != "None" ]; then
+              echo "✓ $TAG already exists in ECR — skipping build"
+              exit 0
+            fi
+
+            # ------------------------------------------------------------------
+            # 2. Full kaniko build + push (linux/arm64 -- matches the
+            #    ai-agents pool's Bottlerocket arm64 nodes)
+            # ------------------------------------------------------------------
+            echo "Building $DEST"
+            push_out=$(/usr/local/bin/kaniko \
+              --dockerfile="$DOCKERFILE" \
+              --context="$CONTEXT" \
+              --destination="$DEST" \
+              --custom-platform=linux/arm64 \
+              --cache=true \
+              --cache-repo="${ECR_REGISTRY}/{{ `{{workflow.parameters.kaniko-cache-repo}}` }}" \
+              --cache-ttl=24h 2>&1) && rc=0 || rc=$?
+            echo "$push_out"
+            if [ $rc -ne 0 ]; then
+              case "$push_out" in
+                *TAG_INVALID*|*"already exists"*immutable*)
+                  echo "Tag $TAG already exists in ECR — treating as success." ;;
+                *)
+                  exit $rc ;;
+              esac
+            fi
+            echo "✓ Pushed $DEST"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        securityContext:
+          capabilities:
+            add: [SYS_ADMIN]
+        # Same class of snapshot as Studio web. Request equals the 16Gi
+        # limit so this pod cannot land on a c7g.2xlarge. Needs a 4xlarge.
+        resources:
+          requests:
+            cpu: 1000m
+            memory: 16Gi
+            ephemeral-storage: 8Gi
+          limits:
+            cpu: 2000m
+            memory: 16Gi
+            ephemeral-storage: 16Gi
+
+    # =========================================================================
+    # helm-deploy-storybook
+    # Assumes StorybookAutomation role → gets dev cluster kubeconfig →
+    # clones platform repo for the chart → helm upgrade --install.
+    # =========================================================================
+    - name: helm-deploy-storybook
+      inputs:
+        parameters:
+          - name: github-token
+      retryStrategy:
+        limit: 2
+        # OnFailure, not OnError: every failure mode in this task's script
+        # is a nonzero exit from the main container (application-level),
+        # which Argo classifies as "Failed" — OnError only covers
+        # controller/init/wait-container errors and would never fire here.
+        retryPolicy: OnFailure
+        backoff:
+          duration: 15s
+          factor: 1
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            SHA="{{ `{{workflow.parameters.revision}}` }}"
+            SHA_SHORT="${SHA:0:8}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            EXTERNAL_ID="{{ `{{workflow.parameters.automation-role-external-id}}` }}"
+            ECR_REGISTRY="{{ .Values.ecrRegistry.nonprod }}"
+            ECR_REPO="{{ `{{workflow.parameters.storybook-ecr-repo}}` }}"
+            DOMAIN="{{ `{{workflow.parameters.storybook-domain}}` }}"
+            PLATFORM_REPO="{{ `{{workflow.parameters.platform-repo-url}}` }}"
+            PLATFORM_BRANCH="{{ `{{workflow.parameters.platform-repo-branch}}` }}"
+            # export required — the credential.helper below runs as a
+            # separate process via `sh -c`, which only inherits exported
+            # variables. Without export, the helper sees an empty
+            # GITHUB_TOKEN and the clone fails with an empty password.
+            export GITHUB_TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+
+            RELEASE_NAME="storybook-pr-${PR_NUMBER}"
+            IMAGE_TAG="storybook-pr-${PR_NUMBER}-${SHA_SHORT}"
+            INGRESS_HOST="${RELEASE_NAME}.${DOMAIN}"
+
+            echo "=== Storybook helm deploy: $RELEASE_NAME ==="
+            echo "  image: ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
+            echo "  host:  https://${INGRESS_HOST}"
+
+            # Assume StorybookAutomation role in dev account
+            session_name="storybook-deploy-pr-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id "$EXTERNAL_ID" \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            # Get dev cluster kubeconfig
+            aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+            # Clone platform repo (shallow) to get the storybook-preview Helm
+            # chart. The token is generate-platform-token: contents:read on
+            # this repo only. The PR comment token cannot clone it. git's
+            # credential helper keeps the token out of argv; set -x is not
+            # enabled so it won't land in step logs either.
+            git config --global credential.helper '!f() { echo "username=x-access-token"; echo "password=${GITHUB_TOKEN}"; }; f'
+            git clone --depth=1 --branch "$PLATFORM_BRANCH" "$PLATFORM_REPO" /tmp/platform
+            CHART_PATH="/tmp/platform/k8s/charts/storybook-preview"
+
+            # Deploy (idempotent — upgrade-or-install)
+            helm upgrade --install "$RELEASE_NAME" "$CHART_PATH" \
+              --namespace okta-one-storybook \
+              --create-namespace=false \
+              --set "name=${RELEASE_NAME}" \
+              --set "image.repository=${ECR_REGISTRY}/${ECR_REPO}" \
+              --set "image.tag=${IMAGE_TAG}" \
+              --set "ingress.host=${INGRESS_HOST}" \
+              --wait \
+              --timeout 5m
+            echo "✓ Helm release $RELEASE_NAME deployed in okta-one-storybook"
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+
+    # =========================================================================
+    # helm-destroy-storybook
+    # Assumes StorybookAutomation role → helm uninstall (ignore-not-found).
+    # =========================================================================
+    - name: helm-destroy-storybook
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            EXTERNAL_ID="{{ `{{workflow.parameters.automation-role-external-id}}` }}"
+
+            RELEASE_NAME="storybook-pr-${PR_NUMBER}"
+            echo "=== Storybook helm destroy: $RELEASE_NAME ==="
+
+            session_name="storybook-destroy-pr-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id "$EXTERNAL_ID" \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+            # Distinguish "release not found" (safe to treat as already
+            # cleaned up) from any other helm status error (API/auth/RBAC
+            # blip) — the latter must fail loudly, not be reported as
+            # success, or the release silently leaks.
+            status_out=$(helm status "$RELEASE_NAME" --namespace okta-one-storybook 2>&1) && status_rc=0 || status_rc=$?
+            if [ $status_rc -eq 0 ]; then
+              helm uninstall "$RELEASE_NAME" --namespace okta-one-storybook --wait --timeout 3m
+              echo "✓ Helm release $RELEASE_NAME uninstalled"
+            elif echo "$status_out" | grep -qi "release: not found"; then
+              echo "✓ Helm release $RELEASE_NAME not found — already cleaned up"
+            else
+              echo "ERROR: helm status failed for $RELEASE_NAME (not a not-found error):"
+              echo "$status_out"
+              exit 1
+            fi
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    # =========================================================================
+    # ecr-cleanup-storybook
+    # Deletes all storybook-pr-{N}-* images from the storybook-preview ECR
+    # repo after PR close.
+    # =========================================================================
+    - name: ecr-cleanup-storybook
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REGION="{{ `{{workflow.parameters.region}}` }}"
+            ECR_ACCOUNT="{{ `{{workflow.parameters.dev-account}}` }}"
+            AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+            EXTERNAL_ID="{{ `{{workflow.parameters.automation-role-external-id}}` }}"
+            ECR_REPO="{{ `{{workflow.parameters.storybook-ecr-repo}}` }}"
+            TAG_PREFIX="storybook-pr-${PR_NUMBER}-"
+
+            echo "=== ECR cleanup: ${ECR_REPO} tags ${TAG_PREFIX}* ==="
+
+            session_name="storybook-ecr-cleanup-${PR_NUMBER}"
+            resp=$(aws sts assume-role \
+              --role-arn "$AUTOMATION_ROLE" \
+              --role-session-name "$session_name" \
+              --external-id "$EXTERNAL_ID" \
+              --duration-seconds 900)
+            export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+            export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+            export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+            # Any AWS API error here (throttling, auth blip) must not be
+            # mistaken for "genuinely no images" — that would silently leak
+            # images forever. Only a real empty result is "nothing to delete."
+            IMAGE_IDS=$(aws ecr list-images \
+              --repository-name "$ECR_REPO" \
+              --registry-id "$ECR_ACCOUNT" \
+              --region "$REGION" \
+              --filter tagStatus=TAGGED \
+              --query "imageIds[?starts_with(imageTag, '${TAG_PREFIX}')]" \
+              --output json) || { echo "ERROR: aws ecr list-images failed for $ECR_REPO"; exit 1; }
+
+            COUNT=$(echo "$IMAGE_IDS" | jq 'length')
+            if [ "$COUNT" = "0" ]; then
+              echo "✓ No storybook images found for PR #$PR_NUMBER — nothing to delete"
+              exit 0
+            fi
+
+            echo "  Deleting $COUNT image(s)..."
+            # BatchDeleteImage accepts at most 100 image IDs per call —
+            # chunk so a PR with >100 pushed tags doesn't fail cleanup
+            # entirely.
+            TOTAL_FAILURES=0
+            NUM_CHUNKS=$(( (COUNT + 99) / 100 ))
+            for ((i = 0; i < NUM_CHUNKS; i++)); do
+              CHUNK=$(echo "$IMAGE_IDS" | jq ".[$((i * 100)):$((i * 100 + 100))]")
+              DELETE_OUT=$(aws ecr batch-delete-image \
+                --repository-name "$ECR_REPO" \
+                --registry-id "$ECR_ACCOUNT" \
+                --region "$REGION" \
+                --image-ids "$CHUNK" \
+                --output json) || { echo "ERROR: aws ecr batch-delete-image failed for $ECR_REPO (chunk $((i + 1))/$NUM_CHUNKS)"; exit 1; }
+
+              CHUNK_FAILURES=$(echo "$DELETE_OUT" | jq '.failures | length')
+              if [ "$CHUNK_FAILURES" != "0" ]; then
+                echo "$DELETE_OUT" | jq -r '.failures[] | "  FAILED: \(.imageId.imageTag) — \(.failureReason)"'
+                TOTAL_FAILURES=$((TOTAL_FAILURES + CHUNK_FAILURES))
+              fi
+            done
+
+            if [ "$TOTAL_FAILURES" != "0" ]; then
+              echo "ERROR: $TOTAL_FAILURES image(s) failed to delete for PR #$PR_NUMBER"
+              exit 1
+            fi
+            echo "✓ ECR cleanup complete for PR #$PR_NUMBER"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+    - name: github-comment-upsert-steps
+      inputs:
+        parameters:
+          - name: github-token
+          - name: message
+      steps:
+        - - name: upsert
+            template: github-comment-upsert
+            continueOn:
+              failed: true
+              error: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{inputs.parameters.github-token}}` }}"
+                - name: message
+                  value: "{{ `{{inputs.parameters.message}}` }}"
+
+    - name: github-comment-delete-steps
+      inputs:
+        parameters:
+          - name: github-token
+      steps:
+        - - name: delete
+            template: github-comment-delete-storybook
+            continueOn:
+              failed: true
+              error: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: "{{ `{{inputs.parameters.github-token}}` }}"
+
+    # =========================================================================
+    # github-comment-upsert
+    # Posts or updates the storybook preview comment on the PR. Uses the
+    # <!-- storybook-preview --> HTML marker to find and overwrite existing
+    # comments so each deploy/failure produces one comment, not N.
+    # =========================================================================
+    - name: github-comment-upsert
+      inputs:
+        parameters:
+          - name: github-token
+          - name: message
+      retryStrategy:
+        limit: 2
+        # OnFailure, not OnError: every failure mode in this task's script
+        # is a nonzero exit from the main container (application-level),
+        # which Argo classifies as "Failed" — OnError only covers
+        # controller/init/wait-container errors and would never fire here.
+        retryPolicy: OnFailure
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            MESSAGE='{{ `{{inputs.parameters.message}}` }}'
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            MARKER="<!-- storybook-preview -->"
+
+            # Look for an existing storybook-preview comment to update.
+            # Restrict to comments authored by this GitHub App (user.type ==
+            # "Bot") — the marker is plain text, so a PR author could
+            # otherwise include it in their own comment; matching on it alone
+            # would make us try to PATCH a comment we don't own (403) and
+            # never publish the real preview URL.
+            PAGE=1
+            EXISTING_ID=""
+            while [ $PAGE -le 10 ]; do
+              COMMENTS=$(curl -sS --max-time 30 \
+                -H "Authorization: token $TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/issues/$PR_NUMBER/comments?per_page=50&page=$PAGE")
+              FOUND=$(echo "$COMMENTS" | jq -r --arg marker "$MARKER" \
+                '.[] | select(.body | contains($marker)) | select(.user.type == "Bot") | .id' | head -1)
+              if [ -n "$FOUND" ]; then
+                EXISTING_ID="$FOUND"
+                break
+              fi
+              HAS_MORE=$(echo "$COMMENTS" | jq 'length == 50')
+              [ "$HAS_MORE" = "true" ] && PAGE=$((PAGE+1)) || break
+            done
+
+            BODY_FILE=$(mktemp); trap "rm -f $BODY_FILE" EXIT
+            jq -cn --arg body "$MESSAGE" '{body: $body}' > "$BODY_FILE"
+
+            if [ -n "$EXISTING_ID" ]; then
+              echo "Updating existing storybook comment $EXISTING_ID on PR #$PR_NUMBER..."
+              STATUS=$(curl -sS --max-time 30 -o /dev/null -w "%{http_code}" -X PATCH \
+                -H "Authorization: token $TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/issues/comments/$EXISTING_ID" \
+                -d "@${BODY_FILE}")
+              # curl only fails on transport errors — a 4xx/5xx still exits 0,
+              # so check the status code explicitly or a failed comment
+              # silently reports success (and defeats this task's retryStrategy).
+              case "$STATUS" in
+                2??) echo "✓ GitHub comment updated (HTTP $STATUS)" ;;
+                *) echo "ERROR: GitHub comment update failed (HTTP $STATUS)"; exit 1 ;;
+              esac
+            else
+              echo "Posting new storybook comment on PR #$PR_NUMBER..."
+              STATUS=$(curl -sS --max-time 30 -o /dev/null -w "%{http_code}" -X POST \
+                -H "Authorization: token $TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/issues/$PR_NUMBER/comments" \
+                -d "@${BODY_FILE}")
+              case "$STATUS" in
+                2??) echo "✓ GitHub comment posted (HTTP $STATUS)" ;;
+                *) echo "ERROR: GitHub comment post failed (HTTP $STATUS)"; exit 1 ;;
+              esac
+            fi
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+
+    # =========================================================================
+    # github-comment-delete-storybook
+    # Deletes the storybook preview comment (identified by the
+    # <!-- storybook-preview --> marker) when the PR is closed.
+    # =========================================================================
+    - name: github-comment-delete-storybook
+      inputs:
+        parameters:
+          - name: github-token
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            MARKER="<!-- storybook-preview -->"
+
+            # Find and delete all storybook-preview comments. Restrict to
+            # comments authored by this GitHub App (user.type == "Bot") — a
+            # PR author could include the marker in their own comment;
+            # deleting on marker match alone would 403 against a comment we
+            # don't own and fail this task after Helm/ECR cleanup succeeded.
+            PAGE=1
+            DELETED=0
+            FAILED=0
+            while [ $PAGE -le 10 ]; do
+              COMMENTS=$(curl -sS --max-time 30 \
+                -H "Authorization: token $TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/issues/$PR_NUMBER/comments?per_page=50&page=$PAGE")
+              COMMENT_IDS=$(echo "$COMMENTS" | jq -r --arg marker "$MARKER" \
+                '.[] | select(.body | contains($marker)) | select(.user.type == "Bot") | .id')
+              for CID in $COMMENT_IDS; do
+                STATUS=$(curl -sS --max-time 30 -o /dev/null -w "%{http_code}" -X DELETE \
+                  -H "Authorization: token $TOKEN" \
+                  -H "Accept: application/vnd.github+json" \
+                  "https://api.github.com/repos/$REPO/issues/comments/$CID")
+                # curl exits 0 on any HTTP response — a 403/404 must not be
+                # counted as a successful delete.
+                case "$STATUS" in
+                  2??)
+                    echo "✓ Deleted comment $CID (HTTP $STATUS)"
+                    DELETED=$((DELETED+1))
+                    ;;
+                  *)
+                    echo "ERROR: failed to delete comment $CID (HTTP $STATUS)"
+                    FAILED=$((FAILED+1))
+                    ;;
+                esac
+              done
+              HAS_MORE=$(echo "$COMMENTS" | jq 'length == 50')
+              [ "$HAS_MORE" = "true" ] && PAGE=$((PAGE+1)) || break
+            done
+            if [ "$FAILED" -gt 0 ]; then
+              echo "ERROR: $FAILED comment(s) failed to delete"
+              exit 1
+            fi
+            [ "$DELETED" -eq 0 ] && echo "No storybook-preview comment found — already cleaned up" || true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi

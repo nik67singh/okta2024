@@ -1,0 +1,101 @@
+{
+  "schema_version": "1",
+  "intake_id": "okta-one-web-ui-logged-out",
+  "label": "Expectations transcribed from source (main @32581a4) and confirmed by Nikhil Singh in Claude Code on 2026-11-04",
+  "source": {
+    "type": "file",
+    "summary": "Logged-out UI tests for the Okta One chat web app (frontend/)"
+  },
+  "feature_description": "Logged-out behaviour of the Okta One chat web app: login page, redirects of protected routes, login hand-off, auth endpoints and public assets.",
+  "project": "okta-one frontend",
+  "environment": "uat",
+  "test_types": ["ui"],
+  "target_location": {"mode": "qa_repo", "tests_dir": "tests/generated"},
+  "paths": {
+    "dev_repo": ".",
+    "run_dir": ".",
+    "source_files": [
+      "frontend/src/components/LoginForm/LoginForm.tsx",
+      "frontend/src/components/LoginError/LoginError.tsx",
+      "frontend/src/middleware.ts",
+      "frontend/src/app/layout.tsx",
+      "frontend/src/app/api/auth/login/route.ts",
+      "frontend/src/app/api/auth/logout/route.ts",
+      "frontend/src/app/api/auth/callback/route.ts"
+    ],
+    "existing_tests": [],
+    "report_dir": "reports/test-gen/okta-one-web-ui-logged-out"
+  },
+  "ui": {
+    "base_url_env": "OKTA_ONE_WEB_BASE_URL",
+    "default_base_url": "https://one.uat.atko.ai"
+  },
+  "requirements": [
+    {
+      "id": "REQ-01", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /login",
+      "expected": "The page title is 'Okta One'. The logo image has alt 'Okta One', the text 'Your digital co-workers, all in one place' is visible, and a button named 'Continue with Okta' is visible.",
+      "source_quote": "characterization: current behaviour (frontend/src/components/LoginForm/LoginForm.tsx:26-59, frontend/src/app/layout.tsx:7-10)"
+    },
+    {
+      "id": "REQ-02", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /login?error=missing_params",
+      "expected": "The page shows 'Oops! Something went wrong during login. Please try starting over.'",
+      "source_quote": "characterization: current behaviour (frontend/src/components/LoginError/LoginError.tsx:11-13)"
+    },
+    {
+      "id": "REQ-03", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /login?error=server_error",
+      "expected": "The page shows \"We're having a little trouble on our end. Mind giving it another shot?\"",
+      "source_quote": "characterization: current behaviour (frontend/src/components/LoginError/LoginError.tsx:14-15)"
+    },
+    {
+      "id": "REQ-04", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /login with an error value the app does not know, for example ?error=something_else",
+      "expected": "The page shows 'We hit an unexpected snag. Please try again or contact support if it keeps happening.'",
+      "source_quote": "characterization: current behaviour (frontend/src/components/LoginError/LoginError.tsx:18-24)"
+    },
+    {
+      "id": "REQ-05", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens /login with no error parameter",
+      "expected": "None of the three login error messages is shown.",
+      "source_quote": "characterization: current behaviour (frontend/src/components/LoginForm/LoginForm.tsx:26-59)"
+    },
+    {
+      "id": "REQ-06", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user opens each of /, /connectors, /tickets, /thread/abc, /slack/connected and /does-not-exist",
+      "expected": "Each visit ends on the /login path with the query parameter next equal to the path that was requested.",
+      "source_quote": "characterization: current behaviour (frontend/src/middleware.ts:29-59)"
+    },
+    {
+      "id": "REQ-07", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out user clicks 'Continue with Okta' on /login",
+      "expected": "The browser requests /api/auth/login, which answers with a redirect whose target host differs from the app host. The redirect is not followed and no login is attempted.",
+      "source_quote": "characterization: current behaviour (frontend/src/app/api/auth/login/route.ts:21-40)"
+    },
+    {
+      "id": "REQ-08", "type": "ui", "ui_auth": "none",
+      "scenario": "GET /api/auth/logout without following redirects",
+      "expected": "The response is a 302 or 307 redirect to the /login path and it expires the okta1_session cookie (empty value with Max-Age=0 or a past Expires).",
+      "source_quote": "characterization: current behaviour (frontend/src/app/api/auth/logout/route.ts:62-67)"
+    },
+    {
+      "id": "REQ-09", "type": "ui", "ui_auth": "none",
+      "scenario": "GET /api/auth/callback with no query parameters, redirects not followed",
+      "expected": "The response is a redirect to /login?error=missing_params.",
+      "source_quote": "characterization: current behaviour (frontend/src/app/api/auth/callback/route.ts:55-57)"
+    },
+    {
+      "id": "REQ-10", "type": "ui", "ui_auth": "none",
+      "scenario": "GET /api/auth/callback?error=login_required",
+      "expected": "The response is status 200 with JSON {\"ok\": false, \"error\": \"login_required\"}.",
+      "source_quote": "characterization: current behaviour (frontend/src/app/api/auth/callback/route.ts:49-51)"
+    },
+    {
+      "id": "REQ-11", "type": "ui", "ui_auth": "none",
+      "scenario": "A logged-out client requests /favicon.svg and /okta-one-text-logo.svg",
+      "expected": "Both return status 200 and are not redirected to /login.",
+      "source_quote": "characterization: current behaviour (frontend/src/middleware.ts:15-25, matcher config)"
+    }
+  ]
+}

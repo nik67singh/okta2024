@@ -1,0 +1,22 @@
+# ── Framework — Okta TDI AI Agent Testing Framework ─────────────────────────
+# Package name: `tdi-ai-testing` | Import name: `tdi_ai_testing`
+#
+# Resolved from the internal JFrog Artifactory PyPI index, which requires auth.
+# The index URL is NOT declared here — it is configured by the resolver:
+#   • Local dev: ocm auth artifactory && eval "$(ocm handler init)"
+#   • CI:        jf pipc --repo-resolve=python  (JFrog CLI, OIDC-authenticated)
+#   • Docker:    the build gets the authenticated index as a BuildKit --secret
+#                (see Dockerfile) since it has no ambient JFrog auth.
+# then install with:  pip install -r requirements.txt   (or `jf pip install` in CI)
+# Setup doc:
+#   https://oktainc.atlassian.net/wiki/spaces/~712020568f4bb943304ee19c5a123ae40922f8/pages/1037075137/Pulling+tdi-ai-testing+from+TDI+Artifactory+JFrog+Local+Setup
+# ocm auth artifactory && eval "$(ocm handler init)"
+# --extra-index-url https://artifactory.atko.biz/artifactory/api/pypi/pypi/simple
+#
+# The test content in this repo consumes the framework as an installed
+# dependency — it is NOT vendored here. Everything the regression-test suites
+# need (Playwright, pytest plugins, reporting/Slack/secret tools, etc.) is
+# declared by the framework's `regression-tests` extra, so this single line
+# installs all of it — including the `playwright` CLI. Keep the deps in the
+# extra (tdi-sdet-ia/pyproject.toml), not here, so there is one source of truth.
+tdi-ai-testing[regression-tests]>=0.9.0

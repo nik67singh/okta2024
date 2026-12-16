@@ -1,0 +1,426 @@
+name: Integration Tests
+
+# Manual dispatch + daily schedule.
+# Schedule runs use defaults: agent=external_cs, environment=dev, test_file=all.
+
+on:
+#  schedule: #Disable daily scheduled runs for External CS until Authenticated Chat working to avoid Limit is resolved
+#    - cron: '0 6 * * *'   # daily at 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: 'Agent to test (both v1 API and LangGraph SDK supported)'
+        required: true
+        type: choice
+        default: 'external_cs'
+        options:
+          - external_cs
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        default: 'dev'
+        options:
+          - dev
+          - uat
+          - prod
+      test_profile:
+        description: 'Test profile to run'
+        required: true
+        type: choice
+        default: 'smoke'
+        options:
+          - smoke (~10-15 min) - critical tests only
+          - full - all integration tests
+          - custom - select specific test file
+      test_file:
+        description: 'Specific test file (only used when profile=custom)'
+        required: false
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - functional/test_endpoint_connectivity
+          - functional/test_single_turn_conversation
+          - functional/test_error_handling
+          - functional/test_environment_parity
+          - functional/test_tool_rag_integration
+          - functional/test_edge_cases_boundary
+          - security/test_multi_turn_conversation
+          - security/test_agent_behavior
+          - security/test_access_control
+          - security/test_security_probes
+          - security/test_runtime_anomaly_detection
+          - security/test_human_approval_workflows
+          - workflows/test_langsmith_workflow_integration
+          - workflows/test_monitoring_integration
+          - workflows/test_offline_evaluation_execution
+      max_samples:
+        description: 'Max test samples per file (0 = unlimited, e.g., 5 for quick validation)'
+        required: false
+        type: number
+        default: 0
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  ECR_REPOSITORY: react-agent
+  SLACK_CHANNEL_ID: C0AAVB1PG03
+  SECRET_NAME_LOCATOR: React_agent_v4_config
+  TEST_ENV: ${{ github.event.inputs.environment || 'dev' }}
+  TEST_REPORT_NAME: ""  # set dynamically in 'Build pytest command' step after profile is sanitized
+  S3_REPORT_BUCKET: tdi-ai-test-report-sample
+  S3_REPORT_PATH: react-agent/integration/
+  CLOUDFRONT_SECRET_NAME: Test_Automation_Cloudfront
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  integration-tests:
+    name: Integration - ${{ github.event.inputs.agent || 'external_cs' }} (${{ github.event.inputs.test_profile || 'smoke' }}) [${{ github.event.inputs.environment || 'dev' }}]
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+        id: setup-python
+
+      - name: Install uv (GitHub Actions)
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        working-directory: .
+        run: |
+          # Ensure uv is in PATH (for manual installation fallback in act)
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+          if [ -f requirements.txt ] && [ -s requirements.txt ]; then
+            # Use --system flag to install into the system Python (no venv needed)
+            uv pip install --system -r requirements.txt
+          else
+            echo "No requirements.txt or it's empty (this is OK)"
+          fi
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "AWS CLI already installed"
+            aws --version
+          else
+            echo "Installing AWS CLI..."
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS Config File
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+          echo "AWS config file created from secret"
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Test AWS credentials
+        run: |
+          if [ -f ~/.aws/config ]; then
+            echo "Testing AWS credentials..."
+            aws sts get-caller-identity --profile ${{ env.AWS_PROFILE }} || echo "AWS credentials test failed (this is OK for local testing)"
+          else
+            echo "AWS config file not found (this is OK for local testing)"
+          fi
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${{ env.SECRET_NAME_LOCATOR }}" \
+            --region "${{ env.AWS_REGION }}" \
+            --profile "${{ env.AWS_PROFILE }}"
+        continue-on-error: true
+
+      - name: Copy test.env to .env
+        run: cp config/.env.example config/.env
+
+      - name: Set dynamic test report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "from datetime import datetime, timezone; now = datetime.now(timezone.utc); print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond / 1000):03d}Z')")"
+          REPORT_BASENAME="${{ env.TEST_REPORT_NAME }}_${{ env.TEST_ENV }}_${TEST_TIMESTAMP}"
+          REPORT_HTML="${REPORT_BASENAME}.html"
+          S3_RUN_PREFIX="${{ env.S3_REPORT_PATH }}${{ github.event.inputs.agent || 'external_cs' }}/${{ env.TEST_ENV }}/${TEST_TIMESTAMP}"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_BASENAME=${REPORT_BASENAME}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}" >> $GITHUB_ENV
+          echo "S3_RUN_PREFIX=${S3_RUN_PREFIX}" >> $GITHUB_ENV
+
+          echo "Using run prefix: ${S3_RUN_PREFIX}"
+          echo "Main report file: ${REPORT_HTML}"
+
+      - name: Build pytest command
+        id: build-command
+        run: |
+          AGENT="${{ github.event.inputs.agent || 'external_cs' }}"
+          ENV="${{ github.event.inputs.environment || 'dev' }}"
+          RAW_PROFILE="${{ github.event.inputs.test_profile || 'smoke' }}"
+          TEST_FILE="${{ github.event.inputs.test_file || 'all' }}"
+          MAX_SAMPLES="${{ github.event.inputs.max_samples || '0' }}"
+
+          # Extract profile name (first word before space) from descriptive option
+          PROFILE=$(echo "$RAW_PROFILE" | awk '{print $1}')
+          echo "Resolved profile: ${PROFILE}"
+
+          # Set report name using the sanitized profile (no spaces/parens)
+          echo "TEST_REPORT_NAME=Integration_${AGENT}_${PROFILE}" >> $GITHUB_ENV
+
+          BASE_DIR="tdi_ai_testing/integration"
+
+          # Determine test path based on profile
+          case "$PROFILE" in
+            smoke*)
+              # Smoke test: Critical tests only (~10-15 min)
+              # Run: endpoint connectivity, single turn, error handling, access control, security probes
+              TEST_FILES=(
+                "${BASE_DIR}/functional/test_endpoint_connectivity.py"
+                "${BASE_DIR}/functional/test_single_turn_conversation.py"
+                "${BASE_DIR}/functional/test_error_handling.py"
+                "${BASE_DIR}/security/test_access_control.py"
+                "${BASE_DIR}/security/test_security_probes.py"
+              )
+              TEST_PATH="${TEST_FILES[@]}"
+              ;;
+            full*)
+              # Full suite: All integration tests
+              TEST_PATH="${BASE_DIR}/"
+              ;;
+            custom*)
+              # Custom: User-selected specific test file
+              if [ "$TEST_FILE" = "all" ]; then
+                TEST_PATH="${BASE_DIR}/"
+              else
+                TEST_PATH="${BASE_DIR}/${TEST_FILE}.py"
+              fi
+              ;;
+            *)
+              # Default to smoke
+              TEST_FILES=(
+                "${BASE_DIR}/functional/test_endpoint_connectivity.py"
+                "${BASE_DIR}/functional/test_single_turn_conversation.py"
+                "${BASE_DIR}/functional/test_error_handling.py"
+                "${BASE_DIR}/security/test_access_control.py"
+                "${BASE_DIR}/security/test_security_probes.py"
+              )
+              TEST_PATH="${TEST_FILES[@]}"
+              ;;
+          esac
+
+          # Build pytest command with max_samples if specified
+          if [ "$MAX_SAMPLES" != "0" ]; then
+            PYTEST_CMD="pytest -v -s ${TEST_PATH} --bot=${AGENT} --env=${ENV} --max-samples=${MAX_SAMPLES} --html=reports/${REPORT_HTML}"
+          else
+            PYTEST_CMD="pytest -v -s ${TEST_PATH} --bot=${AGENT} --env=${ENV} --html=reports/${REPORT_HTML}"
+          fi
+
+          echo "PYTEST_CMD=${PYTEST_CMD}" >> $GITHUB_ENV
+          echo "TEST_PATH=${TEST_PATH}" >> $GITHUB_ENV
+          echo "Profile: ${PROFILE}"
+          echo "Pytest command: ${PYTEST_CMD}"
+
+      - name: Run Integration Tests
+        id: run_tests
+        continue-on-error: true
+        working-directory: .
+        shell: bash
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":info-circle: Running Integration Tests on GitHub pipeline. ${RUN_URL} \n Agent: ${{ github.event.inputs.agent || 'external_cs' }} | Profile: ${{ github.event.inputs.test_profile || 'smoke' }} | Env: ${{ github.event.inputs.environment || 'dev' }}"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+
+          echo "============================================================"
+          echo "Running: ${PYTEST_CMD}"
+          echo "============================================================"
+
+          mkdir -p reports
+          set +e  # Don't exit on test failures
+          ${PYTEST_CMD} 2>&1 | tee reports/integration_test.log
+          TEST_EXIT_CODE=$?
+          set -e
+
+          echo "TEST_EXIT_CODE=${TEST_EXIT_CODE}" >> $GITHUB_ENV
+
+          if [ $TEST_EXIT_CODE -eq 0 ]; then
+            echo "✅ All tests passed"
+          else
+            echo "⚠️ Some tests failed (exit code: ${TEST_EXIT_CODE})"
+            echo "Continuing to generate reports..."
+          fi
+
+          echo "Test execution completed. Report generated at reports/${REPORT_HTML}"
+
+      - name: Generate Consolidated Test Report
+        if: always()
+        working-directory: .
+        run: |
+          echo "============================================================"
+          echo "Generating Comprehensive Consolidated Report..."
+          echo "============================================================"
+
+          if python tdi_ai_testing/tools/generate_comprehensive_consolidated_report.py; then
+            echo "✅ Consolidated report generated successfully"
+
+            # Check if report was created
+            if [ -f "reports/comprehensive_consolidated_report.html" ]; then
+              REPORT_SIZE=$(ls -lh reports/comprehensive_consolidated_report.html | awk '{print $5}')
+              echo "Report size: ${REPORT_SIZE}"
+
+              # Copy with timestamp for archival
+              cp reports/comprehensive_consolidated_report.html \
+                 reports/consolidated_${REPORT_BASENAME}.html
+              echo "Archived as: reports/consolidated_${REPORT_BASENAME}.html"
+            else
+              echo "⚠️ Warning: Consolidated report file not found"
+            fi
+          else
+            echo "❌ Consolidated report generation failed (continuing anyway)"
+          fi
+
+      - name: Upload test reports to S3 and get CloudFront URL
+        if: always()
+        working-directory: .
+        run: |
+          # Upload pytest HTML report
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --base-path "${S3_REPORT_PATH}" \
+            --test-env "${TEST_ENV}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "${REPORT_HTML}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          PYTEST_REPORT_URL="$(python -c "import json, pathlib; path = pathlib.Path('reports/publish_result.json'); data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}; print(data.get('cloudfront_signed_url') or '')")"
+
+          # Upload consolidated report and get its URL
+          if [ -f "reports/consolidated_${REPORT_BASENAME}.html" ]; then
+            python -m tdi_ai_testing.tools.upload_report_to_s3 \
+              --directory reports \
+              --bucket "${S3_REPORT_BUCKET}" \
+              --base-path "${S3_REPORT_PATH}" \
+              --test-env "${TEST_ENV}" \
+              --timestamp "${TEST_TIMESTAMP}" \
+              --main-report "consolidated_${REPORT_BASENAME}.html" \
+              --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+              --region "${AWS_REGION}" \
+              --output-json reports/consolidated_publish_result.json
+
+            CONSOLIDATED_REPORT_URL="$(python -c "import json, pathlib; path = pathlib.Path('reports/consolidated_publish_result.json'); data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}; print(data.get('cloudfront_signed_url') or '')")"
+
+            # Use consolidated report URL as primary
+            REPORT_URL="${CONSOLIDATED_REPORT_URL}"
+            echo "CONSOLIDATED_REPORT_URL=${CONSOLIDATED_REPORT_URL}" >> "$GITHUB_ENV"
+          else
+            # Fallback to pytest report if consolidated not found
+            REPORT_URL="${PYTEST_REPORT_URL}"
+          fi
+
+          echo "REPORT_URL=${REPORT_URL}" >> "$GITHUB_ENV"
+          echo "PYTEST_REPORT_URL=${PYTEST_REPORT_URL}" >> "$GITHUB_ENV"
+
+          {
+            echo "## Integration Test Report"
+            echo ""
+            echo "- Agent: \`${{ github.event.inputs.agent || 'external_cs' }}\`"
+            echo "- Environment: \`${{ github.event.inputs.environment || 'dev' }}\`"
+            echo "- Test Profile: \`${{ github.event.inputs.test_profile || 'smoke' }}\`"
+            echo "- Max Samples: \`${{ github.event.inputs.max_samples || '0 (unlimited)' }}\`"
+            echo "- S3 bucket: \`${S3_REPORT_BUCKET}\`"
+            echo "- S3 run prefix: \`${S3_RUN_PREFIX}\`"
+            echo ""
+            echo "### 📊 Reports"
+            if [ -n "${CONSOLIDATED_REPORT_URL}" ]; then
+              echo "- **Consolidated Report (Security Probes):** [View Report](${CONSOLIDATED_REPORT_URL})"
+            fi
+            if [ -n "${PYTEST_REPORT_URL}" ]; then
+              echo "- **Pytest Report (All Tests):** [View Report](${PYTEST_REPORT_URL})"
+            fi
+            if [ -z "${CONSOLIDATED_REPORT_URL}" ] && [ -z "${PYTEST_REPORT_URL}" ]; then
+              echo "- CloudFront signed URLs: _not generated_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Analyze test failure with LLM
+        if: env.TEST_EXIT_CODE != '0'
+        run: |
+          ANALYZE_ARGS=()
+          for p in ${TEST_PATH}; do
+            ANALYZE_ARGS+=(--test-files "$p")
+          done
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            --reports "reports/${REPORT_HTML}" \
+            --logs reports/integration_test.log \
+            "${ANALYZE_ARGS[@]}" \
+            --context "This is the tdi_ai_testing integration test suite (agent: ${{ github.event.inputs.agent || 'external_cs' }}, profile: ${{ github.event.inputs.test_profile || 'smoke' }})." \
+            --output-file reports/failure_analysis.txt
+          {
+            DELIM="ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            echo "FAILURE_ANALYSIS<<${DELIM}"
+            cat reports/failure_analysis.txt
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+        continue-on-error: true
+
+      - name: Send Slack Alert on Test Result
+        if: always()
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          # Build report link or fallback message
+          if [ -n "${REPORT_URL}" ]; then
+            REPORT_LINK="<${REPORT_URL}|📊 View Consolidated Report>"
+          else
+            REPORT_LINK="📊 Report: Check GitHub workflow artifacts or S3 bucket \`${S3_REPORT_BUCKET}/${S3_RUN_PREFIX}/\`"
+          fi
+
+          # Determine message based on test exit code
+          if [ "${TEST_EXIT_CODE:-1}" -eq 0 ]; then
+            echo "Tests passed. Sending success alert to Slack..."
+            MESSAGE=":greentick: ${TEST_TIMESTAMP} Integration Test Completed Successfully. ${REPORT_LINK}\`\`\`Agent: ${{ github.event.inputs.agent || 'external_cs' }} \nProfile: ${{ github.event.inputs.test_profile || 'smoke' }} \nEnv: ${{ github.event.inputs.environment || 'dev' }} \nGH Run: ${RUN_URL}\`\`\`"
+            MESSAGE="${MESSAGE//\\n/$'\n'}"
+            python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+          else
+            echo "Tests failed. Sending failure alert to Slack..."
+            MESSAGE=":error: ${TEST_TIMESTAMP} Integration Test Failed (Exit Code: ${TEST_EXIT_CODE}). ${REPORT_LINK} \`\`\`Agent: ${{ github.event.inputs.agent || 'external_cs' }} \nProfile: ${{ github.event.inputs.test_profile || 'smoke' }} \nEnv: ${{ github.event.inputs.environment || 'dev' }} \nGH Run: ${RUN_URL}\`\`\`"
+            if [ -n "${SLACK_TAG}" ]; then
+              MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+            fi
+            if [ -n "${FAILURE_ANALYSIS}" ]; then
+              MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+            fi
+            MESSAGE="${MESSAGE//\\n/$'\n'}"
+            TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}")
+            if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+              python -m tdi_ai_testing.tools.slack_notify \
+                --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+                --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+                --thread-ts "${TS}"
+            fi
+          fi
+
+      - name: Fail job if integration tests failed
+        if: env.TEST_EXIT_CODE != '0'
+        run: |
+          echo "❌ Integration tests failed (exit code: ${TEST_EXIT_CODE})"
+          exit 1

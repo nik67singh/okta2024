@@ -1,0 +1,34 @@
+name: 'Validate workflow env: pattern'
+description: >
+  Check that a set of workflow YAML files declare the shared baseline `env:` keys every
+  suite workflow is expected to carry (AWS_PROFILE, AWS_REGION, SECRET_NAME_LOCATOR,
+  TEST_ENV, PROJECT_NAME, TEST_CATEGORY, CLOUDFRONT_SECRET_NAME, TEST_REPORT_NAME — see
+  any existing okta-one-*/external-cs-*/udp-* suite workflow for the reference shape).
+  Extra suite-specific keys on top (PLAYWRIGHT_HEADLESS, SMOKE_TIMEOUT, …) are fine —
+  this only checks for missing required keys, never flags extras. Fails the step (exit 1)
+  and prints one line per file/missing-key if anything is missing.
+
+inputs:
+  files:
+    description: 'Newline- or space-separated list of workflow YAML paths to check'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Check required env keys
+      shell: bash
+      env:
+        # Passed via env: (not inlined into `run:` with ${{ }}) because `files` is a
+        # multi-line, newline-separated string — inlining it would splice raw newlines
+        # into the script and turn every path after the first into its own shell
+        # command (which GitHub then tries to *execute*, e.g. a "Permission denied"
+        # on a .yml file), instead of all of them being one command's arguments.
+        WORKFLOW_FILES: ${{ inputs.files }}
+      run: |
+        # Drop blank lines (a trailing newline in the input yields an empty final entry).
+        ARGS=()
+        while IFS= read -r f; do
+          [ -n "${f}" ] && ARGS+=("${f}")
+        done <<< "${WORKFLOW_FILES}"
+        python3 "${GITHUB_ACTION_PATH}/check_env_pattern.py" "${ARGS[@]}"

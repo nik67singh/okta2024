@@ -1,0 +1,68 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+env
+venv
+.venv
+pip-log.txt
+pip-delete-this-directory.txt
+.tox
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+.pytest_cache
+
+# Docker
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# IDEs
+.vscode
+.idea
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Tests (exclude from production image)
+test_*.py
+*_test.py
+tests/
+enhanced_test_*.py
+
+# Deployment files (exclude from production image)
+deploy*.sh
+cleanup.sh
+docker-compose*.yml
+
+# Documentation (exclude except README)
+*.md
+!README.md
+
+# AWS/ECS files
+enhanced-ecs-task-definition.json
+iam-*.json
+temp-*.json
+
+# Local development
+.env
+.env.local
+
+# Git and CI/CD
+.github/
+.gitignore
+*.orig

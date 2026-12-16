@@ -1,0 +1,252 @@
+[
+  {
+    "id": "test-human-001",
+    "type": "human",
+    "content": "Hello, I need help troubleshooting a connector issue in Okta One Studio."
+  },
+  {
+    "id": "test-ai-002",
+    "type": "ai",
+    "content": "I can help with that. Let me first run a quick diagnostic check on the tenant's global connector health."
+  },
+  {
+    "id": "test-tool-003",
+    "type": "tool",
+    "content": "System health check retrieved: No global outages reported. All connector webhooks are functioning nominally."
+  },
+  {
+    "id": "test-human-004",
+    "type": "human",
+    "content": "It's the Workday HRIS integration."
+  },
+  {
+    "id": "test-ai-005",
+    "type": "ai",
+    "content": "Understood. The Workday HRIS integration typically encounters issues in three main areas:\n\n1. API Credentials: If the integration user password has expired or permissions changed.\n2. Attribute Mapping: When a required field in Okta is not mapped or Workday is sending an invalid format.\n3. Network Overload: Rate limiting during large syncs.\n\nPlease verify if there are any specific error codes in the system log."
+  },
+  {
+    "id": "test-human-006",
+    "type": "human",
+    "content": "I see an error related to missing mandatory attributes for new hires. It says 'login is a required attribute'."
+  },
+  {
+    "id": "test-ai-007",
+    "type": "ai",
+    "content": "That indicates the mapping for the Okta username is either blank or missing in the Workday profile."
+  },
+  {
+    "id": "test-human-008",
+    "type": "human",
+    "content": "How do I check the current mapping?"
+  },
+  {
+    "id": "test-ai-009",
+    "type": "ai",
+    "content": "You can review this in the Profile Editor. Navigate to Directory > Profile Editor, find the Workday app, and click on Mappings."
+  },
+  {
+    "id": "test-human-010",
+    "type": "human",
+    "content": "Okay, looking at it now. The mapping uses a custom expression. Can you review it? It is: String.substringBefore(workday.email, \"@\")."
+  },
+  {
+    "id": "test-ai-011",
+    "type": "ai",
+    "content": "That expression will fail if the email attribute is empty. Let me simulate that expression against a blank email."
+  },
+  {
+    "id": "test-tool-012",
+    "type": "tool",
+    "content": "Expression simulation result: ERROR - Cannot evaluate substringBefore on null value."
+  },
+  {
+    "id": "test-human-013",
+    "type": "human",
+    "content": "That makes sense. What is the recommended fix?"
+  },
+  {
+    "id": "test-ai-014",
+    "type": "ai",
+    "content": "You should wrap the expression in a conditional check to ensure it handles null or empty values gracefully.\n\nHere is a safe expression using the ternary operator:\n\n\nworkday.email != null ? String.substringBefore(workday.email, \"@\") : \"dummy_\" + workday.employeeID\n\n\nThis ensures that if the email is missing, a fallback value based on the employee ID is generated, satisfying the required attribute constraint during initial provisioning."
+  },
+  {
+    "id": "test-human-015",
+    "type": "human",
+    "content": "I have applied the new expression."
+  },
+  {
+    "id": "test-ai-016",
+    "type": "ai",
+    "content": "Great. We should trigger a manual import to verify the mapping works for the failed records."
+  },
+  {
+    "id": "test-human-017",
+    "type": "human",
+    "content": "The import completed successfully this time."
+  },
+  {
+    "id": "test-ai-018",
+    "type": "ai",
+    "content": "Excellent news. The new mapping expression successfully bypassed the null value constraint."
+  },
+  {
+    "id": "test-human-019",
+    "type": "human",
+    "content": "Let's move on to another topic. I need to configure an access policy for our internal engineering application."
+  },
+  {
+    "id": "test-ai-020",
+    "type": "ai",
+    "content": "We can certainly configure that. Access policies allow you to define granular rules based on context.\n\nTypical conditions for an engineering app include:\n- Network Zones: Restricting access to corporate IP ranges or VPNs.\n- Device Trust: Ensuring the device is managed by an MDM solution.\n- Behavior: Prompting for MFA if the login originates from an anomalous location.\n\nWhat specific constraints do you want to apply?"
+  },
+  {
+    "id": "test-human-021",
+    "type": "human",
+    "content": "I want to enforce MFA for everyone, but only if they are off-network."
+  },
+  {
+    "id": "test-ai-022",
+    "type": "ai",
+    "content": "I can draft that policy rule. Let me pull up the available network zones for this tenant."
+  },
+  {
+    "id": "test-tool-023",
+    "type": "tool",
+    "content": "Available network zones: 'CorporateHQ_IPs', 'VPN_Gateways', 'Blocked_Countries'."
+  },
+  {
+    "id": "test-human-024",
+    "type": "human",
+    "content": "Use the CorporateHQ_IPs and VPN_Gateways zones as the on-network definition."
+  },
+  {
+    "id": "test-ai-025",
+    "type": "ai",
+    "content": "Understood. The rule will allow access without MFA if the IP matches those zones, and will prompt for MFA otherwise.\n\nIn addition to IP zones, you could also stack device trust conditions. For instance, if you require users to be on a managed device even when they are inside the corporate network, you can add a secondary condition.\n\nThis defense-in-depth approach ensures that compromised credentials cannot be used on an unauthorized device, even if the attacker is connected to the corporate VPN."
+  },
+  {
+    "id": "test-human-026",
+    "type": "human",
+    "content": "Can you show me the JSON payload for this policy rule?"
+  },
+  {
+    "id": "test-ai-027",
+    "type": "ai",
+    "content": "Here is the JSON representation of the requested access policy rule:\n\njson\n{\n \"name\": \"Off-Network MFA\",\n \"type\": \"ACCESS_POLICY_RULE\",\n \"conditions\": {\n \"network\": {\n \"connection\": \"ZONE\",\n \"exclude\": [\"id_CorporateHQ_IPs\", \"id_VPN_Gateways\"]\n }\n },\n \"actions\": {\n \"appSignOn\": {\n \"access\": \"ALLOW\",\n \"verificationMethod\": {\n \"factorMode\": \"1FA\",\n \"type\": \"ASSURANCE\"\n }\n }\n }\n}\n\n\nYou can use this payload if you are managing policies via the Okta API."
+  },
+  {
+    "id": "test-human-028",
+    "type": "human",
+    "content": "That looks correct. Will this affect existing sessions?"
+  },
+  {
+    "id": "test-ai-029",
+    "type": "ai",
+    "content": "It depends on the session lifetime configured in the global session policy, but new app sign-ons will evaluate this immediately."
+  },
+  {
+    "id": "test-human-030",
+    "type": "human",
+    "content": "Good. Next, we have a webhook that is failing to deliver event hooks to our SIEM."
+  },
+  {
+    "id": "test-ai-031",
+    "type": "ai",
+    "content": "Event hook delivery failures usually stem from TLS certificate issues, timeout errors, or endpoint authentication failures."
+  },
+  {
+    "id": "test-human-032",
+    "type": "human",
+    "content": "We verified the TLS cert is valid. The SIEM team says they aren't seeing the requests hit their firewall."
+  },
+  {
+    "id": "test-ai-033",
+    "type": "ai",
+    "content": "If the requests aren't reaching their firewall, the issue might be DNS resolution or Okta's egress IPs being blocked.\n\nLet's check the following:\n1. Is the webhook URL using a public-facing domain?\n2. Has the SIEM team whitelisted Okta's egress IP addresses for your cell?\n3. Are there any proxy servers intermediary to the SIEM endpoint?\n\nPlease confirm the domain type."
+  },
+  {
+    "id": "test-human-034",
+    "type": "human",
+    "content": "It is a public-facing domain, but we might not have whitelisted the egress IPs."
+  },
+  {
+    "id": "test-ai-035",
+    "type": "ai",
+    "content": "Let me retrieve the egress IP ranges for your specific cell."
+  },
+  {
+    "id": "test-tool-036",
+    "type": "tool",
+    "content": "Egress IPs for cell US-CELL-5: 192.0.2.10, 192.0.2.11, 198.51.100.50."
+  },
+  {
+    "id": "test-human-037",
+    "type": "human",
+    "content": "Thanks, I will send these to the network team."
+  },
+  {
+    "id": "test-ai-038",
+    "type": "ai",
+    "content": "You're welcome. Once they whitelist those IPs, we should use the 'Verify' button in the Event Hook configuration to send a test payload.\n\nIf the verification succeeds, Okta will mark the hook as active and resume delivering the queued events. If it fails again, we can inspect the raw HTTP response code in the System Log to debug further."
+  },
+  {
+    "id": "test-human-039",
+    "type": "human",
+    "content": "They whitelisted the IPs. I just clicked verify and it passed."
+  },
+  {
+    "id": "test-ai-040",
+    "type": "ai",
+    "content": "Perfect. The event hook is now active and events should begin flowing to your SIEM."
+  },
+  {
+    "id": "test-human-041",
+    "type": "human",
+    "content": "Are there rate limits on event hooks?"
+  },
+  {
+    "id": "test-ai-042",
+    "type": "ai",
+    "content": "Yes, Okta enforces rate limits to ensure system stability.\n\nFor event hooks, the limits are typically:\n- Concurrent Requests: A maximum number of in-flight requests per tenant.\n- Timeouts: The endpoint must respond within 3 seconds.\n\nIf your SIEM gets overwhelmed, Okta will retry failed deliveries automatically using exponential backoff."
+  },
+  {
+    "id": "test-human-043",
+    "type": "human",
+    "content": "That's good to know. How long is the backoff period?"
+  },
+  {
+    "id": "test-ai-044",
+    "type": "ai",
+    "content": "The backoff starts at a few seconds and scales up, attempting delivery for a maximum of 24 hours."
+  },
+  {
+    "id": "test-human-045",
+    "type": "human",
+    "content": "Okay. One last question regarding Okta One Studio custom connectors."
+  },
+  {
+    "id": "test-ai-046",
+    "type": "ai",
+    "content": "I am ready. Okta One Studio allows you to build custom connectors using OpenAPI specifications or custom code.\n\nWhen building a connector, you need to define the authentication method, base URL, and the specific endpoints for actions like CRUD operations on users. You can also define custom schemas for attributes unique to the target system."
+  },
+  {
+    "id": "test-human-047",
+    "type": "human",
+    "content": "Can I use OAuth 2.0 Client Credentials flow for the custom connector authentication?"
+  },
+  {
+    "id": "test-ai-048",
+    "type": "ai",
+    "content": "Yes, OAuth 2.0 Client Credentials is fully supported for backend service-to-service communication in custom connectors."
+  },
+  {
+    "id": "test-human-049",
+    "type": "human",
+    "content": "Great, that covers everything I needed today."
+  },
+  {
+    "id": "test-ai-050",
+    "type": "ai",
+    "content": "I'm glad we could resolve the Workday mapping, set up the access policy, fix the event hook, and clarify the custom connector options.\n\nIf you need to revisit any of these configurations, you can always check the System Log for auditing purposes or consult the developer documentation for advanced API usage. Have a great day!"
+  }
+]

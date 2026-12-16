@@ -1,0 +1,96 @@
+---
+# =============================================================================
+# Application: langsmith (argocd-dev)
+# =============================================================================
+# Installs the LangSmith self-hosted Helm chart into the dev workload cluster
+# (account 814562774165). Synced by the argocd-dev sub-instance on the tooling
+# cluster.
+#
+# Multi-source Helm: chart pulled from langchain Helm repo. Dev (DPE-564) is
+# on 0.16.13 (app 0.16.47); uat/prod remain on helm-versions.yaml 0.15.13
+# until those Applications are bumped. Values are merged from base
+# (k8s/base/addons/langsmith-values.yaml) + dev overlay
+# (k8s/overlays/dev/addons/langsmith-values.yaml). Both files live in the
+# platform repo and are exposed via the $values ref handle.
+#
+# Sync wave 4 — runs after External Secrets (1), namespace + langchain-secrets
+# Application (3), and Istio (2).
+#
+# Prerequisites (SRE-provisioned per BTI-1545):
+#   - Aurora PostgreSQL  ai-platform-internal-dev (DB: langsmith)
+#   - ElastiCache Valkey ai-platform-internal-dev-redis (DB index 3)
+#   - S3                 ai-platform-internal-langchain-artifacts-dev-814562774165
+#   - Pod Identity       langchain/langsmith-app → ai-platform-internal-LangSmithApp-dev
+#   - ACM cert           langsmith.dev.atko.ai
+#   - Route53 zone       dev.atko.ai (record TBD by SRE pointing at agents-gateway)
+#
+# Branch pin: feature/okta-one-bootstrap per CLAUDE.md ArgoCD branch
+# convention. Switch to main on bootstrap-branch merge.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: langsmith
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/name: langsmith
+    app.kubernetes.io/component: helm-addon
+    app.kubernetes.io/part-of: langchain-platform
+    helm.sh/values-source: git
+    environment: dev
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  sources:
+    - repoURL: https://langchain-ai.github.io/helm/
+      chart: langsmith
+      targetRevision: "0.16.13"
+      helm:
+        releaseName: langsmith
+        valueFiles:
+          - $values/k8s/base/addons/langsmith-values.yaml
+          - $values/k8s/overlays/dev/addons/langsmith-values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: langchain
+  # ArgoCD's live state includes server-side defaults not present in the
+  # chart's rendered manifest. Ignoring these prevents spurious OutOfSync
+  # and failed applies on immutable StatefulSet fields:
+  #   - volumeClaimTemplates[].spec.volumeMode — API server default "Filesystem"
+  #   - volumeClaimTemplates[].spec.resources.requests.storage — VCT size is
+  #     immutable after SS creation. Values may declare a larger target (e.g.
+  #     dev 100Gi) while the live SS still shows the original size (50Gi).
+  #     Expand the bound PVC directly (gp3 allowVolumeExpansion) instead of
+  #     patching the StatefulSet. RespectIgnoreDifferences + ignoring the entire
+  #     volumeClaimTemplates block (not just sub-fields) is required so Helm
+  #     template rolls do not resend forbidden VCT updates on dev (50Gi stamped
+  #     at first deploy vs 100Gi in values).
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      name: langsmith-clickhouse
+      namespace: langchain
+      jqPathExpressions:
+        - .spec.volumeClaimTemplates
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false   # Namespace owned by langchain-namespace-app
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true   # required so VCT immutability ignores apply during SS template rolls
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

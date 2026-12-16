@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langsmith-clickhouse-background-config
+  namespace: langchain
+data:
+  background-pools.xml: |
+    <clickhouse>
+        <!-- Disable internal server memory limit so the K8s 16Gi OOM killer is
+             the true hard limit. The internal tracker blocks background merges
+             because jemalloc retained virtual allocations from part metadata
+             (~6.87 GiB tracked, only ~1.5 GiB actual RSS) fill most of the
+             auto-calculated limit. RSS stays well below the cgroup in
+             practice. Keep pool at 4 threads × ratio 1 = 4 slots; CPU limit
+             is 6 so this no longer CFS-throttles on xlarge. -->
+        <max_server_memory_usage_to_ram_ratio>0</max_server_memory_usage_to_ram_ratio>
+        <background_pool_size>4</background_pool_size>
+        <background_merges_mutations_concurrency_ratio>1</background_merges_mutations_concurrency_ratio>
+        <merge_tree>
+            <number_of_free_entries_in_pool_to_execute_mutation>3</number_of_free_entries_in_pool_to_execute_mutation>
+            <number_of_free_entries_in_pool_to_lower_max_size_of_merge>3</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+            <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>3</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+        </merge_tree>
+    </clickhouse>

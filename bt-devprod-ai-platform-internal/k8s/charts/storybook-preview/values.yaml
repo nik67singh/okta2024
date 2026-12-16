@@ -1,0 +1,48 @@
+# Release name — also used as Deployment/Service/VirtualService name.
+# Workflow sets this to storybook-pr-{N} at install time.
+name: ""
+
+# Shared namespace for all storybook PR releases.
+namespace: okta-one-storybook
+
+image:
+  # ECR repo created by SRE via BTI-1955.
+  repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/okta-one/storybook-preview
+  # Required. Workflow passes storybook-pr-{N}-{sha_short}.
+  tag: ""
+  pullPolicy: Always
+
+replicas: 1
+
+ingress:
+  # Shared Istio gateway. Confirmed live on platform-dev (bt-sre-platform-pipeline
+  # k8s/overlays/dev/istio/agents-gateway.yaml + README: kubectl-confirmed
+  # 2026-08, AGE 74d) — the agents-gateway Gateway CR lives in istio-system,
+  # applied manually (not via CI), selecting the istio-ingressgateway data
+  # plane. Same gateway used by services-appset, the okta-one sandbox
+  # AppSet, and the langsmith VirtualServices across dev/uat/prod.
+  gateway: istio-system/agents-gateway
+  # Required. Workflow passes storybook-pr-{N}.dev.atko.ai.
+  host: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+
+labels:
+  owner: tdi-devprod
+  environment: dev
+
+# Schedule on ai-agents pool — ephemeral workload, same as sandbox previews.
+nodePool: ai-agents
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule

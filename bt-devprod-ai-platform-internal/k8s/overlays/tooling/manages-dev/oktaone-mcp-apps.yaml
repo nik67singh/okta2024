@@ -1,0 +1,478 @@
+# =============================================================================
+# oktaone-mcp-server — ArgoCD Applications (dev workload cluster)
+# =============================================================================
+# MCP services from atko-bt/oktaone-mcp-server.
+# All use the mcp-server chart v1.0.0, deployed into the udp-rag namespace.
+# Internal-mesh only — ingress.enabled: false. okta-one-studio and okta-one
+# reach each MCP service via Istio mTLS (additionalAllowedNamespaces wires
+# the AuthPol).
+# Image tags are owned by Image Updater (udp-rag-dev CR in image-updater-cr.yaml).
+#
+# Active services (uncomment per service when SM secrets + Pod Identity ready):
+#   udp-rag-retrieval  ← first active MCP service (DPE-452, July 22 scope)
+#
+# Pending (post-July-22 — SM secrets + Pod Identity not yet confirmed):
+#   udp-rag-kendra       — retiring Kendra; hold until decommission decision
+#   udp-rag-kendra-v2    — retiring Kendra; hold until decommission decision
+#   udp-rag-servicenow   — post-GA; code not up to date
+#   udp-rag-websearch    — not in use; Tavily may replace
+#   udp-rag-workday      — post-GA; code not up to date
+#
+# ECR repos provisioned: DPE-451 (Done — confirmed Quinton 2026-07-12)
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# oktaone-mcp-kendra — DISABLED (retiring Kendra; hold until decommission)
+# ---------------------------------------------------------------------------
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: udp-rag-kendra
+#   namespace: argocd-dev
+#   labels:
+#     app.kubernetes.io/part-of: ai-platform-internal
+#     environment: dev
+#     product: udp-rag
+#     owner: tdi-devprod
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "4"
+#   finalizers:
+#     - resources-finalizer.argocd.argoproj.io
+# spec:
+#   project: ai-platform-internal
+#   source:
+#     repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+#     chart: mcp-server
+#     targetRevision: "1.0.0"
+#     helm:
+#       releaseName: udp-rag-kendra
+#       values: |
+#         name: udp-rag-kendra
+#         namespace: udp-rag
+#         product: udp-rag
+#         labels:
+#           owner: tdi-devprod
+#           environment: dev
+#         image:
+#           repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/mcp-kendra
+#         service:
+#           port: 8004
+#         ingress:
+#           enabled: false
+#         additionalAllowedNamespaces:
+#           - okta-one-studio
+#         secrets:
+#           envFromSm: true
+#         secretKey: 'ai-platform-internal/dev/udp-rag/mcp-kendra'
+#         nodePool: ai-agents
+#         tolerations:
+#           - key: ai-agents
+#             operator: Equal
+#             value: "true"
+#             effect: NoSchedule
+#         podAnnotations:
+#           k8s.grafana.com/scrape: "true"
+#           k8s.grafana.com/metrics.path: "/stats/prometheus"
+#           k8s.grafana.com/metrics.portNumber: "15020"
+#   destination:
+#     name: platform-pipeline-eks-cluster-dev
+#     namespace: udp-rag
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=false
+#       - PrunePropagationPolicy=foreground
+#       - PruneLast=true
+#       - ServerSideApply=false
+#       - ApplyOutOfSyncOnly=true
+#     retry:
+#       limit: 5
+#       backoff:
+#         duration: 30s
+#         factor: 2
+#         maxDuration: 5m
+# ---------------------------------------------------------------------------
+# oktaone-mcp-kendra-v2 — DISABLED (retiring Kendra; hold until decommission)
+# ---------------------------------------------------------------------------
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: udp-rag-kendra-v2
+#   namespace: argocd-dev
+#   labels:
+#     app.kubernetes.io/part-of: ai-platform-internal
+#     environment: dev
+#     product: udp-rag
+#     owner: tdi-devprod
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "4"
+#   finalizers:
+#     - resources-finalizer.argocd.argoproj.io
+# spec:
+#   project: ai-platform-internal
+#   source:
+#     repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+#     chart: mcp-server
+#     targetRevision: "1.0.0"
+#     helm:
+#       releaseName: udp-rag-kendra-v2
+#       values: |
+#         name: udp-rag-kendra-v2
+#         namespace: udp-rag
+#         product: udp-rag
+#         labels:
+#           owner: tdi-devprod
+#           environment: dev
+#         image:
+#           repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/mcp-kendra-v2
+#         service:
+#           port: 8004
+#         ingress:
+#           enabled: false
+#         additionalAllowedNamespaces:
+#           - okta-one-studio
+#         secrets:
+#           envFromSm: true
+#         secretKey: 'ai-platform-internal/dev/udp-rag/mcp-kendra-v2'
+#         nodePool: ai-agents
+#         tolerations:
+#           - key: ai-agents
+#             operator: Equal
+#             value: "true"
+#             effect: NoSchedule
+#         podAnnotations:
+#           k8s.grafana.com/scrape: "true"
+#           k8s.grafana.com/metrics.path: "/stats/prometheus"
+#           k8s.grafana.com/metrics.portNumber: "15020"
+#   destination:
+#     name: platform-pipeline-eks-cluster-dev
+#     namespace: udp-rag
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=false
+#       - PrunePropagationPolicy=foreground
+#       - PruneLast=true
+#       - ServerSideApply=false
+#       - ApplyOutOfSyncOnly=true
+#     retry:
+#       limit: 5
+#       backoff:
+#         duration: 30s
+#         factor: 2
+#         maxDuration: 5m
+# ---------------------------------------------------------------------------
+# oktaone-mcp-servicenow — DISABLED (post-GA; code not up to date)
+# ---------------------------------------------------------------------------
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: udp-rag-servicenow
+#   namespace: argocd-dev
+#   labels:
+#     app.kubernetes.io/part-of: ai-platform-internal
+#     environment: dev
+#     product: udp-rag
+#     owner: tdi-devprod
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "4"
+#   finalizers:
+#     - resources-finalizer.argocd.argoproj.io
+# spec:
+#   project: ai-platform-internal
+#   source:
+#     repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+#     chart: mcp-server
+#     targetRevision: "1.0.0"
+#     helm:
+#       releaseName: udp-rag-servicenow
+#       values: |
+#         name: udp-rag-servicenow
+#         namespace: udp-rag
+#         product: udp-rag
+#         labels:
+#           owner: tdi-devprod
+#           environment: dev
+#         image:
+#           repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/mcp-servicenow
+#         service:
+#           port: 8004
+#         ingress:
+#           enabled: false
+#         additionalAllowedNamespaces:
+#           - okta-one-studio
+#         secrets:
+#           envFromSm: true
+#         secretKey: 'ai-platform-internal/dev/udp-rag/mcp-servicenow'
+#         nodePool: ai-agents
+#         tolerations:
+#           - key: ai-agents
+#             operator: Equal
+#             value: "true"
+#             effect: NoSchedule
+#         podAnnotations:
+#           k8s.grafana.com/scrape: "true"
+#           k8s.grafana.com/metrics.path: "/stats/prometheus"
+#           k8s.grafana.com/metrics.portNumber: "15020"
+#   destination:
+#     name: platform-pipeline-eks-cluster-dev
+#     namespace: udp-rag
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=false
+#       - PrunePropagationPolicy=foreground
+#       - PruneLast=true
+#       - ServerSideApply=false
+#       - ApplyOutOfSyncOnly=true
+#     retry:
+#       limit: 5
+#       backoff:
+#         duration: 30s
+#         factor: 2
+#         maxDuration: 5m
+# ---------------------------------------------------------------------------
+# oktaone-mcp-websearch — DISABLED (not in use; Tavily may replace)
+# ---------------------------------------------------------------------------
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: udp-rag-websearch
+#   namespace: argocd-dev
+#   labels:
+#     app.kubernetes.io/part-of: ai-platform-internal
+#     environment: dev
+#     product: udp-rag
+#     owner: tdi-devprod
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "4"
+#   finalizers:
+#     - resources-finalizer.argocd.argoproj.io
+# spec:
+#   project: ai-platform-internal
+#   source:
+#     repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+#     chart: mcp-server
+#     targetRevision: "1.0.0"
+#     helm:
+#       releaseName: udp-rag-websearch
+#       values: |
+#         name: udp-rag-websearch
+#         namespace: udp-rag
+#         product: udp-rag
+#         labels:
+#           owner: tdi-devprod
+#           environment: dev
+#         image:
+#           repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/mcp-websearch
+#         service:
+#           port: 8004
+#         ingress:
+#           enabled: false
+#         additionalAllowedNamespaces:
+#           - okta-one-studio
+#         secrets:
+#           envFromSm: true
+#         secretKey: 'ai-platform-internal/dev/udp-rag/mcp-web-search'
+#         nodePool: ai-agents
+#         tolerations:
+#           - key: ai-agents
+#             operator: Equal
+#             value: "true"
+#             effect: NoSchedule
+#         podAnnotations:
+#           k8s.grafana.com/scrape: "true"
+#           k8s.grafana.com/metrics.path: "/stats/prometheus"
+#           k8s.grafana.com/metrics.portNumber: "15020"
+#   destination:
+#     name: platform-pipeline-eks-cluster-dev
+#     namespace: udp-rag
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=false
+#       - PrunePropagationPolicy=foreground
+#       - PruneLast=true
+#       - ServerSideApply=false
+#       - ApplyOutOfSyncOnly=true
+#     retry:
+#       limit: 5
+#       backoff:
+#         duration: 30s
+#         factor: 2
+#         maxDuration: 5m
+# ---------------------------------------------------------------------------
+# oktaone-mcp-workday — DISABLED (post-GA; code not up to date)
+# ---------------------------------------------------------------------------
+# apiVersion: argoproj.io/v1alpha1
+# kind: Application
+# metadata:
+#   name: udp-rag-workday
+#   namespace: argocd-dev
+#   labels:
+#     app.kubernetes.io/part-of: ai-platform-internal
+#     environment: dev
+#     product: udp-rag
+#     owner: tdi-devprod
+#   annotations:
+#     argocd.argoproj.io/sync-wave: "4"
+#   finalizers:
+#     - resources-finalizer.argocd.argoproj.io
+# spec:
+#   project: ai-platform-internal
+#   source:
+#     repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+#     chart: mcp-server
+#     targetRevision: "1.0.0"
+#     helm:
+#       releaseName: udp-rag-workday
+#       values: |
+#         name: udp-rag-workday
+#         namespace: udp-rag
+#         product: udp-rag
+#         labels:
+#           owner: tdi-devprod
+#           environment: dev
+#         image:
+#           repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/mcp-workday
+#         service:
+#           port: 8004
+#         ingress:
+#           enabled: false
+#         additionalAllowedNamespaces:
+#           - okta-one-studio
+#         secrets:
+#           envFromSm: true
+#         secretKey: 'ai-platform-internal/dev/udp-rag/mcp-workday'
+#         nodePool: ai-agents
+#         tolerations:
+#           - key: ai-agents
+#             operator: Equal
+#             value: "true"
+#             effect: NoSchedule
+#         podAnnotations:
+#           k8s.grafana.com/scrape: "true"
+#           k8s.grafana.com/metrics.path: "/stats/prometheus"
+#           k8s.grafana.com/metrics.portNumber: "15020"
+#   destination:
+#     name: platform-pipeline-eks-cluster-dev
+#     namespace: udp-rag
+#   syncPolicy:
+#     automated:
+#       prune: true
+#       selfHeal: true
+#     syncOptions:
+#       - CreateNamespace=false
+#       - PrunePropagationPolicy=foreground
+#       - PruneLast=true
+#       - ServerSideApply=false
+#       - ApplyOutOfSyncOnly=true
+#     retry:
+#       limit: 5
+#       backoff:
+#         duration: 30s
+#         factor: 2
+#         maxDuration: 5m
+---
+# ---------------------------------------------------------------------------
+# oktaone-mcp-retrieval — ACTIVE (first MCP service; July 22 scope — DPE-452)
+# Source: atko-bt/oktaone-mcp-server services/retrieval → ECR udp-rag/retrieval
+# Port 8080, path prefix /udp/rag. SA = udp-rag-retrieval-sa (created by chart).
+# Needs Pod Identity on udp-rag-retrieval-sa for OpenSearch SigV4 + Bedrock.
+# ---------------------------------------------------------------------------
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: udp-rag-retrieval
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    product: udp-rag
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+    chart: mcp-server
+    targetRevision: "1.0.3"
+    helm:
+      releaseName: udp-rag-retrieval
+      values: |
+        name: udp-rag-retrieval
+        namespace: udp-rag
+        product: udp-rag
+        labels:
+          owner: tdi-devprod
+          environment: dev
+        image:
+          repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/udp-rag/retrieval
+        service:
+          port: 8080
+        ingress:
+          enabled: false
+          pathPrefix: "/udp/rag"
+        additionalAllowedNamespaces:
+          - okta-one-studio
+          - okta-one
+        # MCP_DEFAULT_DAILY_LIMIT / OKTA_ISSUER / OKTA_AUDIENCE are deliberately NOT
+        # set here — they come from the SM secret below via envFrom. The chart renders
+        # `env:` before `envFrom:`, so a value set here would silently override SM.
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: "1"
+            memory: 1536Mi
+        secrets:
+          envFromSm: true
+        secretStoreRef:
+          kind: SecretStore   # DPE-493 namespace-scoped store (udp-rag)
+        secretKey: 'ai-platform-internal/dev/udp-rag/mcp-retrieval'
+        rollout:
+          steps:
+            - setWeight: 100
+          analysis:
+            enabled: false
+        nodePool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.path: "/stats/prometheus"
+          k8s.grafana.com/metrics.portNumber: "15020"
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: udp-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,147 @@
+{{- /* ===========================================================================
+AppConfig feature-flag promotion Sensor (DPE-448) — one per repo that has >=1
+enabled product carrying an `appconfig` block. Fires on primary-branch (dev/
+uat/prod is chosen by the changed FILE, not the ref — see appconfig-flag-router)
+pushes to the repo and dispatches appconfig-flag-router, which computes the net
+diff (GitHub Compare API) and submits one appconfig-flag-promotion child per
+changed config/feature-flags/<product>/<env>.json.
+
+Separate from the deploy push Sensor (sensor-push.yaml): flag promotion is
+config-only (no image build) and triggers on the flag-JSON paths, not code.
+Both can fire on the same push — the flag router no-ops unless a flag file
+actually changed, and the deploy router no-ops unless a product tree changed.
+=========================================================================== */ -}}
+{{- $seen := dict }}
+{{- range $product := .Values.products }}
+{{- $repo := $product.repo }}
+{{- if not (hasKey $seen $repo) }}
+{{- $_ := set $seen $repo true }}
+{{- $flagProducts := include "agents-platform-sensor.repoProductsFlagJson" (dict "Values" $.Values "repo" $repo) }}
+{{- if ne $flagProducts "[]" }}
+{{- $rootSlug := include "agents-platform-sensor.repoRootProductSlug" (dict "Values" $.Values "repo" $repo) }}
+{{- /* Branch set: primary branches of the flag-enabled products on this repo. */}}
+{{- $branchSet := dict }}
+{{- range $p := $.Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $p) }}
+{{- $ac := $p.appconfig | default dict }}
+{{- $profiles := $ac.profiles | default dict }}
+{{- if and (eq $p.repo $repo) (eq $enabled "true") $ac.application $profiles.flags }}
+{{- $_ := set $branchSet (include "agents-platform-sensor.primaryBranch" (dict "Values" $.Values "product" $p)) true }}
+{{- end }}
+{{- end }}
+
+{{ "\n" }}---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $rootSlug }}-flag-push
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    product: {{ $rootSlug | quote }}
+    repository: {{ $rootSlug | quote }}
+    {{- range $k, $v := $.Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  eventBusName: default
+
+  dependencies:
+    - name: {{ $rootSlug }}-flag-push
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - push
+          - path: body.ref
+            type: string
+            value:
+              {{- range $branch, $_ := $branchSet }}
+              - {{ printf "^refs/heads/%s$" $branch | quote }}
+              {{- end }}
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+
+  triggers:
+    - template:
+        name: {{ $rootSlug }}-flag-push-dispatch
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $rootSlug }}-flag-dispatch-
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: appconfig-flag-router
+                  product: {{ $rootSlug }}
+                  repository: {{ $rootSlug }}
+                  trigger: push
+              spec:
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: appconfig-flag-router
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: event-type          # parameters[0]
+                      value: push
+                    - name: repo                # parameters[1]
+                      value: {{ $repo | quote }}
+                    - name: products-json       # parameters[2]
+                      value: {{ $flagProducts | quote }}
+                    - name: revision            # parameters[3]  ← body.after
+                      value: ""
+                    - name: branch              # parameters[4]  ← body.ref
+                      value: ""
+                    - name: before-revision     # parameters[5]  ← body.before
+                      value: ""
+                    - name: actor               # parameters[6]  ← author email / pusher.name
+                      value: ""
+          parameters:
+            - src:
+                dependencyName: {{ $rootSlug }}-flag-push
+                dataKey: body.after
+              dest: spec.arguments.parameters.3.value
+            - src:
+                dependencyName: {{ $rootSlug }}-flag-push
+                dataKey: body.ref
+              dest: spec.arguments.parameters.4.value
+            - src:
+                dependencyName: {{ $rootSlug }}-flag-push
+                dataKey: body.before
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: {{ $rootSlug }}-flag-push
+                dataTemplate: '{{ "{{" }} if and .Input.body.head_commit .Input.body.head_commit.author .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} .Input.body.head_commit.author.email {{ "}}" }}{{ "{{" }} else {{ "}}" }}{{ "{{" }} .Input.body.pusher.name {{ "}}" }}{{ "{{" }} end {{ "}}" }}'
+              dest: spec.arguments.parameters.6.value
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}
+{{- end }}

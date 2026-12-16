@@ -1,0 +1,53 @@
+# Axe runner: runs the Accessibility tab's scans, off the portal's container.
+#
+# Claims queued scans from the portal's Postgres (tdi_portal/axe_store.py), runs
+# each in headless Chromium with axe-core, saves the report back. No port, no
+# Reflex: one scan at a time per task, so capacity = the ECS service's
+# desired_count (terraform/axe_runner.tf, var.axe_runner_count).
+#
+# Build (same CA / private-index notes as Dockerfile):
+#   docker build -f Dockerfile.axe-runner -t tdi-axe-runner .
+# Run against a database:
+#   docker run --rm -e TDI_DATABASE_URL=postgresql+psycopg://... tdi-axe-runner
+
+FROM python:3.13-slim
+
+WORKDIR /app
+
+RUN apt-get update -qq \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optional Okta TLS-inspection CA bundle; see Dockerfile.
+COPY okta-ca-bundle.cr[t] /usr/local/share/ca-certificates/
+RUN if [ -s /usr/local/share/ca-certificates/okta-ca-bundle.crt ]; then \
+      update-ca-certificates; \
+    fi
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+
+COPY requirements-runner.txt .
+RUN --mount=type=secret,id=jfrog_pip_index,required=false \
+    set -eu; \
+    if [ -s /run/secrets/jfrog_pip_index ]; then \
+      PIP_INDEX_URL="$(cat /run/secrets/jfrog_pip_index)" pip install --no-cache-dir -r requirements-runner.txt; \
+    else \
+      PIP_INDEX_URL=https://pypi.org/simple pip install --no-cache-dir -r requirements-runner.txt; \
+    fi
+
+# Headless Chromium with the system libraries it needs (--with-deps), on a
+# shared path so the non-root user below can run it.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+# Only what the runner imports: the scan, the queue and the database.
+COPY tdi_portal/__init__.py tdi_portal/axe_scan.py tdi_portal/axe_store.py tdi_portal/axe_runner.py tdi_portal/db.py ./tdi_portal/
+
+ENV PYTHONUNBUFFERED=1
+RUN useradd --create-home --shell /usr/sbin/nologin runner \
+    && chown -R runner:runner /app
+USER runner
+
+CMD ["python", "-m", "tdi_portal.axe_runner"]

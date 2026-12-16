@@ -1,0 +1,33 @@
+[
+  {
+    "bot_name": "my_agent",
+    "agent_id": "YOUR_AGENT_UUID_HERE",
+    "slug": "my_agent",
+    "name": "My Agent",
+    "bedrock_model_id": "anthropic.claude-3-sonnet-20240229-v1:0",
+
+    "_comment_chat": "--- Chat interface: customise these if your agent differs ---",
+    "chat_path": "/v1/chat/wait",
+    "chat_input_field": "message",
+    "chat_response_field": "response",
+    "chat_extra_fields": {},
+
+    "environments": {
+      "dev": {
+        "endpoint": "https://your-dev-api.example.com/api",
+        "graph_id": null,
+        "dataset": null
+      },
+      "uat": {
+        "endpoint": "https://your-uat-api.example.com/api",
+        "graph_id": null,
+        "dataset": null
+      },
+      "prod": {
+        "endpoint": "https://your-prod-api.example.com/api",
+        "graph_id": null,
+        "dataset": null
+      }
+    }
+  }
+]

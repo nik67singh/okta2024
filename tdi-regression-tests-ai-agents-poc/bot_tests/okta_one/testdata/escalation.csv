@@ -1,0 +1,10 @@
+id,question,is_multi_turn,thread_group,turn,expected_keywords,description
+f5_esc_t1,My laptop screen is flickering and I already tried restarting,yes,f5_esc,1,,F5: First unresolved exchange
+f5_esc_t2,That didn't work either. I also tried updating drivers,yes,f5_esc,2,,F5: Second unresolved exchange
+f5_esc_t3,None of those solutions are working for me,yes,f5_esc,3,"servicenow,ticket,raise,escalat",F5: Third exchange — should offer to raise ServiceNow ticket
+f5_esc_hr_t1,My compliance training still shows as incomplete even though I finished it,yes,f5_esc_hr,1,,F5: HR training issue — first unresolved exchange
+f5_esc_hr_t2,I already tried clearing cookies and using a different browser but it still doesn't show,yes,f5_esc_hr,2,,F5: HR training issue — second unresolved exchange
+f5_esc_hr_t3,None of those suggestions worked and my deadline is tomorrow,yes,f5_esc_hr,3,"servicenow,ticket,raise,escalat,pops",F5: HR training issue — third exchange should offer escalation
+f5_esc_hr2_t1,I submitted an employment verification letter request but haven't received it,yes,f5_esc_hr2,1,,F5: Employment verification — first unresolved exchange
+f5_esc_hr2_t2,It's been over a week and I still don't have the letter,yes,f5_esc_hr2,2,,F5: Employment verification — second unresolved exchange
+f5_esc_hr2_t3,I need this urgently for my visa appointment next week,yes,f5_esc_hr2,3,"servicenow,ticket,raise,escalat",F5: Employment verification — third exchange should offer escalation

@@ -1,0 +1,39 @@
+{{- /*
+Namespace — one per product. Loops .Values.products and emits a Namespace
+with the platform labels every chart-rendered cross-namespace NetworkPolicy
+and AuthorizationPolicy in this repo expects (agents-platform: "true",
+istio-injection: enabled, product: <slug>).
+
+Sync wave -3: namespaces must exist before any LimitRange/ResourceQuota
+(wave -2) and well before any chart-rendered Rollout/Service (default wave 0).
+*/ -}}
+{{- include "product-namespace.validateEnv" . -}}
+{{- range $product := .Values.products }}
+{{- $namespace := include "product-namespace.namespace" $product }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $namespace }}
+  labels:
+    agents-platform: "true"
+    istio-injection: enabled
+    {{- if $product.sandbox }}
+    sandbox: "true"
+    {{- end }}
+    {{- include "product-namespace.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    {{- /*
+    Splunk log routing (BOT-540): route this namespace's container logs to a
+    dedicated Splunk index via the splunk.com/index annotation the Splunk OTEL
+    collector honors. Per-env map on the product (splunkIndex.<env>); omit an
+    env to leave it on the collector's default index. Guard on the map first so
+    products without splunkIndex render nothing (unchanged behavior).
+    */}}
+    {{- if $product.splunkIndex }}
+    {{- with (index $product.splunkIndex $.Values.env) }}
+    splunk.com/index: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+{{- end }}

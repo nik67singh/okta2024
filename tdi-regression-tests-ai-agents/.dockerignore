@@ -1,0 +1,21 @@
+.git
+.github
+*.pyc
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.vscode/
+.idea/
+.venv/
+.venv_verify/
+
+# Reports and env files may contain prior credentials/response bodies —
+# never bake these into an image layer
+reports/
+config/.env
+studio-playwright/node_modules/
+studio-playwright/playwright-report/
+studio-playwright/test-results/
+
+.DS_Store
+README.md

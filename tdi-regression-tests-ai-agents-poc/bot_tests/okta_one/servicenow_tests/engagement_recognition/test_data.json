@@ -1,0 +1,60 @@
+[
+  {
+    "test_id": "oktappreciate_one_time_point",
+    "subcategory": "Oktappreciate One Time Point Request",
+    "name": "Bulk Upload",
+    "prompt": "I need to recognize a list of employees for a project; how do I submit the bulk upload spreadsheet for a one-time Oktappreciate point request?",
+    "expected_keywords": ["bulk upload", "Oktappreciate", "point request"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "oktappreciate_recurring_point",
+    "subcategory": "Oktappreciate Recurring Point Request",
+    "name": "Recurring Points",
+    "prompt": "I would like to set up a recurring individual account bank of points so I can distribute purchased Oktappreciate points to my team members monthly.",
+    "expected_keywords": ["recurring", "Oktappreciate", "monthly"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "recognition_technical_support",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "Technical Support",
+    "prompt": "I am experiencing a technical issue logging into the Awardco platform and cannot redeem my accumulated recognition points.",
+    "expected_keywords": ["Awardco", "technical issue", "recognition points"]
+  },
+  {
+    "test_id": "recognition_report_request",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "Report Request",
+    "prompt": "Can you generate a quarterly report detailing all the recognition points distributed by managers within my specific cost center?",
+    "expected_keywords": ["quarterly report", "recognition points", "cost center"]
+  },
+  {
+    "test_id": "recognition_oktappreciate_points",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "Oktappreciate Points",
+    "prompt": "When will the Oktappreciate recognition points that were approved last Friday officially post to my employee account balance?",
+    "expected_keywords": ["Oktappreciate", "approved", "account balance"]
+  },
+  {
+    "test_id": "recognition_prize_gift",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "Prize / Gift Request",
+    "prompt": "What is the process for redeeming my accumulated Oktappreciate points for a physical prize or a partner gift card?",
+    "expected_keywords": ["redeeming", "prize", "gift card"]
+  },
+  {
+    "test_id": "recognition_oktaversary",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "Oktaversary / Service Anniversary",
+    "prompt": "I have not yet received the notification or the allotted points for my upcoming five-year Oktaversary service anniversary.",
+    "expected_keywords": ["Oktaversary", "five-year", "anniversary"]
+  },
+  {
+    "test_id": "recognition_new_hire_swag",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "New Hire Swag Kit",
+    "prompt": "My new team member started last week and has not received the email link to order their new hire swag kit.",
+    "expected_keywords": ["new hire", "swag kit", "email link"]
+  }
+]

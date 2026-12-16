@@ -1,0 +1,145 @@
+{{- /*
+Emits one sandbox-destroy Sensor per product. Fires on two events that both
+mean "tear down the sandbox":
+  - unlabeled: needs-sandbox label removed from the PR
+  - closed:    PR merged or abandoned (only if it has the needs-sandbox label)
+Two dependencies with separate triggers handle these because the events have
+different payload shapes (unlabeled has body.label.name; closed does not).
+*/ -}}
+{{- range $product := .Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) -}}
+{{- if eq $enabled "true" -}}
+{{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo -}}
+{{- $sandboxLabel := default "needs-sandbox" (default dict $product.sandbox).label -}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $product.slug }}-sandbox-destroy
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    {{- include "agents-platform-sensor.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+spec:
+  eventBusName: default
+
+  # Two independent dependencies — either one can trigger destroy independently.
+  # Each has its own trigger below (linked via `conditions:`).
+  dependencies:
+    # Fires when needs-sandbox is explicitly removed
+    - name: {{ $product.slug }}-sandbox-unlabeled
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - pull_request
+          - path: body.action
+            type: string
+            value:
+              - "^unlabeled$"
+          - path: body.label.name
+            type: string
+            value:
+              - {{ $sandboxLabel | quote }}
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+    # Fires when a sandboxed PR is closed. Filters on labels array so normal
+    # PR closes don't trigger destroy.
+    - name: {{ $product.slug }}-sandbox-closed
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - pull_request
+          - path: body.action
+            type: string
+            value:
+              - "^closed$"
+          - path: body.repository.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+          - path: body.pull_request.labels.#.name
+            type: string
+            value:
+              - {{ $sandboxLabel | quote }}
+
+  # `conditions` links each trigger to exactly one dependency so they fire
+  # independently — without it both would need to fire together (AND, not OR).
+  triggers:
+    {{- range list "unlabeled" "closed" }}
+    - template:
+        name: {{ $product.slug }}-sandbox-destroy-{{ . }}
+        conditions: {{ $product.slug }}-sandbox-{{ . }}
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $product.slug }}-sandbox-destroy-
+                namespace: argo-workflows
+                labels:
+                  product: {{ $product.slug }}
+                  repository: {{ $product.slug }}
+                  trigger: sandbox-destroy
+              spec:
+                entrypoint: destroy
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: okta-one-pipeline-sandbox
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: pr-number   # parameters[0]
+                      value: ""
+                    - name: revision    # parameters[1] — head SHA
+                      value: ""
+                    - name: branch      # parameters[2] — head ref
+                      value: ""
+                    - name: product     # parameters[3] — product slug (mutex scope)
+                      value: {{ $product.slug | quote }}
+          parameters:
+            - src:
+                dependencyName: {{ $product.slug }}-sandbox-{{ . }}
+                dataKey: body.pull_request.number
+              dest: spec.arguments.parameters.0.value
+            - src:
+                dependencyName: {{ $product.slug }}-sandbox-{{ . }}
+                dataKey: body.pull_request.head.sha
+              dest: spec.arguments.parameters.1.value
+            - src:
+                dependencyName: {{ $product.slug }}-sandbox-{{ . }}
+                dataKey: body.pull_request.head.ref
+              dest: spec.arguments.parameters.2.value
+    {{- end }}
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}

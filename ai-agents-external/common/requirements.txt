@@ -1,0 +1,9 @@
+boto3==1.42.59
+aiohttp==3.13.4
+async-lru==2.3.0
+frozendict==2.4.7  # will be built-in in Python 3.15
+python-dotenv==1.2.2
+langgraph==1.1.2
+langgraph-sdk==0.3.11
+valkey-glide==2.3.1
+prometheus-client==0.25.0

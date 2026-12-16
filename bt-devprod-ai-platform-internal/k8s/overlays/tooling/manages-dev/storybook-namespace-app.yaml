@@ -1,0 +1,104 @@
+---
+# =============================================================================
+# Application: okta-one-storybook-namespace-dev
+# =============================================================================
+# Creates and maintains the shared okta-one-storybook namespace on the dev
+# workload cluster. This is NOT a product namespace (not in products.yaml) —
+# it is a platform-level namespace that hosts all per-PR storybook preview
+# releases (storybook-pr-{N}).
+#
+# Reuses the product-namespace chart (Namespace + LimitRange + ResourceQuota
+# + NetworkPolicies + PeerAuthentication) to get the full standard set of
+# namespace-scoped guard resources. Sized for ~20 simultaneous PR pods.
+#
+# The per-PR Deployment/Service/VirtualService resources are NOT managed here
+# — the storybook workflow installs/uninstalls them via `helm upgrade --install`
+# / `helm uninstall` using the storybook-preview chart.
+#
+# DEV ONLY. Storybook previews require SRE delivery of BTI-1955 (ECR repo,
+# IAM role, DNS wildcard, ACM cert).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: okta-one-storybook-namespace-dev
+  namespace: argocd-dev
+  labels:
+    owner: tdi-devprod
+    environment: dev
+    app.kubernetes.io/name: okta-one-storybook-namespace
+    app.kubernetes.io/part-of: ai-platform-internal
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/charts/product-namespace
+    helm:
+      releaseName: okta-one-storybook-namespace-dev
+      valuesObject:
+        env: dev
+
+        # Common labels applied to every resource in this Application.
+        commonLabels:
+          app.kubernetes.io/part-of: ai-platform-internal
+          owner: tdi-devprod
+
+        # LimitRange: tighter defaults than product chart's values.yaml since
+        # nginx storybook pods are lightweight (static file serving only).
+        limitRange:
+          default:
+            cpu: "100m"
+            memory: "128Mi"
+          defaultRequest:
+            cpu: "50m"
+            memory: "64Mi"
+          max:
+            cpu: "200m"
+            memory: "256Mi"
+
+        # Dev Karpenter/EKS node subnet CIDRs — kubelet-probes NetworkPolicy.
+        networkPolicy:
+          nodeCIDRs:
+            - "172.27.141.0/24"
+            - "172.27.142.0/24"
+            - "172.27.143.0/24"
+
+        products:
+          - slug: okta-one-storybook
+            namespace: okta-one-storybook
+            # Splunk index routing: storybook pod logs → dev cluster index.
+            splunkIndex:
+              dev: tdi-ai-okta-one-dev
+            # ResourceQuota: ~20 concurrent PR pods, each app container
+            # (50m/64Mi req, 100m/128Mi lim) PLUS its mandatory Istio
+            # sidecar — pinned to match the app container 1:1 via
+            # sidecar.istio.io/proxyCPU|Memory(Limit) annotations in the
+            # storybook-preview chart (DPE-624), not the much larger
+            # mesh-wide default. Combined per-pod: 100m/128Mi req,
+            # 200m/256Mi lim. Sized here for 20 pods + ~25% headroom.
+            quotas:
+              dev:
+                requests: { cpu: "2500m", memory: "3072Mi" }
+                limits:   { cpu: "5", memory: "6144Mi" }
+                pods: "40"
+
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    # No destination namespace — chart creates okta-one-storybook itself.
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

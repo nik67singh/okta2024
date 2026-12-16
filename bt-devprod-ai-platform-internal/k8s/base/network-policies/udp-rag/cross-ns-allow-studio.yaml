@@ -1,0 +1,52 @@
+---
+# =============================================================================
+# Cross-namespace NetworkPolicy: okta-one + okta-one-studio → udp-rag MCP pods
+# =============================================================================
+# Allows ingress from okta-one (agent) and okta-one-studio into udp-rag
+# mcp-server pods (retrieval :8080, webhook :8090).
+#
+# Pair with egress in the product-namespace chart (egressToUdpRagMcp: true in
+# products.yaml → allow-egress-to-udp-rag-mcp in the product namespace):
+# Ingress (this file) + egress (product-namespace) are both required for in-cluster
+# MCP registration URLs like udp-rag-retrieval.udp-rag.svc.cluster.local:8080.
+#
+# Complements the product-namespace default-deny NP already in place —
+# without these rules, studio-api and okta-one-agent pods are blocked from
+# reaching udp-rag services even with mesh mTLS and AuthorizationPolicy in place.
+#
+# Mesh mTLS (STRICT PeerAuthentication) + AuthorizationPolicy
+# (additionalAllowedNamespaces: [okta-one-studio, okta-one] on the mcp-server chart)
+# provide the identity-based layer; this NP provides the L3/L4 layer.
+#
+# Resource name kept as allow-ingress-from-okta-one-studio for ArgoCD continuity
+# (renaming would prune+recreate and briefly drop Studio access).
+#
+# DPE-466 — replaces the obsolete ALB-target ingress NP from DPE-385.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-okta-one-studio
+  namespace: udp-rag
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: mcp-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: okta-one-studio
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: okta-one
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8090
+          protocol: TCP

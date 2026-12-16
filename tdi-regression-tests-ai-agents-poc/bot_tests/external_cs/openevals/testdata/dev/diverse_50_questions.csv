@@ -1,0 +1,51 @@
+question
+Can you provide logs or information on GET requests made using the compromised API key in our Okta tenant?
+How can the only admin for the Okta tenant reset their forgotten password?
+Why are users in the 'MFA Exceptions' group now being prompted for MFA despite the existing authentication policy exception?
+Why is the user not receiving the Okta activation email despite no issues shown in the logs?
+How can we resolve a mismatch between the primary email in Okta and the corrected email in Active Directory after a domain correction?
+Can support assist in clearing or purging all Okta deprovisioning tasks for the organization?
+Please enable the Device-Bound SSO feature for the preview tenant knauf.oktapreview.com.
+Why does the Workflows application display a blank white page with only 'Setting' text in the production environment but works in preview?
+The customer is requesting the creation of a new Okta tenant with specified configuration details.
+Can you provide more context on why the UKG Pro 'Core' import is failing and not pulling from the Reports as a Service endpoint?
+"Is Okta using its own Twilio pool for SMS in Okta Identity Engine if no custom operator is configured, and how can we address SMS delivery issues?"
+"Is it concerning that there are thousands of login attempts marked as threats from specific IPs in the past 7-10 days, and should any action be taken?"
+How can I regain access to the WawaP.okta.com tenant after being locked out?
+"Why am I getting 'This feature isn't available' when trying to create a Desktop MFA app integration, even though the Interaction Code setting is enabled?"
+The customer is inquiring about email delivery events and triggers.
+The customer is requesting enablement of the 'Manage Active Directory accounts' early access feature in Okta Privileged Access.
+"Is it supported to use the same Okta group as a Push Group in multiple Okta apps, specifically across multiple Google Workspace domains, and what are the best practices for this setup?"
+"Are SAML assertion signatures signed with SHA-256 for custom or catalog apps, and how can this be verified?"
+Can the workflows console be enabled on the preprod2-secure-emea-aberdeen.oktapreview.com tenant to access the 5 out-of-the-box workflows?
+Enable the EA feature for Password migration from AD to Okta for the just-tech-poc.okta.com org in production.
+Why are Okta System Logs delayed by approximately 30 minutes in populating new entries?
+Why does the Okta Agent upgrade show 'unable to migrate configuration of the existing agent' and how can this be resolved?
+Is the log event showing activity from ISP 'Safaricom' on the specified account legitimate?
+How can we regain access to the Okta tenant after all users were locked out due to conflicting authenticator enrollment and global session policies?
+"The customer is requesting assistance in configuring the enrollment policy so that only Okta Verify is available for new users, without options for email and phone."
+Can you check if the specified email is on the spam list and remove it if present so the customer can receive transaction verification emails?
+Request to enable the FF LDAP_ALLOW_NON_UID_ATTR_FOR_LOGIN feature flag for specified tenants.
+The customer is requesting assistance to resolve an issue where Okta cannot push users to a Google Workspace group due to invalid API credentials.
+Can you increase the custom domain limit in the EMEA tenant to match the US tenant?
+Is there an inline hook available for User Import to automate avoiding duplicate usernames?
+Please enable the OIG feature flag as part of the ongoing POC.
+Could you confirm if any maintenance activity or known service disruption occurred on the Okta side during the reported timeframe?
+"Is it recommended and supported to use the full legal organization name in Okta system account settings, and will changing from an acronym to the full name impact existing configurations or user-facing features?"
+How can I identify which machines are affected by the Okta Browser Plugin vulnerability and what is the easiest way to mass rollout a browser extension update?
+Why are imported users unable to log in to O365 and only one able to log in to Okta after connecting the mygsrma.org domain?
+How can I change the administrator email address shown in Okta email MFA messages to a generic support email?
+The customer is requesting assistance to remove specific email addresses from SendGrid's spam reporting list so users can receive OTP emails.
+Why is a deleted AD-synced user account not being recreated in Okta during subsequent AD imports?
+How can we renew the Okta certificate for Office 365 to resolve user login issues?
+Why is the token-exchange grant type missing from the discovery document of the Okta Custom Authorization Server despite being enabled in the access policy?
+"Why is webhook/event hook registration failing during Okta Workflows flow activation, and are there any org-level restrictions or configuration issues causing this?"
+"Can the subdomain be changed from trial-{Phone_number} to brunswickhospital, or to brunswickhospitalcenter if the first option is unavailable?"
+Is there something in the logs that will show what caused a user's usernames for all apps in Okta to be changed to her email address between April 30 and May 4?
+Why is the customer unable to access Okta Ideas via the direct URL or the Support Center in the Admin Console?
+"Is it possible to determine which URL users were trying to reach before being redirected to the SAML SSO endpoint, and can the specific values of {{app}} and {{key}} be identified for the rate limit incidents?"
+Why are other users locked out of the Okta instance with an 'Unable to sign in. Contact support for assistance.' error after initial policy setup?
+What is causing the certificate_unknown(46) error with the Okta Radius Agent and how can it be resolved?
+"The customer is requesting investigation and resolution for a list of users whose Okta emails are being bounced or dropped, and wants to know the reasons for these issues."
+"Can you confirm if it is best practice to use a non-super admin account with only 'Manage Agents', 'Register Agents', and 'Manage Application Directory Integration' permissions for AD agent installation, and whether User or Group permissions are also required?"
+Can Okta Device Access feature flags be enabled for the illinoissos tenant since the customer owns the Device Access SKU and it is provisioned?

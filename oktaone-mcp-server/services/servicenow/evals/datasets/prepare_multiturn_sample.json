@@ -1,0 +1,51 @@
+[
+  {
+    "scenario": "address change (needs_info -> ready)",
+    "initial_message": "I need to update my home address",
+    "user_context": {"full_name": "Jane Doe", "email": "jane.doe@oktadev.com"},
+    "form_id": null,
+    "turns": [
+      {"expect": "needs_info", "answers": {"attestation": "yes"}},
+      {"expect": "ready_to_submit"}
+    ]
+  },
+  {
+    "scenario": "employment verification letter (needs_info -> ready)",
+    "initial_message": "I need an employment verification letter for my landlord",
+    "user_context": {"full_name": "Jane Doe", "email": "jane.doe@oktadev.com"},
+    "form_id": null,
+    "turns": [
+      {"expect": "needs_info", "answers": {"do_you_need_a_standard_letter": "Yes, a standard letter"}},
+      {"expect": "ready_to_submit"}
+    ]
+  },
+  {
+    "scenario": "vague 'benefits' (needs_clarification -> pick -> ready)",
+    "initial_message": "benefits",
+    "user_context": {"full_name": "Jane Doe"},
+    "form_id": null,
+    "turns": [
+      {"expect": "needs_clarification", "pick": "3f02abfcdba990503a0b3a0f9d9619fc"},
+      {"expect": "needs_info", "answers": {"u_category": "Healthcare", "description": "I have a question about my medical plan coverage"}},
+      {"expect": "ready_to_submit"}
+    ]
+  },
+  {
+    "scenario": "out of domain (no_match)",
+    "initial_message": "What's the weather today?",
+    "user_context": {},
+    "form_id": null,
+    "turns": [
+      {"expect": "no_match"}
+    ]
+  },
+  {
+    "scenario": "badge request (context auto-fill -> ready)",
+    "initial_message": "How do I request a new badge for the SF office?",
+    "user_context": {"full_name": "Jane Doe", "email": "jane.doe@oktadev.com", "office": "SF"},
+    "form_id": null,
+    "turns": [
+      {"expect": "ready_to_submit"}
+    ]
+  }
+]

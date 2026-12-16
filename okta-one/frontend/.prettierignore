@@ -1,0 +1,7 @@
+.next
+node_modules
+package-lock.json
+dist
+debug-storybook.log
+CODEOWNERS
+.claude

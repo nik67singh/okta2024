@@ -1,0 +1,59 @@
+# Production profile for real Phase 1 usage — NOT the DPE-688 spike defaults.
+# Copy to terraform.tfvars and overlay with this production profile:
+#   terraform apply -var-file=terraform.tfvars -var-file=phase1.tfvars.example
+# (`terraform.tfvars` contains the real VPC/subnet IDs; this file contains the
+# Phase 1 service settings.)
+#
+# Everything below is gated by a variable with a spike-safe default in
+# variables.tf — this file only flips those switches on.
+
+# --- Scale --------------------------------------------------------------
+# First bootstrap apply: desired_count=0 creates the ECS service before the ECR
+# image exists. The AWS provider stable waiter accepts one deployment and
+# runningCount == desiredCount, so zero tasks can be stable. Push the image,
+# then override desired_count=1 on the next apply (see README).
+#
+# Keep this at one task until Redis is provisioned. Reflex stores session state
+# on local disk by default; scaling beyond one requires exactly one Redis URL form.
+desired_count         = 0
+enable_autoscaling    = false
+wait_for_steady_state = true
+
+# No-auth Redis URL for a private endpoint, OR a Secrets Manager ARN for an
+# authenticated URL — never set both. Uncomment exactly one after provisioning.
+# If redis_url_secret_arn's secret uses a customer-managed KMS key (not the
+# account's default aws/secretsmanager key), also set redis_secret_kms_key_arn
+# so the execution role can decrypt it.
+# redis_url                = "rediss://<private endpoint>:6379"
+# redis_url_secret_arn     = "arn:aws:secretsmanager:us-west-2:020125249763:secret:<secret>"
+# redis_secret_kms_key_arn = "arn:aws:kms:us-west-2:020125249763:key/<key-id>"
+# desired_count            = 2
+# enable_autoscaling       = true
+
+# --- Deployment safety ----------------------------------------------------
+# wait_for_steady_state=true (above) waits for ECS to stabilize after bootstrap.
+enable_execute_command = true
+
+# --- ALB hardening --------------------------------------------------------
+enable_deletion_protection = true # also flip alb.tf's prevent_destroy by hand — see its comment
+log_retention_days         = 30
+
+# --- Database (RDS Postgres: users and access grants) ------------------------
+# Standby replica in a second AZ. Roughly doubles the instance cost, and turning
+# it on for an existing instance is an in-place modify (brief failover/reboot).
+db_multi_az = true
+
+# --- HTTPS / Okta SSO -------------------------------------------------------
+# Flip once the ACM certificate for portal_host is ISSUED (provisioned
+# out-of-band) and an Okta OIDC app + Secrets Manager secret exist.
+# has_cert         = true
+# oidc_secret_name = "TdiTestPortal_Okta_OIDC"
+
+# Axe runners: scans that run at once (the rest queue). See axe_runner.tf.
+axe_runner_count = 3
+
+# Accessibility tab: test-user secrets the axe runners may read for signed-in
+# scans. The default, ["*_Credentials"], covers every test user including new
+# ones; list exact names instead to narrow it, or [] to turn signed-in scans
+# off on ECS (public pages still scan).
+# axe_test_user_secret_patterns = ["*_Credentials"]

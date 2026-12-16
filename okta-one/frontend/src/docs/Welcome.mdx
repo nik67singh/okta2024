@@ -1,0 +1,125 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Welcome" />
+
+# Welcome To Okta One
+
+Okta One is designed to unify and elevate the employee support journey across Okta. It addresses the fragmentation caused by siloed, domain-specific AI agents (such as Pops and Kota) which currently force employees to guess the right channel and repeatedly lose context. Okta One is not another bot, but an intelligent orchestrator that serves as a single entry point. Its core objective is to understand user intent, automatically route the request to the correct agent, and maintain end-to-end context, thereby delivering a consistent, efficient, and trusted self-service experience.
+
+## Projects
+
+This repo hosts two distinct products, plus the shared infrastructure that supports both.
+
+### Okta One
+
+Okta One (internally also called Dex) is an AI assistant made up of three tiers: a Next.js chat UI
+(`frontend/`), a FastAPI backend-for-frontend (`api/`) that handles auth, connector OAuth, and proxies
+chat requests, and a LangGraph-powered orchestrator agent (`backend/agent/`) that routes user questions
+to specialized skills — expense policy, password reset, knowledge-base search, and more — executing
+actions via MCP servers with human-in-the-loop approval gates. The agent uses AWS Bedrock-hosted models
+(Claude for reasoning/tool-calling, Amazon Nova for routing/classification) and AWS Kendra for
+retrieval, with skill configuration stored in PostgreSQL. Together these three services deliver the
+consistent, single-entry-point support experience described above, in place of forcing employees to
+guess between siloed domain bots like Pops and Kota.
+
+### Studio
+
+Studio is a separate product in this repo — an Enterprise AI agent management platform ("Open Agent
+Platform") for building, deploying, and governing LangGraph agents without code. It lets teams
+configure agents and LLM settings, define reusable Skills, manage MCP tool integrations, and control
+access via OpenFGA, all through its own Next.js frontend (`Studio/apps/web/`) and FastAPI backend
+(`Studio/apps/api/`). Studio is effectively the authoring console for the same skills/agent data model
+that the Okta One orchestrator executes at runtime — it has its own deployment pipeline and tag
+namespace (`studio-v*`), separate from Okta One's release train.
+
+### Shared Infrastructure & Tooling
+
+A handful of supporting pieces are shared across both products rather than owned by either. `libs/`
+holds cross-cutting Python and TypeScript libraries — structured logging/metrics (`observability`) and
+a feature-flag client backed by AWS AppConfig — consumed by `api`, `backend/agent`, and Studio's
+backend alike. `db/` wraps Alembic migrations for the orchestrator's PostgreSQL schema, `cicd/` defines
+the CI/CD contract (`ci.yaml`) that plugs Okta One's services into the DevProd platform's Argo/ArgoCD
+pipeline, and `okta_one_cli` is a developer CLI (`okta-one` command) that bootstraps env vars and
+launches the full local stack (Redis, agent, API, frontend) for local development. `mock-server` is a
+standalone Node/Express service that simulates chat API human-in-the-loop behaviors for frontend
+testing, separate from the inline mock API `frontend/` spins up for its own Playwright E2E suite.
+
+## Team Members
+
+The full team lives in [#okta-one-agent-eng-team](https://okta.enterprise.slack.com/archives/C0AG7LS5PEE) on Slack.
+
+### Leadership
+
+- [Pete Lindsey](https://okta.enterprise.slack.com/team/U097VKAEHM1) | VP, TDI Engineering
+- [Chris Carlson](https://okta.enterprise.slack.com/team/U02BP6AH1LZ) | Director, Infrastructure Engineering
+- [Vinayak Varma](https://okta.enterprise.slack.com/team/U09M90TDX4P) | Director, AI Engineering
+- [Deepankar Chanda](https://okta.enterprise.slack.com/team/U0AEQUWFSSK) | Senior Manager, AI Platform Engineering
+- [Saravanan Paramasivan](https://okta.enterprise.slack.com/team/U08541B5BKQ) | Senior Manager, DevProd Engineering
+- [Geoff Price](https://okta.enterprise.slack.com/team/U03TH3JPE3Y) | Manager, Site Reliability Engineering
+- [Abhilash Mallikarjunaradhya](https://okta.enterprise.slack.com/team/U07DE2FMKM0) | Manager, Data Analytics
+
+### Product Management
+
+- [Vivek Vuppala](https://okta.enterprise.slack.com/team/U08PV8XU6G0) | Principal Product Manager, AI
+- [Adam Hochman](https://okta.enterprise.slack.com/team/U0AB79PEGBG) | Principal Product Manager, AI
+- [Alex Anthony](https://okta.enterprise.slack.com/team/U0BPM2JDZKN) | Principal Product Manager, AI
+- [Swathi S](https://okta.enterprise.slack.com/team/U0BAGKSS1ML) | Product Manager
+
+### Design
+
+- [Yue Jiang](https://okta.enterprise.slack.com/team/U0AK46SA7CY) | Staff Product Designer, AI
+- [Eunah Lee](https://okta.enterprise.slack.com/team/U0B7VNP5LNQ) | Staff Product Designer
+
+### Frontend Okta One
+
+- [Jade Cook](https://okta.enterprise.slack.com/team/U0A7RFGHC92) | Staff/Principal Frontend Engineer (InfoTree)
+- [Yaman Shiekh](https://okta.enterprise.slack.com/team/U0AE3GB6CGN) | Principal Software Engineer
+
+### Frontend Studio
+
+- [Hrishikesh Kumar](https://okta.enterprise.slack.com/team/U0APMBMRNUA) | Senior Software Engineer, AI and Automation
+- [Uthaiah BB](https://okta.enterprise.slack.com/team/U0B78FG5HT7) | Staff Software Engineer AI and Automation
+
+### Backend Okta One API
+
+- [Anurag Batra](https://okta.enterprise.slack.com/team/U07973PD3JA) | Senior Engineer
+- [Akash Chatterjee](https://okta.enterprise.slack.com/team/U0A7X101RJP) | Staff Software Engineer
+- [Reeshabh Gadda](https://okta.enterprise.slack.com/team/U013KEVN2UR) | Staff Software Engineer
+- [Aneesh Dua](https://okta.enterprise.slack.com/team/U076VQVFRLP) | Senior Software Engineer
+- [Arnab KarSarkar](https://okta.enterprise.slack.com/team/U01DURNPRHR) | Architect, AI Engineering
+- [Guilherme Gadelha](https://okta.enterprise.slack.com/team/U0AQS4ELX6J) | Senior Software Engineer, Applied AI (BairesDev)
+- [Saurabh Bhatia](https://okta.enterprise.slack.com/team/U07SJ7CJQ14) | Senior Software Engineer
+- [Divyanshu Bandil](https://okta.enterprise.slack.com/team/U0BHD632BLL) | Senior Software Engineer
+
+### Backend Okta One CI/CD
+
+- [Andrew Hummel](https://okta.enterprise.slack.com/team/U09GP8TNS5Q) | Staff Software Engineer
+
+### Backend Okta One CLI
+
+- [Alan De Maman](https://okta.enterprise.slack.com/team/U0B1LTWRSA0) | Senior Software Engineer, Applied AI (BairesDev)
+
+### Backend Studio API
+
+- [Rohith Sheri](https://okta.enterprise.slack.com/team/U0AVCCPK5D5) | Staff Software Engineer, AI
+
+### Site Reliability & Infrastructure
+
+- [Sean Hartrich](https://okta.enterprise.slack.com/team/U0296U1NG3D) | Senior Site Reliability Engineer
+- [Kevin Hicks](https://okta.enterprise.slack.com/team/U037XCS2YKD) | Senior Site Reliability Engineer
+- [Alex Simion](https://okta.enterprise.slack.com/team/U03ASLT0HE2) | Staff Site Reliability Engineer
+- [Vincent Ferreria](https://okta.enterprise.slack.com/team/U094X5B7XGU) | Staff Site Reliability Engineer
+- [Skylar Iolta](https://okta.enterprise.slack.com/team/U096TCLAC3V) | Senior Site Reliability Engineer
+- [Quinton Pharr](https://okta.enterprise.slack.com/team/U092NU023GW) | Associate Site Reliability Engineer
+- [Mac Ragar](https://okta.enterprise.slack.com/team/U03DYGKTNRW) | Workplace Technology Automation Engineer
+- [Soumya Sucharita](https://okta.enterprise.slack.com/team/U02SE893UNP) | Staff Business Application Developer - ServiceNow
+
+### Software Engineering (other)
+
+- [Vi Dao](https://okta.enterprise.slack.com/team/U04CMU1PZV3) | Staff Software Engineer
+- [Parth Pandya](https://okta.enterprise.slack.com/team/U078Z67VB0F) | Senior Software Engineer
+
+## Resources
+
+- [Presentation](https://docs.google.com/presentation/d/1H6aSUNnti53uRY24skkwvxdCejGO17KfIPNcKWATshU/edit?usp=sharing)
+- [Original Prototype](https://www.figma.com/make/0Sm4yfzR4daHPcR1qv9GQk/OktaOne---TMM---CKO_V3--LIVE-)

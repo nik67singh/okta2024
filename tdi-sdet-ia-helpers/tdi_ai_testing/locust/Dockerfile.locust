@@ -1,0 +1,33 @@
+# Locust image with load test files baked in.
+# Both master and worker tasks use this same image.
+#
+# Build (from any repo root containing bot_tests/<agent>/locust/) — requires
+# BuildKit's additional-context support, so build via `tdi-locust compose` /
+# docker_compose.py (which supplies it) rather than a bare `docker build`:
+#   docker build -f tdi_ai_testing/locust/Dockerfile.locust \
+#     --build-context tdi_ai_testing_src=<path to the tdi_ai_testing package dir> \
+#     --build-arg AGENT_NAME=<agent> \
+#     -t tdi-locust .
+#
+# Push to ECR (replace ACCOUNT_ID):
+#   docker tag tdi-locust <ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/tdi-locust:latest
+#   docker push <ACCOUNT_ID>.dkr.ecr.us-west-2.amazonaws.com/tdi-locust:latest
+
+FROM locustio/locust:2.37.1
+
+ARG AGENT_NAME=external_cs
+ARG QUERIES_SOURCE=testdata/load_queries.json
+ARG LOCUST_BASE_DIR=bot_tests/${AGENT_NAME}/locust
+
+RUN pip install --no-cache-dir boto3[crt] jsonschema pyyaml python-dotenv slack_sdk matplotlib
+
+COPY --from=tdi_ai_testing_src . /pkgs/tdi_ai_testing/
+ENV PYTHONPATH=/pkgs
+
+COPY --from=tdi_ai_testing_src locust/locustfile.py /locustfile.py
+COPY --from=tdi_ai_testing_src locust/web_ui /web_ui
+
+COPY ${LOCUST_BASE_DIR}/load_profile.yml /mnt/load_profile.yml
+COPY ${LOCUST_BASE_DIR}/${QUERIES_SOURCE} /mnt/load_queries.json
+COPY ${LOCUST_BASE_DIR}/query_methods.py /query_methods.py
+ENV PYTHONPATH=/pkgs

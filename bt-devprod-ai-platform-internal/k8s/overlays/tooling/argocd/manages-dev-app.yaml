@@ -1,0 +1,82 @@
+---
+# =============================================================================
+# Application: manages-dev-app
+# =============================================================================
+# Lives in the MAIN ArgoCD (argocd namespace on tooling cluster) and is the
+# bridge between the main argocd and the argocd-dev sub-instance: it syncs
+# the contents of k8s/overlays/tooling/manages-dev/ — a kustomize directory
+# containing Applications whose metadata.namespace is `argocd-dev`. Once
+# applied, those child Applications appear inside argocd-dev's namespace
+# and are reconciled by the dev sub-instance's controllers.
+#
+# Children currently include:
+#   - product-namespace-app — renders Namespace + LR + RQ for every product
+#     in products.yaml on the dev workload cluster (BTDSO-164055)
+#   - image-updater-app     — installs Argo CD Image Updater inside argocd-dev
+#                              (BTDSO-164064)
+#
+# Adding more children = drop a new file into manages-dev/ + update
+# manages-dev/kustomization.yaml. This Application sees it on next sync.
+#
+# ignoreDifferences below: Image Updater writes image.tag (and related helm
+# parameters) into child Applications in argocd-dev. Without the ignore +
+# RespectIgnoreDifferences, selfHeal resets tags to git bootstrap values and
+# this app flaps OutOfSync (RB-22). The ignore covers the whole
+# helm.parameters array — put GitOps-owned settings in helm.values instead;
+# changing parameters from git needs a one-shot manual apply or temporary
+# ignore removal. Mirrors litellm-infra-external manages-*/root-app.yaml.
+# AppSet-generated apps use ignoreApplicationDifferences on the AppSet
+# instead (services-appset / migrations-appset).
+#
+# Bootstrapping: requires the main `argocd` ArgoCD on the tooling cluster.
+# That instance does not exist yet (tracked separately as a future
+# install — sub-instances exist today but no main argocd). Until that
+# lands, this Application is inert source-of-truth; create it manually
+# with `kubectl --context k-int-tooling apply -f <this file>` once main
+# argocd is up.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: manages-dev-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: manages-dev-app
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/tooling/manages-dev
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: argocd-dev                    # sub-instance namespace
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jsonPointers:
+        - /metadata/finalizers
+        - /spec/source/helm/parameters
+        - /spec/source/kustomize/images
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false                # sub-instance install owns the namespace
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

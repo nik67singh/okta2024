@@ -1,0 +1,74 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Hooks/useHolidaySeason" />
+
+# useHolidaySeason
+
+**Source:** `src/hooks/useHolidaySeason.ts`
+
+Returns which holiday theme a page should show right now, or `'default'`
+outside every season. It isn't tied to any one page: any component can call
+it. The season windows live in `src/lib/holidaySeason.ts`; the hook only keeps
+the returned value current while the page is open, so adding a new holiday
+never requires touching it. Currently used by the dashboard landing page.
+
+## Signature
+
+```ts
+const season = useHolidaySeason();
+```
+
+Takes no arguments.
+
+## Return value
+
+<table>
+  <thead>
+    <tr>
+      <th>Type</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>HolidaySeason</code>
+      </td>
+      <td>
+        <code>'default'</code> outside every season, otherwise the active
+        season's variant (currently <code>'halloween'</code>).
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+## Behavior
+
+- The first render always returns `'default'`, so server and first client
+  render match and hydration doesn't mismatch. The real variant is set in an
+  effect right after mount.
+- Seasons are annual. Each is a month/day range (`start` inclusive, `end`
+  exclusive) evaluated at midnight America/Los_Angeles. Halloween runs Oct 15
+  through the end of Oct 31 every year.
+- A timer fires at the next season boundary (start or end) so an open page
+  switches themes without a reload. Timeouts are capped at the 32-bit
+  `setTimeout` limit (about 24.8 days), after which the hook re-evaluates and
+  schedules again.
+- The value is also recomputed on window `focus` and on `visibilitychange`,
+  which covers tabs that were asleep and missed their timer.
+- Timer and listeners are cleaned up on unmount.
+
+## Adding a season
+
+Add an entry to `seasons` in `holidaySeason.ts` with a `variant` and
+`{ month, day }` start/end, and extend the `HolidaySeason` union. Seasons
+are assumed not to cross New Year and to fall in daylight time (the offset is
+fixed at `-07:00`).
+
+## Testing
+
+Covered by `useHolidaySeason.test.tsx`:
+
+- variant selection at and around each boundary, including later years
+- an open page switching theme across a boundary via fake timers
+- refreshing after a sleeping tab regains focus

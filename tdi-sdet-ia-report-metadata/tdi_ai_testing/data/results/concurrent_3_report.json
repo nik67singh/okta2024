@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "source": "performance",
+  "test_type": "concurrent",
+  "test_name": "Concurrent Load Test (3 Requests)",
+  "generated_at_utc": "2026-05-11T12:32:47Z",
+  "config": {
+    "Agent": "external_cs",
+    "Endpoint": "https://ai-agents.dev.agents.okta.com/api",
+    "Assistant ID": "react_agent",
+    "Requests": "3",
+    "Concurrency": "3"
+  },
+  "summary": {
+    "total_requests": 3,
+    "successful": 2,
+    "failed": 1,
+    "success_rate": 66.67,
+    "total_time_seconds": 5.634,
+    "throughput_rps": 0.532
+  },
+  "latency_seconds": {
+    "min": 3.682,
+    "avg": 4.657,
+    "median": 4.657,
+    "p95": 5.632,
+    "p99": 5.632,
+    "max": 5.632,
+    "stdev": 1.379
+  },
+  "requests": [
+    {
+      "query_id": 1,
+      "query": "How to request new Okta Service Account For Test Automation User?",
+      "success": true,
+      "latency_seconds": 5.632,
+      "response": "Thanks for reaching out. I\u2019m sorry, I don\u2019t have enough information to answer that.\n\nWhat I can confirm from the available documentation is:\n1. For automated testing, Okta does not provide a way to bypass CAPTCHA.\n2. Possible workarounds are to temporarily disable CAPTCHA during test runs or configure a separate test environment without CAPTCHA enabled.\n3. If you want to request a feature related to bypassing CAPTCHA for automated testing, you can submit an idea for consideration in the Okta Pro"
+    },
+    {
+      "query_id": 2,
+      "query": "What are the security best practices for authentication?",
+      "success": false,
+      "latency_seconds": 3.297,
+      "error": "Rate limit reached: Thanks for asking. The available guidance says to focus on these security best practices for authentication:\n\n1. Never store raw passwords on the client side. Use secure methods for storing tokens, su"
+    },
+    {
+      "query_id": 3,
+      "query": "How does OAuth 2.0 work?",
+      "success": true,
+      "latency_seconds": 3.682,
+      "response": "Thanks for the question. OAuth 2.0 is an authorization protocol that grants access to a set of resources, such as remote APIs or user data.\n\nIn OAuth 2.0, an authorization server can return an authorization code to the client, and that code is then exchanged for an access token. OAuth 2.0 is also described as an extensible framework, so some vendor implementations may not fully work with the Workflows API Connector.\n\nFor Okta Workflows, the API Connector supports OAuth 2.0 only. The connector cu"
+    }
+  ]
+}

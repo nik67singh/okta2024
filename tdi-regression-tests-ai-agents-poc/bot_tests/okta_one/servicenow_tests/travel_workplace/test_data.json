@@ -1,0 +1,98 @@
+[
+  {
+    "test_id": "badge_access_request",
+    "subcategory": "Badge Request",
+    "name": "Access Request",
+    "prompt": "Please add my badge credentials so I can access the NYC MDF server room.",
+    "expected_keywords": ["badge", "NYC", "server room"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "badge_inquiry",
+    "subcategory": "Badge Request",
+    "name": "Badge Inquiry / General Questions",
+    "prompt": "My legacy badge still works fine for the turnstiles. Do I actually need to come to the lobby to replace it?",
+    "expected_keywords": ["legacy badge", "turnstiles", "replace"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "badge_visitor_request",
+    "subcategory": "Badge Request",
+    "name": "Badge Request",
+    "prompt": "I am a Toronto employee visiting the SF office this week, but I forgot my badge. Is there a temporary badge I can get at the front desk?",
+    "expected_keywords": ["temporary badge", "visiting", "front desk"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_badge",
+    "subcategory": "Workplace Request",
+    "name": "Badge Request",
+    "prompt": "I am visiting the San Francisco office for an offsite next week and need to request badge access so I can get through the lobby turnstiles and elevators.",
+    "expected_keywords": ["badge access", "San Francisco", "turnstiles"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_building_facilities",
+    "subcategory": "Workplace Request",
+    "name": "Building & Facilities",
+    "prompt": "The air conditioning in the office is not working well and turns off by itself, who do I contact to get this ventilation issue fixed?",
+    "expected_keywords": ["air conditioning", "ventilation", "facilities"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_ergonomics",
+    "subcategory": "Workplace Request",
+    "name": "Ergonomics",
+    "prompt": "I completed my ergonomic self-assessment report through PBergo and want to know how to get approval to purchase the recommended trackball mouse and keyboard.",
+    "expected_keywords": ["ergonomic", "PBergo", "trackball"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_food_beverage",
+    "subcategory": "Workplace Request",
+    "name": "Food & Beverage",
+    "prompt": "We are hosting a Spanish delegation for the RSA conference in April and need to order a light coffee and breakfast catering setup for forty participants.",
+    "expected_keywords": ["catering", "coffee", "RSA conference"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_furniture",
+    "subcategory": "Workplace Request",
+    "name": "Furniture",
+    "prompt": "I am working as the lobby security officer and would like to request a new standing desk and an ergonomic chair with better lumbar support for the front desk.",
+    "expected_keywords": ["standing desk", "ergonomic chair", "furniture"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_in_person_orientation",
+    "subcategory": "Workplace Request",
+    "name": "In-Person Orientation",
+    "prompt": "My start date is on Monday, but the instructions say in-person onboarding takes place on Tuesday, so do I need to travel to the Chicago office on Monday or Tuesday?",
+    "expected_keywords": ["in-person onboarding", "Chicago", "start date"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_janitorial",
+    "subcategory": "Workplace Request",
+    "name": "Janitorial Support",
+    "prompt": "The men's restroom on the 7th floor is completely out of paper towels and one of the toilets is backed up; can someone from the day porter team refill and fix it?",
+    "expected_keywords": ["restroom", "paper towels", "day porter"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_shipping_receiving",
+    "subcategory": "Workplace Request",
+    "name": "Shipping & Receiving",
+    "prompt": "I need a FedEx shipping label created so I can send a two-pound box of bank forms overnight to the Citibank office in India.",
+    "expected_keywords": ["FedEx", "shipping label", "overnight"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_wfh_store",
+    "subcategory": "Workplace Request",
+    "name": "WFH Store",
+    "prompt": "I am setting up my home workspace for our hybrid model and need to know the budget limits for ordering a sit-stand desk and anti-fatigue floor mat.",
+    "expected_keywords": ["WFH", "sit-stand desk", "budget"],
+    "out_of_scope": true
+  }
+]

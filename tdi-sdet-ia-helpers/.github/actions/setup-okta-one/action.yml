@@ -1,0 +1,148 @@
+name: 'Setup Okta One test environment'
+description: >
+  Shared setup preamble for the Okta One workflows: Python + uv + dependencies (with a
+  transient-failure retry), Playwright, AWS credentials, SECRET_NAME_LOCATOR, and the
+  per-agent Slack secret overrides. The caller job MUST run actions/checkout BEFORE this
+  (a local composite action needs the repo already checked out). Boolean-ish inputs are
+  strings compared to 'true'. SECRET_NAME_LOCATOR is written to $GITHUB_ENV, so it is
+  available to the job's later steps.
+
+inputs:
+  python-version:
+    description: 'Python version'
+    required: false
+    default: '3.13'
+  environment:
+    description: "Target env (dev/uat) — used to derive Okta_One_{ENV}_Credentials"
+    required: false
+    default: 'uat'
+  aws-config-data:
+    description: 'Contents of ~/.aws/config (pass secrets.aws_config_data — composites cannot read secrets directly)'
+    required: true
+  aws-region:
+    description: 'AWS region'
+    required: false
+    default: 'us-west-2'
+  aws-profile:
+    description: 'AWS profile name used by the Slack-override / verify steps'
+    required: false
+    default: 'okta-bt-ia-devprod-cicd'
+  install-playwright:
+    description: "Install Playwright chromium ('true'/'false')"
+    required: false
+    default: 'true'
+  install-aws-cli:
+    description: "Install the AWS CLI if missing ('true'/'false')"
+    required: false
+    default: 'false'
+  verify-aws-creds:
+    description: "Run 'aws sts get-caller-identity' as a non-blocking check ('true'/'false')"
+    required: false
+    default: 'false'
+  copy-env-config:
+    description: "cp config/.env.example config/.env ('true'/'false')"
+    required: false
+    default: 'true'
+  set-secret-locator:
+    description: "Write SECRET_NAME_LOCATOR=Okta_One_{ENV}_Credentials to $GITHUB_ENV ('true'/'false')"
+    required: false
+    default: 'true'
+  run-slack-overrides:
+    description: "Apply per-agent Slack secret overrides ('true'/'false')"
+    required: false
+    default: 'true'
+  clear-cookies:
+    description: "Remove /tmp/okta_one_ui_test_cookies.json to force a fresh login ('true'/'false')"
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v7
+
+    - name: Install dependencies
+      shell: bash
+      run: |
+        export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+        for attempt in 1 2 3; do
+          if uv pip install --system -r requirements.txt; then
+            break
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            echo "❌ uv pip install failed after 3 attempts (likely a transient PyPI CDN issue)"
+            exit 1
+          fi
+          echo "⚠️  uv pip install failed (attempt $attempt/3) — retrying in $((attempt * 10))s..."
+          sleep $((attempt * 10))
+        done
+
+    - name: Install Playwright browsers
+      if: inputs.install-playwright == 'true'
+      shell: bash
+      run: playwright install chromium --with-deps
+
+    - name: Install AWS CLI
+      if: inputs.install-aws-cli == 'true'
+      shell: bash
+      run: |
+        if command -v aws &>/dev/null; then
+          echo "✅ AWS CLI already installed: $(aws --version)"
+        else
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq wget unzip
+          wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+          unzip -qq awscliv2.zip
+          sudo ./aws/install
+          echo "✅ AWS CLI installed: $(aws --version)"
+        fi
+
+    - name: Configure AWS credentials
+      shell: bash
+      run: |
+        mkdir -p ~/.aws
+        echo "${{ inputs.aws-config-data }}" > ~/.aws/config
+        chmod 600 ~/.aws/config
+
+    - name: Verify AWS credentials
+      if: inputs.verify-aws-creds == 'true'
+      shell: bash
+      run: |
+        aws sts get-caller-identity --profile "${{ inputs.aws-profile }}" \
+          || echo "⚠️  AWS credential check failed"
+
+    - name: Copy env config
+      if: inputs.copy-env-config == 'true'
+      shell: bash
+      run: cp config/.env.example config/.env
+
+    - name: Set environment-specific secret
+      if: inputs.set-secret-locator == 'true'
+      shell: bash
+      run: |
+        ENV_UPPER="$(echo '${{ inputs.environment }}' | tr '[:lower:]' '[:upper:]')"
+        echo "SECRET_NAME_LOCATOR=Okta_One_${ENV_UPPER}_Credentials" >> "$GITHUB_ENV"
+
+    - name: Apply per-agent Slack secret overrides
+      if: inputs.run-slack-overrides == 'true'
+      shell: bash
+      # Non-blocking: composite steps can't rely on continue-on-error, so swallow failures here.
+      run: |
+        python -m tdi_ai_testing.tools.resolve_slack_overrides \
+          --secret-name-locator "${SECRET_NAME_LOCATOR}" \
+          --region "${{ inputs.aws-region }}" \
+          --profile "${{ inputs.aws-profile }}" \
+          || echo "⚠️  resolve_slack_overrides failed (non-blocking)"
+
+    - name: Clear cached cookies (force fresh login)
+      if: inputs.clear-cookies == 'true'
+      shell: bash
+      run: |
+        rm -f /tmp/okta_one_ui_test_cookies.json
+        echo "✓ Cleared cached cookies - tests will perform fresh login"

@@ -1,0 +1,155 @@
+---
+# =============================================================================
+# ApplicationSet: products-migrations-uat
+# =============================================================================
+# Generates ONE {slug}-db-migrations Application per product that has a
+# type:job service in its cicd/ci.yaml. The migration-job chart renders one
+# Job per logical DB (the appset-plugin serializes the per-product DB list
+# into `databases` below). No product name in this filename — onboarding a
+# new product's migrations is purely a ci.yaml change.
+#
+# No auto-sync: the pipeline's wait-for-migrations step is the sole sync
+# trigger, eliminating the race where ArgoCD syncs before Image Updater
+# has written the new image tag.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: products-migrations-uat
+  namespace: argocd-uat
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  labels:
+    app.kubernetes.io/name: products-migrations
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: uat
+    owner: tdi-devprod
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - "missingkey=error"
+
+  ignoreApplicationDifferences:
+    - jsonPointers:
+        - /spec/source/helm/parameters
+
+  generators:
+    - plugin:
+        configMapRef:
+          name: appset-plugin-migrations
+        requeueAfterSeconds: 120
+        input:
+          parameters:
+            env: uat
+            # ciRef is per-product, not per-AppSet. See manages-uat/services-appset.yaml.
+
+  template:
+    metadata:
+      name: '{{ .argoApp }}'
+      namespace: argocd-uat
+      annotations:
+        argocd.argoproj.io/sync-wave: "4"
+        # Image Updater config — LIVE: this env's ImageUpdater CR now sets
+        # `useAnnotations: true` and selects Applications by the
+        # `image-updater: annotations` label, so everything below is the actual
+        # source of truth for how this Application's image is updated.
+        #
+        # These annotations first landed INERT (#157) and were activated by the
+        # CR flip. Before the flip their values were verified byte-identical to
+        # the static CR rows they replaced — see the pinned expectations in
+        # scripts/test-image-tag-bootstrap.py::test_image_updater_allow_tags.
+        #
+        # The alias is `{{ .argoApp }}` rather than the old `migrate` so it
+        # matches the CR row it replaced, keeping `image_alias` stable in
+        # controller logs and metrics.
+        argocd-image-updater.argoproj.io/image-list: '{{ .argoApp }}=814562774165.dkr.ecr.us-west-2.amazonaws.com/{{ .ecr }}'
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.update-strategy: newest-build
+        # UNION of every componentTags prefix plus bare `v*-rc*` — see
+        # _image_updater_allow_tags(all_component_scopes=True). A migrations image
+        # is built and tagged on EVERY scoped release (`api-v*-rc*`,
+        # `agent-v*-rc*`, `ui-v*-rc*`) as well as bare `v*-rc*`, because DPE-654
+        # exempted `type: job` services from the deploy pipeline's services-scope
+        # filter — dropping them let a scoped release ship new application code
+        # against the OLD database schema.
+        # index+default (not .imageAllowTags) so this manifest is safe to land
+        # before `make build-appset-plugin` rolls the image that emits the param:
+        # direct key access under missingkey=error would fail every row's render
+        # and freeze Application generation.
+        #
+        # The default is now a REAL fallback, not a placeholder: with the CR
+        # flipped, whatever renders here is what Image Updater uses. Bare
+        # `v*-rc*` is a strict SUBSET of every row's correct value, so if the
+        # plugin ever stops emitting `imageAllowTags` (rolled back image, bad
+        # deploy) scoped and studio-prefixed releases stop updating while bare
+        # releases keep working — degraded, never wrong. It must stay a subset:
+        # widening it here would let a row accept a tag it should reject.
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.allow-tags: '{{ index . "imageAllowTags" | default `regexp:^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$` }}'
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.force-update: "true"
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.helm.image-name: image.repository
+        argocd-image-updater.argoproj.io/{{ .argoApp }}.helm.image-tag: image.tag
+      labels:
+        source-type: oci-helm
+        owner: tdi-devprod
+        environment: uat
+        product: '{{ .product }}'
+        # Selected by the products-<env> ImageUpdater CR
+        # (useAnnotations: true). A LABEL, not a slug allowlist, so
+        # onboarding a product stays a products.yaml-only change —
+        # every Application these generic AppSets emit is
+        # annotation-driven by construction. Hand-authored
+        # Applications (udp-rag-apps.yaml) deliberately lack it and
+        # stay on their own static-rows CR.
+        image-updater: annotations
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+
+    spec:
+      project: ai-platform-internal
+
+      source:
+        repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+        chart: migration-job
+        targetRevision: "1.0.0"
+        helm:
+          releaseName: '{{ .argoApp }}'
+          values: |
+            name: '{{ .argoApp }}'
+            namespace: '{{ .namespace }}'
+            product: '{{ .product }}'
+            # image.tag is owned by Argo CD Image Updater (helm parameter).
+            image:
+              repository: '814562774165.dkr.ecr.us-west-2.amazonaws.com/{{ .ecr }}'
+            awsRegion: us-west-2
+            # NodePool driven from products.yaml — keeps the migration Jobs
+            # on the same Karpenter pool as the product's runtime services.
+            nodePool: '{{ .nodePool }}'
+            priorityClassName: agents-platform-standard
+            labels:
+              owner: tdi-devprod
+              environment: uat
+            # Logical DBs to migrate — the migration-job chart renders one
+            # Job per element. Serialized by the appset-plugin /migrations
+            # endpoint: per-DB rdsHost/rdsDbUser/rdsDbName/alembicSection/
+            # serviceAccountName resolved from the product's unified
+            # `databases:` map in products.yaml (all DBs are peers; the
+            # runtime one is just flagged `runtime: true`). Each Job mints
+            # its own RDS IAM token.
+            databases:{{ .databasesYaml | nindent 14 }}
+
+      destination:
+        name: platform-pipeline-eks-cluster-uat
+        namespace: '{{ .namespace }}'
+
+      # No automated sync — pipeline triggers after Image Updater sets image.tag.
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=false
+          - ServerSideApply=false
+          # Explicit false required: default/project SSA conflicts with
+          # pipeline syncStrategy.hook.force=true (--force + --server-side).
+        retry:
+          limit: 3
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 5m

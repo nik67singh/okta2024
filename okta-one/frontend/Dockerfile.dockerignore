@@ -1,0 +1,43 @@
+# Build context allowlist for frontend/Dockerfile (built from repo root).
+# BuildKit uses this file in place of the root .dockerignore when it exists.
+
+# Workspaces / build artifacts
+**/node_modules
+**/.next
+**/out
+**/build
+**/dist
+**/coverage
+**/storybook-static
+
+# VCS / IDE / OS
+.git
+.github
+.vscode
+.idea
+.DS_Store
+**/*.log
+
+# Local-only env files. .env.production IS shipped in the image (it carries
+**/.env
+**/.env.local
+**/.env.*.local
+!**/.env.sample
+!**/.env.production
+
+# Misc
+**/*.bak
+**/*.tmp
+
+# Out-of-scope monorepo paths (frontend image needs frontend/ + root package
+# files + libs/typescript for @okta-one/* path aliases / transpilePackages)
+api
+backend
+infra
+libs/python
+terminals
+testing
+.langgraph_api
+.husky
+.claude
+.cursor

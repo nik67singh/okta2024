@@ -1,0 +1,178 @@
+[
+  {
+    "test_id": "leave_maternity_paternity",
+    "subcategory": "Request Leave of Absence",
+    "name": "Maternity/Paternity/Adoption Leave",
+    "prompt": "My wife and I are expecting a baby in April, what forms do I need to complete with The Larkin Company to formally request paternity leave?",
+    "expected_keywords": ["paternity leave", "Larkin Company", "forms"]
+  },
+  {
+    "test_id": "leave_medical_sick",
+    "subcategory": "Request Leave of Absence",
+    "name": "Medical/Sick Leave",
+    "prompt": "I recently injured my back and will need to take a continuous medical leave of absence for two months to recover.",
+    "expected_keywords": ["medical leave", "injured", "two months"]
+  },
+  {
+    "test_id": "leave_personal",
+    "subcategory": "Request Leave of Absence",
+    "name": "Personal Leave",
+    "prompt": "I would like to apply for an unpaid personal leave of absence for three weeks to handle a private family matter.",
+    "expected_keywords": ["personal leave", "unpaid", "family matter"]
+  },
+  {
+    "test_id": "leave_family_care",
+    "subcategory": "Request Leave of Absence",
+    "name": "Family Care Leave",
+    "prompt": "I need to take time off to care for my critically ill parent; how do I apply for family care leave?",
+    "expected_keywords": ["family care leave", "critically ill", "parent"]
+  },
+  {
+    "test_id": "leave_military",
+    "subcategory": "Request Leave of Absence",
+    "name": "Military/Reservist Leave",
+    "prompt": "I received orders for a mandatory national guard training deployment next month and need to file for military reservist leave.",
+    "expected_keywords": ["military", "national guard", "deployment"]
+  },
+  {
+    "test_id": "leave_bereavement",
+    "subcategory": "Request Leave of Absence",
+    "name": "Bereavement Leave",
+    "prompt": "I recently experienced a death in my immediate family and need to understand the policy for logging bereavement leave.",
+    "expected_keywords": ["bereavement", "death", "immediate family"]
+  },
+  {
+    "test_id": "vacation_pto",
+    "subcategory": "Time Away Inquiry",
+    "name": "Paid Time Off (PTO)",
+    "prompt": "I will be chaperoning my child's school field trip this Thursday, should the absence be logged as PTO or VTO?",
+    "expected_keywords": ["PTO", "VTO", "field trip"]
+  },
+  {
+    "test_id": "vacation_other_time_off",
+    "subcategory": "Time Away Inquiry",
+    "name": "Other Time Off",
+    "prompt": "I received a summons for jury duty next week; what specific time off category do I select in Workday?",
+    "expected_keywords": ["jury duty", "time off category", "Workday"]
+  },
+  {
+    "test_id": "accommodation_requesting",
+    "subcategory": "New Accommodation Request",
+    "name": "Requesting Accommodation",
+    "prompt": "I have a medical condition affecting my ability to comply with the in-office policy and I am requesting a reasonable accommodation under the ADA.",
+    "expected_keywords": ["accommodation", "ADA", "medical condition"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_workplace_modification",
+    "subcategory": "New Accommodation Request",
+    "name": "Workplace Modification",
+    "prompt": "How do I submit a request for a workplace modification, such as requiring a dim screen and frequent breaks due to my health condition?",
+    "expected_keywords": ["workplace modification", "dim screen", "breaks"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_at_work",
+    "subcategory": "New Accommodation Request",
+    "name": "At-Work Accommodation",
+    "prompt": "I need an at-work accommodation for up to two thirty-minute breaks per day as needed to recover from panic attacks; how is this arranged?",
+    "expected_keywords": ["at-work accommodation", "breaks", "panic attacks"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_modify_existing",
+    "subcategory": "New Accommodation Request",
+    "name": "Modify an Existing Accommodation",
+    "prompt": "My healthcare provider recommends extending my currently approved work from home accommodation until next year; how do I modify my existing accommodation dates?",
+    "expected_keywords": ["extend", "work from home", "modify"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_general_question",
+    "subcategory": "New Accommodation Request",
+    "name": "General Question Related to Accommodation",
+    "prompt": "Does the company have any policy or benefit that supports an employee's request for a role adjustment due to medical conditions?",
+    "expected_keywords": ["role adjustment", "medical conditions", "policy"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_question_about_request",
+    "subcategory": "New Accommodation Request",
+    "name": "Question About Request",
+    "prompt": "I gave my Larkin representative all of the requested medical forms several weeks ago; how can I check the status of my pending accommodation request?",
+    "expected_keywords": ["Larkin", "status", "pending"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_other_leave_type",
+    "subcategory": "New Accommodation Request",
+    "name": "Other Leave Type",
+    "prompt": "I need a continuous leave of absence as an accommodation to process grief and manage childcare after a family loss; how do I apply for this other leave type?",
+    "expected_keywords": ["continuous leave", "grief", "accommodation"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_rto",
+    "subcategory": "New Accommodation Request",
+    "name": "RTO",
+    "prompt": "I am seeking an exception to the RTO policy because my current medications make commuting to the office highly challenging.",
+    "expected_keywords": ["RTO", "exception", "medications"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_leaves_of_absence",
+    "subcategory": "New Accommodation Request",
+    "name": "Leaves of Absence",
+    "prompt": "My health care provider stated I cannot continue to work right now and advises a continuous leave of absence; where do I submit my medical certificate for this absence?",
+    "expected_keywords": ["continuous leave", "medical certificate", "cannot work"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_medical_sick_leave",
+    "subcategory": "New Accommodation Request",
+    "name": "Medical/Sick Leave",
+    "prompt": "I have been diagnosed with an ankle sprain and instructed to take complete rest; how do I request a temporary work from home medical leave arrangement for three weeks?",
+    "expected_keywords": ["work from home", "ankle sprain", "medical leave"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_medical_pharmacy",
+    "subcategory": "New Accommodation Request",
+    "name": "Medical Pharmacy",
+    "prompt": "I have been prescribed medications that adversely affect my ability to commute safely; how do I request a pharmacy-related medical exception to work fully remote?",
+    "expected_keywords": ["medications", "commute", "remote"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_vision",
+    "subcategory": "New Accommodation Request",
+    "name": "Vision",
+    "prompt": "I am experiencing reduced vision and require an accommodation for a dim screen and reduced computer use; how do I submit documentation from my eye specialist?",
+    "expected_keywords": ["reduced vision", "dim screen", "eye specialist"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_modify_existing_extension",
+    "subcategory": "New Accommodation Request",
+    "name": "Modify Existing Accommodation",
+    "prompt": "I need to file an extension for my ongoing continuous leave because earlier estimates of my return to work date have been inaccurate; how do I modify this existing accommodation?",
+    "expected_keywords": ["extension", "continuous leave", "return to work"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_general_larkin",
+    "subcategory": "New Accommodation Request",
+    "name": "General Question",
+    "prompt": "Can you explain what the Larkin Company is and what the general purpose of contacting them is for a workplace exception?",
+    "expected_keywords": ["Larkin Company", "workplace exception", "purpose"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "accommodation_travel_request",
+    "subcategory": "New Accommodation Request",
+    "name": "Requesting Accommodation (Travel)",
+    "prompt": "My doctor advises upgrading my flight seat to a flat-laying position for business travel; how do I submit this specific travel accommodation request?",
+    "expected_keywords": ["flight seat", "travel accommodation", "doctor"],
+    "out_of_scope": true
+  }
+]

@@ -1,0 +1,62 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/TypeScript & Imports" />
+
+# TypeScript & Imports
+
+## Path aliases
+
+- `@/*` maps to `src/*` (see `tsconfig.json`) — prefer it over relative `../../` paths for anything outside the current component directory.
+- `@okta-one/feature-flags` maps to `../libs/typescript/feature-flags/src/index.ts`, a workspace package outside `frontend/`. It isn't imported anywhere in `src/` yet, but the alias is already wired up.
+
+## Global types (`src/global.d.ts`)
+
+`src/global.d.ts` has no `import`/`export` statements, which is what makes it a true ambient declaration file — every type in it is available everywhere with no import. It declares:
+
+- **Chat domain**: `Thread`, `Message`, `Role` (`'human' | 'ai' | 'error'`), `RecentChat`, `RecentsResponse`, `TitleStatus`, `ThinkingStep`, `Source`, `MessageFeedback`, `PromptHandler`.
+- **HITL (human-in-the-loop) forms**: `HitlApproval`, `HitlForm`, `HitlFormField`, `HitlFormFieldOption`, `HitlFormAction`.
+- **Auth/connectors**: `MeResponse`, `Connector` (`'google' | 'jira' | 'servicenow' | 'workday'`), `ConnectorMap` (derived as `MeResponse['connectors']`).
+- **ServiceNow**: `ServiceNowTicket`, `ServiceNowTicketsResponse`.
+- **Browser API shims**: `SpeechRecognition`, `SpeechRecognitionEvent`, and augmentations of the built-in `Window` (`SpeechRecognition`, `webkitSpeechRecognition`) and `HTMLElement` (`showPopover`, `hidePopover`) interfaces.
+
+Several of these (`Thread`, `Message`, `MessageFeedback`, `ServiceNowTicket`) carry a data-classification comment (Okta Restricted) directly above the interface — read those before changing the shape of conversation or ticket data.
+
+Types used by exactly one API route or hook (e.g. `TicketsApiResponse` in `useServiceNowTickets.ts`, `LoginUrlResponse`/`ConnectorLinkResponse`/etc. in `lib/apiClient.ts`, `HitlInterrupt` in `lib/apiClient.ts`) are **not** in `global.d.ts` — they're declared locally in the file that uses them. `global.d.ts` is reserved for types shared across many files.
+
+## Import order
+
+There's no `import/order` ESLint rule — order isn't enforced by tooling, but the codebase follows a consistent convention in practice:
+
+1. `'use client'` directive (if present) — always the first line, before any imports.
+2. React (`react`, hooks)
+3. Third-party libraries (MUI, `react-markdown`, etc.)
+4. Odyssey (`@okta/odyssey-react-mui`, `@okta/odyssey-react-mui/icons`, `@okta/odyssey-react-mui/labs`, `@okta/odyssey-design-tokens`)
+5. Next.js (`next/image`, `next/navigation`, `next/dynamic`)
+6. App-level imports (`@/...`)
+7. Local relative imports (`./`, `../`), including the component's own `*.styles` module
+
+In practice, local relative imports (especially the `./Component.styles` import) are often placed right after the React import rather than at the end — see `Conversation.tsx`, `UserPromptForm.tsx`, `LoginForm.tsx`, `Stream.tsx`. Treat the ordering above as a loose convention to follow for new files, not a strictly enforced sequence.
+
+## Strict mode & `any`
+
+- `tsconfig.json` has `"strict": true`.
+- `@typescript-eslint/no-explicit-any` is an **error** (not just a warning). The one exception in the codebase is `src/types/assets.d.ts`'s `*.svg` module declaration, which has an inline `eslint-disable-next-line` with a comment explaining why (`any` is required to mirror `next/image-types/global`'s SVG typing and avoid conflicts with `@svgr/webpack`). Don't add new `any` usages without the same kind of justified, scoped disable.
+- `@typescript-eslint/no-unused-vars` is a warning.
+- Type-only imports (`import type { ... }`) are not enforced by ESLint (no `@typescript-eslint/consistent-type-imports` rule) and are rarely used — the only occurrence in `src/` is `src/app/layout.tsx`'s `import type { Metadata } from 'next'`. Regular `import { Foo }` is the norm even when `Foo` is only used as a type.
+- No enums exist in `src/` — string union types (e.g. `Role`, `TitleStatus`, `Connector`) are the convention for closed sets of string values.
+
+## Typing API responses
+
+Request/response shapes for API calls are typed as TypeScript `interface`s, generally colocated with the function/hook that makes the call rather than centralized:
+
+- Shared, cross-cutting response shapes (`MeResponse`, `RecentsResponse`, `ServiceNowTicketsResponse`) live in `src/global.d.ts`.
+- Endpoint-specific shapes live next to their caller — e.g. `LoginUrlResponse`, `ConnectorLinkResponse`, `HitlInterrupt` in `src/lib/apiClient.ts`, or `TicketsApiResponse` in `src/hooks/useServiceNowTickets.ts`.
+- Simple, single-use response shapes are often typed inline as an anonymous object type at the call site (e.g. `Promise<{ thread_id: string }>` in `apiClient.ts`) rather than given a named interface.
+
+## Component props typing
+
+Most components declare props via an `export namespace ComponentName { export interface Props { ... } }` block above the component, then type the component as `FC<ComponentName.Props>` (e.g. `Tooltip`, `Notification`, `UserPromptForm`, `InitialPromptForm`). A few components (`OdysseyWrapper`, `LegalFooter`, `MyTickets`, `Conversation`) take no props or destructure inline without a namespace. When a component does take props, follow the namespace pattern rather than a plain top-level `Props` interface or type alias — there are no plain `interface Props` declarations in the component tree.
+
+## Barrel exports
+
+Every component directory under `src/components/` (including nested `components/` subfolders) has an `index.ts` that re-exports the component, e.g. `export { LegalFooter } from './LegalFooter';`. This isn't enforced by an ESLint rule — it's a manual convention — but it's followed with no exceptions found in the current tree, so new components should include one.

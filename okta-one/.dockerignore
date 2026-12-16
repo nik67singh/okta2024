@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.yarn/cache
+**/.turbo
+**/__pycache__
+**/*.pyc
+.git
+.venv
+**/.venv

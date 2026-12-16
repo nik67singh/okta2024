@@ -1,0 +1,4 @@
+boto3==1.42.59
+alembic==1.18.4
+# sqlalchemy uses legacy psycopg2
+psycopg2-binary==2.9.11

@@ -1,0 +1,64 @@
+name: Run Retrieval Tests
+
+on:
+  pull_request:
+    paths:
+      - "services/retrieval/**"
+      - ".github/workflows/run-tests-retrieval.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: run-tests-retrieval-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: "Run pytest with coverage (retrieval)"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/retrieval
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/retrieval/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests with coverage
+        # Fails the job (non-zero exit) if any test fails — no continue-on-error here.
+        # This blocks the PR via required-status-check branch protection.
+        run: |
+          python -m pytest tests/ --cov=src --cov-report=term-missing --cov-report=html:coverage.html -v
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-coverage-html-report
+          path: services/retrieval/coverage.html
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Retrieval Test Run Summary"
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Branch | \`${{ github.head_ref || github.ref_name }}\` |"
+            echo "| Triggered by | @${{ github.actor }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

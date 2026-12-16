@@ -1,0 +1,49 @@
+---
+# =============================================================================
+# Workload isolation: PriorityClass tiers (cluster-scoped)
+# =============================================================================
+# Same three-tier model as litellm-infra-external/k8s/base/karpenter/
+# priority-classes.yaml, with tier examples rewritten for this platform's
+# products (okta-one, okta-one-studio, udp-rag, …). Pod templates set
+# `priorityClassName` so under cluster CPU/memory pressure the scheduler
+# preempts best-effort first, then standard, then critical.
+#
+# Tier assignment (canonical — wire via ai-agent / next-app / migration-job
+# chart values):
+#   agents-platform-critical    All product runtime services (okta-one api/
+#                               agent/frontend, okta-one-studio api/web,
+#                               udp-rag query path when K8s-served)
+#   agents-platform-standard    Short-lived jobs (db migrations)
+#   agents-platform-best-effort Sandbox PR preview pods, ad-hoc test pods
+#
+# Numeric values are spaced by 500 so future tiers can land between them
+# without re-numbering.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: agents-platform-critical
+  labels:
+    owner: tdi-architecture
+value: 1000
+globalDefault: false
+description: "Product runtime pods (okta-one api/agent/frontend, studio api/web). Preempts standard and best-effort during cluster pressure."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: agents-platform-standard
+  labels:
+    owner: tdi-architecture
+value: 500
+globalDefault: false
+description: "Short-lived product jobs (db migrations). Preempted by critical."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: agents-platform-best-effort
+  labels:
+    owner: tdi-architecture
+value: 100
+globalDefault: false
+description: "Sandbox PR previews and ad-hoc test pods. Preempted first under pressure."

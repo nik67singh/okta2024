@@ -1,0 +1,272 @@
+name: Okta One Studio Playwright (Dev)
+
+# Studio's Playwright TypeScript tests (studio-playwright/) on Dev: the canary
+# hourly, the full suite daily, either on demand.
+#
+# Slack, to Studio's channel (SLACK_CHANNEL_ID in Okta_One_Studio_DEV_Credentials):
+#   • the hourly canary posts only when its result changes (pass → fail,
+#     fail → pass), as the old pytest canary did: 24 runs a day would otherwise
+#     train everyone to mute the channel. The last result is a marker object,
+#     s3://tdi-ai-regression-tests/_state/okta_one_studio/playwright_canary/dev.txt;
+#   • the daily full suite and every manual run post their result each time;
+#   • a run whose tests couldn't start (sign-in, setup) leaves the marker alone
+#     and stays quiet hourly, so an IdP blip isn't reported as a Studio failure;
+#     the daily and manual runs say it couldn't run.
+
+on:
+  schedule:
+    - cron: '23 * * * *' # hourly canary, UTC
+    - cron: '17 2 * * *' # daily full suite, UTC
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Studio checks to run'
+        type: choice
+        required: true
+        default: canary
+        options:
+          - canary
+          - full
+
+permissions:
+  contents: read
+  id-token: write   # the JFrog OIDC exchange in setup-python-tests (the Slack tooling)
+
+concurrency:
+  group: studio-playwright-dev
+  cancel-in-progress: false
+
+env:
+  TEST_ENV: dev
+  STUDIO_BASE_URL: https://studio.one.dev.atko.ai
+  SECRET_NAME_LOCATOR: Okta_One_Studio_DEV_Credentials
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  # Shared workflow validation requires these report metadata keys.
+  PROJECT_NAME: okta_one_studio
+  TEST_CATEGORY: ui_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Studio_Playwright
+  PYTHON_VERSION: '3.13'
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  S3_STATE_PREFIX: _state/okta_one_studio/playwright_canary
+
+jobs:
+  studio:
+    name: Studio ${{ (github.event.schedule == '17 2 * * *' || inputs.suite == 'full') && 'full suite' || 'canary' }}
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: studio-playwright/package-lock.json
+
+      - name: Configure AWS profile
+        shell: bash
+        env:
+          AWS_CONFIG_DATA: ${{ secrets.aws_config_data }}
+        run: |
+          if [ -z "$AWS_CONFIG_DATA" ]; then
+            echo '::error::aws_config_data is required to read the Studio test credentials'
+            exit 1
+          fi
+          mkdir -p "$HOME/.aws"
+          printf '%s' "$AWS_CONFIG_DATA" > "$HOME/.aws/config"
+          chmod 600 "$HOME/.aws/config"
+
+      # Python with tdi-ai-testing for the Slack post (slack_notify), and the
+      # channel: resolve_slack_overrides reads SLACK_CHANNEL_ID / SLACK_TAG from
+      # Okta_One_Studio_DEV_Credentials into $GITHUB_ENV. The tests themselves
+      # stay Node-only: no Python Playwright, no config/.env. Non-blocking: if
+      # it can't install (JFrog, pip), the tests still run and only Slack is
+      # skipped (no channel resolved), leaving the canary's marker untouched.
+      - name: Set up the Slack tooling
+        continue-on-error: true
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          environment: ${{ env.TEST_ENV }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          install-playwright: 'false'
+          install-aws-cli: 'true'   # the canary's state marker below
+          copy-env-config: 'false'
+
+      # This runner cannot reliably reach Ubuntu mirrors over HTTP/IPv6.
+      # Configure apt before Playwright installs Chromium's Linux dependencies.
+      - name: Configure Ubuntu dependency downloads
+        shell: bash
+        run: |
+          sudo /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+
+          sources = [Path("/etc/apt/sources.list")]
+          directory = Path("/etc/apt/sources.list.d")
+          sources.extend(directory.glob("*.list"))
+          sources.extend(directory.glob("*.sources"))
+          for path in sources:
+              if not path.is_file():
+                  continue
+              original = path.read_text()
+              updated = original
+              for host in ("archive.ubuntu.com", "security.ubuntu.com"):
+                  updated = updated.replace(f"http://{host}/", f"https://{host}/")
+              if updated != original:
+                  path.write_text(updated)
+
+          Path("/etc/apt/apt.conf.d/80studio-network").write_text(
+              'Acquire::ForceIPv4 "true";\n'
+              'Acquire::Retries "3";\n'
+              'Acquire::http::Timeout "30";\n'
+              'Acquire::https::Timeout "30";\n'
+          )
+          PY
+
+      - name: Install Playwright
+        working-directory: studio-playwright
+        run: |
+          npm ci
+          npx playwright install chromium --with-deps
+          npm run typecheck
+
+      - name: Run Studio checks
+        id: run
+        working-directory: studio-playwright
+        env:
+          STUDIO_SUITE: ${{ (github.event.schedule == '17 2 * * *' || inputs.suite == 'full') && 'full' || 'canary' }}
+        run: |
+          if [ "$STUDIO_SUITE" = full ]; then
+            npm test
+          else
+            npm run test:canary
+          fi
+
+      - name: Count the results
+        id: counts
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          path = pathlib.Path("reports/junit_studio_typescript.xml")
+          passed = failed = skipped = 0
+          names = []
+          try:
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed += 1
+                      names.append(case.get("name", "?"))
+                  elif case.find("skipped") is not None:
+                      skipped += 1
+                  else:
+                      passed += 1
+          except (OSError, ET.ParseError):
+              pass
+          # No test ran (sign-in or setup failed before them): not a Studio result.
+          outcome = "fail" if failed else "pass" if passed else "skipped"
+          summary = f"{passed} passed, {failed} failed" + (f", {skipped} skipped" if skipped else "")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"outcome={outcome}\nsummary={summary}\n")
+              out.write("failed<<EOF_FAILED\n" + "\n".join(f"• `{n[:150]}`" for n in names[:5])
+                        + (f"\n…and {len(names) - 5} more" if len(names) > 5 else "") + "\nEOF_FAILED\n")
+          print(f"{outcome}: {summary}")
+          PY
+
+      # Never fails the job: Slack isn't what the run is checking.
+      - name: Notify Slack
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.counts.outputs.outcome }}
+          SUMMARY: ${{ steps.counts.outputs.summary }}
+          FAILED: ${{ steps.counts.outputs.failed }}
+          STUDIO_SUITE: ${{ (github.event.schedule == '17 2 * * *' || inputs.suite == 'full') && 'full' || 'canary' }}
+          IS_MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [ -z "${SLACK_CHANNEL_ID}" ]; then
+            echo "No Slack channel resolved from ${SECRET_NAME_LOCATOR} — skipping the notification."
+            exit 0
+          fi
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          LABEL="Okta One Studio $([ "${STUDIO_SUITE}" = full ] && echo 'full suite' || echo 'canary')"
+          PREFIX=""
+          [ "${IS_MANUAL}" = "true" ] && PREFIX="(manual run) "
+
+          POST="yes"
+          PREVIOUS=""
+          if [ "${STUDIO_SUITE}" = "canary" ] && [ "${IS_MANUAL}" != "true" ]; then
+            # Hourly: post on a change of result only.
+            if [ "${OUTCOME}" = "skipped" ]; then
+              echo "No test ran (sign-in or setup failed) — no Slack, state marker unchanged."
+              exit 0
+            fi
+            STATE_KEY="s3://${S3_REPORT_BUCKET}/${S3_STATE_PREFIX}/${TEST_ENV}.txt"
+            PREVIOUS="$(aws s3 cp "${STATE_KEY}" - --profile "${AWS_PROFILE}" 2>/dev/null | tr -d '[:space:]' || true)"
+            [ -z "${PREVIOUS}" ] && PREVIOUS="unknown"
+            echo "Previous result: ${PREVIOUS} → now: ${OUTCOME}"
+            if [ "${PREVIOUS}" = "${OUTCOME}" ] || { [ "${PREVIOUS}" = "unknown" ] && [ "${OUTCOME}" = "pass" ]; }; then
+              POST="no"
+            fi
+          fi
+          save_marker() {
+            [ -n "${STATE_KEY:-}" ] || return 0
+            printf '%s' "${OUTCOME}" | aws s3 cp - "${STATE_KEY}" --profile "${AWS_PROFILE}" >/dev/null 2>&1 \
+              || echo "⚠️  Couldn't save the state marker (non-blocking)"
+          }
+          if [ "${POST}" != "yes" ]; then
+            echo "No change (${PREVIOUS} → ${OUTCOME}) — staying quiet."
+            save_marker
+            exit 0
+          fi
+
+          case "${OUTCOME}" in
+            fail)    MSG=":x: ${PREFIX}*${LABEL} FAILING* [\`${TEST_ENV}\`] — ${SUMMARY}." ;;
+            skipped) MSG=":warning: ${PREFIX}*${LABEL} couldn't run* [\`${TEST_ENV}\`] — no test ran (sign-in or setup failed)." ;;
+            *)       if [ "${PREVIOUS}" = "fail" ]; then
+                       MSG=":white_check_mark: *${LABEL} RECOVERED* [\`${TEST_ENV}\`] — ${SUMMARY}."
+                     else
+                       MSG=":white_check_mark: ${PREFIX}*${LABEL} passed* [\`${TEST_ENV}\`] — ${SUMMARY}."
+                     fi ;;
+          esac
+          [ "${OUTCOME}" = "fail" ] && [ -n "${FAILED}" ] && MSG="${MSG}"$'\n'"${FAILED}"
+          [ "${OUTCOME}" != "pass" ] && [ -n "${SLACK_TAG}" ] && MSG="${MSG}"$'\n'"cc: ${SLACK_TAG}"
+          MSG="${MSG}"$'\n'"Studio: \`${STUDIO_BASE_URL}\` · <${RUN_URL}|View run> (report, traces and screenshots in its artifacts)"
+          # The marker moves on only once the channel has the message: an alert
+          # that didn't go out is tried again next hour, not swallowed.
+          if python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MSG}" >/dev/null; then
+            save_marker
+          else
+            echo "⚠️  Slack notification failed (non-blocking); the result isn't saved, so the next run tries again"
+          fi
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        env:
+          STUDIO_SUITE: ${{ (github.event.schedule == '17 2 * * *' || inputs.suite == 'full') && 'full' || 'canary' }}
+        run: |
+          echo '## Okta One Studio Playwright' >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          echo "Environment: Dev · Suite: $STUDIO_SUITE" >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Download the Playwright report artifact for results, traces, and screenshots.' >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          echo '_Slack: the hourly canary posts when its result changes; the daily full suite and manual runs post every time._' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-playwright-dev-${{ github.run_id }}
+          path: |
+            reports/studio-playwright-html/
+            reports/junit_studio_typescript.xml
+            reports/studio-playwright-results/
+          if-no-files-found: warn
+          retention-days: 14

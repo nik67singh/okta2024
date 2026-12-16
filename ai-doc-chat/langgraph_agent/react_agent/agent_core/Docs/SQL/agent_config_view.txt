@@ -1,0 +1,64 @@
+SELECT 
+    a.agent_name,
+    a.is_fga,
+    
+    -- Agent Config Flag (check if agent has LLM configs)
+    CASE 
+        WHEN COUNT(DISTINCT alc.id) > 0 THEN true
+        ELSE false
+    END as is_tool,
+    
+    -- Kendra Info (only if collection_id exists)
+    CASE 
+        WHEN a.collection_id IS NOT NULL THEN true
+        ELSE false
+    END as is_kendra,
+    
+    -- Kendra Index ID (single value)
+    MAX(ki.kendra_index_id) as kendra_index_id,
+    
+    -- Tool Configuration (all tools as comma-separated)
+    atc.tool_name,
+    
+    -- All Kendra Datasource IDs as comma-separated list
+    STRING_AGG(DISTINCT kds.kendra_datasource_id, ',' ORDER BY kds.kendra_datasource_id) as kendra_datasource_ids_list,
+    
+    -- Tool Details (aggregated)
+    STRING_AGG(DISTINCT t.mcp_server_name, ',' ORDER BY t.mcp_server_name) as mcp_server_names,
+    STRING_AGG(DISTINCT t.mcp_url, ',' ORDER BY t.mcp_url) as mcp_urls,
+    STRING_AGG(DISTINCT t.aws_secret_name, ',' ORDER BY t.aws_secret_name) as aws_secret_names,
+    
+    -- AgentLLMConfig (structured by type as key)
+    STRING_AGG(
+        DISTINCT (alc.type || ': {"model":"' || COALESCE(alc.model_name, '') || '","prompt":"' || COALESCE(REPLACE(alc.prompt, '"', '\"'), '') || '","model_config":"' || COALESCE(alc.model_config, '') || '"}'),
+        ', ' 
+    ) as llm_configs_json
+    
+FROM Agent a
+
+-- Only join with collections if collection_id is not null
+LEFT JOIN DocumentCollections dc ON a.collection_id = dc.collection_id
+
+-- Only join with Kendra if we have a collection
+LEFT JOIN KendraIndex ki ON dc.collection_id = ki.collection_id
+
+-- Only join with KendraDataSources if we have a mapping
+LEFT JOIN KendraDataSources kds ON ki.mapping_id = kds.mapping_id
+
+-- Always join with AgentLLMConfig (can exist without collection)
+LEFT JOIN AgentLLMConfig alc ON a.agent_id = alc.agent_id
+
+-- Always join with AgentToolConfig (can exist without collection)
+LEFT JOIN AgentToolConfig atc ON a.agent_id = atc.agent_id
+
+-- Join with Tool details
+LEFT JOIN Tool t ON atc.tool_id = t.tool_id
+
+WHERE a.agent_id = 'd59ab0f1-ce1a-429d-bee7-99ede0dfc52a'
+
+GROUP BY 
+    a.agent_id, 
+    a.agent_name, 
+    a.is_fga,
+    a.collection_id,
+	atc.tool_name;

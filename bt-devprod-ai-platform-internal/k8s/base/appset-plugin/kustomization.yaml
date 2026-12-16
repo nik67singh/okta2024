@@ -1,0 +1,21 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# k8s/base/appset-plugin — appset-plugin manifests (tooling-cluster only)
+# =============================================================================
+# Per-env overlays (none today — plugin runs once on tooling, regardless of
+# env) can patch the image tag via images: in their kustomization.yaml. See
+# k8s/overlays/tooling/appset-plugin/kustomization.yaml.
+# =============================================================================
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - external-secret.yaml
+  - network-policy.yaml
+  - products-ci-refs.yaml
+  - rbac.yaml

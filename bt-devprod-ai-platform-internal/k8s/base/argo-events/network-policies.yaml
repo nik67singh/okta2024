@@ -1,0 +1,184 @@
+---
+# =============================================================================
+# NetworkPolicy — argo-events namespace
+# =============================================================================
+# Default deny + targeted allows. Required by the cluster's Kyverno
+# require-network-policy admission policy (every namespace must have at least
+# one NetworkPolicy before pods can be created).
+#
+# Mirrors the external platform's argo-events network policies, trimmed for
+# v0 (no NLB/EventSource ingress yet — that lands with sensors in TICKET-07).
+# =============================================================================
+
+# 1. Default deny all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# 2. Allow intra-namespace traffic (EventBus ↔ Sensors ↔ EventSources ↔ controller).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-events
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-events
+
+---
+# 3. Allow ingress from node CIDR for kubelet liveness/readiness probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet-probes
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+
+---
+# 4. Allow ingress from monitoring (Grafana Cloud agent scrapes /metrics).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-monitoring
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+
+---
+# 5. Egress: DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# 6. Egress: argo-workflows namespace (Sensors submit Workflows via argo-server :2746).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-argo-workflows
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-workflows
+      ports:
+        - port: 2746
+          protocol: TCP
+
+---
+# 7. Egress: EKS Pod Identity Agent (169.254.170.23:80) — AWS credential fetch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-pod-identity
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - port: 80
+          protocol: TCP
+
+---
+# 8. Egress: HTTPS (AWS APIs: STS, Secrets Manager, ECR; GitHub API for status checks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+
+---
+# 9. Egress: Kubernetes API (controller watches EventBus / Sensor CRDs).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-k8s-api
+  namespace: argo-events
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+        - ipBlock:
+            cidr: 10.96.0.0/12
+      ports:
+        - port: 443
+          protocol: TCP

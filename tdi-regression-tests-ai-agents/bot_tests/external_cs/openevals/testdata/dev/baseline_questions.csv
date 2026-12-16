@@ -1,0 +1,767 @@
+question
+Please enable the Device-Bound SSO feature for the preview tenant knauf.oktapreview.com.
+Can you provide logs or information on GET requests made using the compromised API key in our Okta tenant?
+Why are users in the 'MFA Exceptions' group now being prompted for MFA despite the existing authentication policy exception?
+"Is Okta using its own Twilio pool for SMS in Okta Identity Engine if no custom operator is configured, and how can we address SMS delivery issues?"
+Why does the Workflows application display a blank white page with only 'Setting' text in the production environment but works in preview?
+"Is it concerning that there are thousands of login attempts marked as threats from specific IPs in the past 7-10 days, and should any action be taken?"
+Why does the Okta Agent upgrade show 'unable to migrate configuration of the existing agent' and how can this be resolved?
+"Is it recommended and supported to use the full legal organization name in Okta system account settings, and will changing from an acronym to the full name impact existing configurations or user-facing features?"
+Can you provide more context on why the UKG Pro 'Core' import is failing and not pulling from the Reports as a Service endpoint?
+Why is the user not receiving the Okta activation email despite no issues shown in the logs?
+The customer is inquiring about email delivery events and triggers.
+Why are Okta System Logs delayed by approximately 30 minutes in populating new entries?
+Why is the customer unable to access Okta Ideas via the direct URL or the Support Center in the Admin Console?
+"Why am I getting 'This feature isn't available' when trying to create a Desktop MFA app integration, even though the Interaction Code setting is enabled?"
+"Are SAML assertion signatures signed with SHA-256 for custom or catalog apps, and how can this be verified?"
+Why am I getting a conflict error when trying to sync a newly created Okta account with an existing M365 account?
+"The customer is requesting assistance in configuring the enrollment policy so that only Okta Verify is available for new users, without options for email and phone."
+Can you check if the specified email is on the spam list and remove it if present so the customer can receive transaction verification emails?
+"How can I set newly created applications to default to the 'work' section instead of the 'Support' section on the end user dashboard, to avoid manually moving them and regenerating dashboards?"
+The customer is requesting assistance to remove specific email addresses from SendGrid's spam reporting list so users can receive OTP emails.
+How can we resolve a mismatch between the primary email in Okta and the corrected email in Active Directory after a domain correction?
+Do we need Okta Lifecycle Management (LCM) for the Prevention API to be available when enabling the Okta Identity Provider in PrinterLogic?
+"The customer is requesting investigation and resolution for a list of users whose Okta emails are being bounced or dropped, and wants to know the reasons for these issues."
+Why is an internal user receiving an 'email verification needed' error when accessing the Okta support portal and not receiving the verification email?
+How can I change the administrator email address shown in Okta email MFA messages to a generic support email?
+How can the only admin for the Okta tenant reset their forgotten password?
+Could you confirm if any maintenance activity or known service disruption occurred on the Okta side during the reported timeframe?
+Can support assist in clearing or purging all Okta deprovisioning tasks for the organization?
+The customer is requesting the creation of a new Okta tenant with specified configuration details.
+"Is it supported to use the same Okta group as a Push Group in multiple Okta apps, specifically across multiple Google Workspace domains, and what are the best practices for this setup?"
+Enable the EA feature for Password migration from AD to Okta for the just-tech-poc.okta.com org in production.
+Can you remove the user's email address from the Spam Reporting Address list so they can receive OTP emails?
+How can I regain access to the WawaP.okta.com tenant after being locked out?
+The customer is requesting to update their contact phone number to the correct one.
+Can the workflows console be enabled on the preprod2-secure-emea-aberdeen.oktapreview.com tenant to access the 5 out-of-the-box workflows?
+Can you increase the custom domain limit in the EMEA tenant to match the US tenant?
+Why does the log show a successful AD user synchronization when the user cannot be found in Okta?
+What is causing the certificate_unknown(46) error with the Okta Radius Agent and how can it be resolved?
+Why is the token-exchange grant type missing from the discovery document of the Okta Custom Authorization Server despite being enabled in the access policy?
+Requesting to add new CIDR blocks to the whitelist for Okta Preview and Okta Production CIAM orgs and update Trusted proxy IPs where applicable.
+"The customer is requesting assistance because the admin has not received the welcome email to activate their Okta tenant, despite previous confirmation that it was sent."
+"How can we enable Sign-Up so that it appears on the SAML application login screen, not just the Okta organization login?"
+Is it possible to revert the most recent changes to the Network Zones for the tenant to restore previous access?
+Why is Desktop SSO not working on the custom domain login.ncsecu.org but works on the okta domain?
+The customer is requesting assistance to resolve an issue where Okta cannot push users to a Google Workspace group due to invalid API credentials.
+"Is it possible to create an Okta Access Request sequence for admin roles without requiring an approval step, and is there a feature flag or method to remove the approval requirement?"
+The customer is requesting enablement of the 'Manage Active Directory accounts' early access feature in Okta Privileged Access.
+Is the log event showing activity from ISP 'Safaricom' on the specified account legitimate?
+"Why are specific users being redirected to the Okta Dashboard instead of the application's ACS URL during SAML SSO, with no SAMLResponse generated?"
+Could you check why MFA licenses are no longer active when they were supposed to be extended until May 14th?
+"Should I add myself to the groups 'MFA Okta FastPass' and 'CRC Password Expiry' before removing them from the departed admin's account, and what do these groups do?"
+"What are the network requirements, known issues, and best practices for ensuring Okta Verify functions correctly with Cloudflare WARP and mobile hotspots, and should any Okta endpoints be excluded from interception or filtering?"
+Can you investigate why the user did not receive the activation email as it was dropped?
+Is there an inline hook available for User Import to automate avoiding duplicate usernames?
+Why are users in the OpenPath Security integration getting inactivated?
+How can we regain access to the Okta tenant after all users were locked out due to conflicting authenticator enrollment and global session policies?
+Why does the Okta Sync with Avigilon Alta OpenPath deactivate users and cause immediate loss of access when credentials are manually assigned?
+Is there something in the logs that will show what caused a user's usernames for all apps in Okta to be changed to her email address between April 30 and May 4?
+"Why does applying an Authenticator Method Chain to the Okta User Dashboard require users to complete MFA twice, instead of following the intended logic where a second factor is only required if password is the first method?"
+How can we renew the Okta certificate for Office 365 to resolve user login issues?
+Why is there a failure when pushing to the user's profile in the Navan app?
+Why are imported users unable to log in to O365 and only one able to log in to Okta after connecting the mygsrma.org domain?
+Why are the Okta group memberships for the user not being pushed to the Atlassian app?
+"Why is webhook/event hook registration failing during Okta Workflows flow activation, and are there any org-level restrictions or configuration issues causing this?"
+Check if the specified email is on the spam list and remove it if present so the customer can receive the activation email.
+Why are other users locked out of the Okta instance with an 'Unable to sign in. Contact support for assistance.' error after initial policy setup?
+How can I fix the Okta Workflow error 'Processing error occurred. Unexpected end of data reading bytes. Expected 1223 but EOF after 0' when using the Raw Request API Connector with a larger SOAP payload?
+Why is the new Super admin not receiving email notifications from Okta when attempting to log in to support.okta.com?
+Request to enable the FF LDAP_ALLOW_NON_UID_ATTR_FOR_LOGIN feature flag for specified tenants.
+Please enable the OIG feature flag as part of the ongoing POC.
+The customer is requesting assistance from the Workflows team to validate their built workflow solution after HRIS system downtime.
+How can the customer reset their Okta support portal login after getting a new computer?
+Why is a deleted AD-synced user account not being recreated in Okta during subsequent AD imports?
+Who can grant admin rights as group admin to other users?
+Why am I repeatedly receiving a Session Expired message and unable to load flows or execution history in the Okta Preview Workflow Console?
+How can users access web.teamviewer.com for company administration using Okta when they do not know or control the Team Viewer password managed by Okta?
+"Can you confirm if it is best practice to use a non-super admin account with only 'Manage Agents', 'Register Agents', and 'Manage Application Directory Integration' permissions for AD agent installation, and whether User or Group permissions are also required?"
+Why is a newly activated user not receiving verification code emails from Okta despite successful account activation and password change?
+Why are customers experiencing intermittent timeouts of 30+ seconds when connecting to the custom domain okta.prod.otr.wexinc.com on the otr-wex.okta.com production tenant?
+"Can the subdomain be changed from trial-{Phone_number} to brunswickhospital, or to brunswickhospitalcenter if the first option is unavailable?"
+Can Okta Device Access feature flags be enabled for the illinoissos tenant since the customer owns the Device Access SKU and it is provisioned?
+Why does the Microsoft RDP agent installation fail with an 'invalid Client ID or Secret' error after previously encountering a 401 error?
+Why is the Okta connector not syncing and a user unable to login via the AD agent?
+How can I identify which machines are affected by the Okta Browser Plugin vulnerability and what is the easiest way to mass rollout a browser extension update?
+"Why am I unable to sign in to the Admin Console on my Oktapreview tenant, receiving 'Unable to sign in. Contact support for assistance.' for both admin accounts?"
+The customer is requesting removal of specific email addresses from SendGrid's spam reporting list so that users can receive OTP emails.
+Can we change our domain from MomentTechnologies to MomentTechnology?
+"The customer is requesting information about the new 'Asynchronous Deactivation' field in the 'Deactivate User' card, including whether existing cards need to be recreated, when the change was communicated and became active, and the status of other changes to the 'Change User' card."
+Why is the activation email from the Activation Workflow not being received?
+Why does deactivating a user in Okta suspend the user in Google Workspace but not revoke their license?
+"Webinar information has been updated - [FINAL CALL @ 10 AM EST] - Turn $1 Domains Into $500–$5,000 Paydays With the 1st Agentic AI Flipping System (Runs on Autopilot)"
+Why am I unable to modify a workflow that needs to be used within the next 24 hours?
+"Why are all users being prompted to enroll an MFA device after enabling adaptive MFA, and how can this be prevented on the GovCloud instance?"
+Can Telephony Providers be enabled for our org to allow setup of Twilio for SMS-only OTP in Okta?
+What steps can I take to regain access to my account after being locked out following an authentication policy update?
+"What steps are required to configure a SAML 2.0 app (Lattice) to use EmployeeID as the identification instead of email, beyond setting the Application username format to AD EmployeeID?"
+Requesting an MFA reset for Okta Learning as the admin does not have access to the recovery code and is using a different device.
+"How can the second factor (MFA) for the Okta Support portal at experience.okta.com be reset, given that self-service or admin console reset is not possible?"
+How can application assignments for users be updated in bulk after a company name and domain change without manually updating each one?
+How can a phone device be removed from the Test User account without affecting the active Employee's account?
+The customer is requesting a full list of Okta URLs and IP addresses for network whitelisting.
+Why does Okta display incorrect or incremented iPhone device model numbers compared to the actual device models used by users?
+Why is the Okta Slack suspend/disable workflow stuck in progress even though the connection is working?
+Why are two users failing to import from Active Directory with the error 'email Does not match pattern' when the email mapping expression is the same as for other users?
+Why are new user creation emails with account information not being received when users are imported from Okta to Active Directory?
+"Why does an end user receive several push notifications before the OIDC ID token is granted to authenticate Desktop MFA, and how can authentication be cancelled before it starts according to Windows Event Viewer logs?"
+The customer is requesting to enable LDAP filters for users and groups on the Directory integrations of their Okta tenant.
+"Reminder: [FINAL CALL @ 10 AM EST] - Turn $1 Domains Into $500–$5,000 Paydays With the 1st Agentic AI Flipping System (Runs on Autopilot)  starts in 1 hour"
+"The customer is requesting resolution for the broken LangSmith app integration in the Okta catalog, which is returning a 404 error."
+"How can I configure Okta to pass the Active Directory 'objectGUID' attribute, capitalized, to Nextcloud via SAML to ensure account matching and prevent duplicate accounts?"
+"Is it possible to determine which URL users were trying to reach before being redirected to the SAML SSO endpoint, and can the specific values of {{app}} and {{key}} be identified for the rate limit incidents?"
+Can you enable the XaaS feature on the preview environment?
+The customer is requesting assistance with investigating unauthorized access to their Okta and Outlook 365 accounts using the provided incident details.
+Is it possible to use AWS PrivateLink to connect Okta to an AWS server without internet access for MFA to RDP connections?
+Please unblock the user trung.pham@redstar-cms.vn who is blocked due to dropped MFA emails.
+"Is the 'email.delegateAssignmentNotification' email customizable in Okta, and if so, what is the template name? If not, is there a roadmap or release date for this feature?"
+Is it possible to identify which IPs in the US_CELL_3 section of the Okta IP list specifically support SMTP traffic for whitelisting?
+"Why is the 'Reset Template' button disabled for email templates in the Okta Admin Console, and how can we restore the default template or enable the reset functionality?"
+Why does Okta Verify not automatically launch when attempting to sign in with FastPass on macOS?
+"Can we request a WebAuthn or Passkey challenge via Okta API for a customer without specifying the Factor ID, allowing the browser API to determine which Passkeys can be used?"
+Requesting to run an Okta reconciliation task to assign all missing apps to the specified user after LDAP sync failures.
+"The customer is requesting to schedule a session to review their Okta configuration after changing the primary profile source from Active Directory to BambooHR, due to issues with Office provisioning and AD writeback."
+What steps are needed to swap subdomains between two Okta orgs on the account?
+"Is there a better way to query the API for the most recent MFA usage for specific factors, and why does my current query often return empty results?"
+Are there any issues on the Okta side causing users to receive 'Error 500: Internal error occurred while trying to process the request: Transaction ID: failed' during login?
+"Is Okta aware of the listed Apache Log4j vulnerabilities in the latest Okta Radius Agent, and is there an update or upcoming upgrade to address them?"
+"The customer is requesting a detailed analysis of a password spray attack event, including targeted usernames, authentication success/failure details, request headers, and information about whether this attack pattern is seen across other Okta tenants."
+"Is there a way to suppress the Kerberos authentication popup in Edge or Chrome, even when not on the network?"
+How can administrator access be restored after losing Okta Verify access due to a domain change?
+How can I reinstate 400 users who were accidentally deprovisioned from Slack and regain access to add them back?
+Why is a specific group not appearing in the list when trying to add it to a push rule for the AWS connection?
+Why does the BambooHR_Location user profile attribute remain on Okta user profiles after it was deleted from the default profile?
+Why does adding a new attribute in the Identity Provider profile mapping result in an error?
+"Requesting guidance on how to automate the conversion of LDAP groups to Okta groups for use in OIDC access tokens, given that manual creation is not feasible and LDAP should remain the source of truth."
+The customer is requesting the ability to control the visibility of the 'Request Access' button on the End-User Dashboard based on group membership or user eligibility.
+The customer is requesting assistance to help a user who is currently locked out and cannot sign into their Okta account.
+"Why am I unable to paste the SCIM API token in provisioning settings fields when using Chrome, while it works in Firefox?"
+"What does the combination of 'LdapErrorCode=invalid credentials' and Okta error code E{Phone_number} mean for Jamf Pro LDAP authentication failures, and which Okta logs or diagnostics should be reviewed to identify the cause?"
+"Are the Okta sites novaone.okta.com, novawell.okta.com, and novaonehealth.okta.com related to NovaOne, and should I be concerned about them?"
+Why is user riddhi@clarifyhealth.com unable to reset their password due to a permissions error?
+"Why is SMS no longer available as a factor, showing an error that the organization no longer supports SMS, despite having an extension until May 31, 2026?"
+"Why does Okta Verify show a 'The sign-in URL is not secure' error when attempting FastPass authentication, preventing sign-in and enrollment?"
+"Can you help review and confirm the required actions for application certificates that are expiring soon, excluding SAML signing certificates?"
+How can we determine if a FastPass declined phishing attempt in the Okta system logs indicates a potential attack and how should we investigate further?
+Why is the title attribute from Google Workspace not syncing in Okta for a specific user?
+Why is the login flow now prompting for MFA before password instead of password first?
+The customer is requesting help to recover their admin account after forgetting their password and being unable to reset it.
+The customer is requesting assistance regaining access to their Preview environment after all admin credentials stopped working.
+"What are the minimum required Microsoft Entra ID roles and permissions for Okta-related accounts to support provisioning, federation, authentication, and Graph access, and can Global Administrator permissions be replaced with more granular roles?"
+Why is the Event Hook for user added to group events not triggering despite users being added to the specified groups?
+Can you review why the group account is getting locked frequently and recommend how to avoid this?
+"Will the preview banner appear in production for frontchannel logout, and is it possible to customize the text shown on the logout page in both English and French?"
+"Why is the SSO for the new cloudiManage application not working properly, specifically regarding the SAML assertion not using the short name attribute?"
+Is there a way to identify when a telephony factor verification request has failed and been routed through Okta's fallback provider instead of the configured inline hook?
+Need help with issues encountered when validating the event hook for Twilio feedback verify during Okta MFA integration.
+"Is broawaybank.okta.com a legitimate and active Okta organization, who owns it, and is it currently in use?"
+"How can I generate a report of users who have switched from using SMS to Okta Verify for MFA since 4/24/2024, given that the previous search syntax no longer works?"
+Is there a limit to the number of enumerated list of values that can be added in the ServiceNow Production Attribute Mappings for Location?
+Can you help troubleshoot why a new hire is not being imported from Workday into Okta?
+How can I retrieve Okta System Log data from 2021 to 2024?
+"Why are some users who belong to a group not assigned to the app after a Terraform pipeline run, even though logs show successful group-to-app assignment?"
+Can Okta Desktop Password Sync be enabled in both preview and production tenants for testing and deployment?
+Can you confirm if TLS 1.1 and SSLv3 are supported on Okta custom domains and clarify if there are options to restrict or disable these weaker protocols?
+The customer is requesting to enable the feature flag for Active Directory account support in Okta Privileged Access.
+"How does Okta Verify with FastPass behave on iOS devices using Apple's Account Driven User Enrollment, and does Okta have any design guidance for this scenario?"
+"Why are users unable to log into computers with Okta passwords, receiving a 'username is incorrect' message?"
+"The customer is requesting to schedule a Zoom session to troubleshoot why users added to the CustomAdmin group in Okta are not showing up in the CustomAdmin account type in Sigma, and to review previous call notes if available."
+"Why does the List Users with Search card in Okta Workflows not have an option for All Matching Records, and how can I filter on both status and a custom attribute for automation?"
+"Why is the user not receiving activation emails from Okta, with syslog showing dropped failure status?"
+How can we resolve the 'Could not initialize class javax.crypto.JceSecurity' error when validating Oracle EBS connectivity in Okta Access Gateway?
+The customer is requesting immediate assistance with integrating a newly acquired company into their Slack tenant via a SAML connection.
+"Why does the helper flow return null when called from the main flow, but returns a list of objects when called directly?"
+Check if the specified email is on the spam list and remove it if present.
+Why are users not receiving profile updates from the Profile Source?
+Requesting immediate assistance with integrating a newly acquired company into the Slack tenant via SAML.
+Is it possible to display a custom friendly message to end users when access is blocked due to VPN restrictions instead of the default 403 Access Forbidden page?
+The customer is requesting assistance from an ISPM resource to review the validity of a specific critical finding in Salesforce with their team.
+"Why is the 'everything else' section missing from the user's Okta dashboard, and how can it be restored?"
+"The customer is requesting an export of all applications without login activity in the past 180 and 360 days, including the number of logins and application types."
+Is it possible to restrict access to Microsoft Apps on mobile devices unless the device meets Device Assurance requirements in Okta?
+Requesting a new Okta Preview tenant for a preprod instance for Backupta.
+"Does scheduling a flow to run on the 31st of the month cause it to run only in months with 31 days, and should the flow be scheduled on the 28th to ensure it runs every month?"
+Please escalate the issue of inaccurate FastPass data on Tableau to Engineering.
+The customer is requesting the IP addresses used by Okta's internal servers to whitelist for SCIM integration.
+Is it possible to redirect the Okta subdomain irsc.okta.com to the new brand URL start.irsc.edu?
+Why are both Active Directory Agents down and how can we fix this issue?
+How can we retain our Google Workspace in a frozen state during domain changes and migration?
+Why are users receiving a 'Failed to fetch' error when trying to log in with Okta Verify on Chrome?
+"Why are users unable to sign in to Fluxx using SSO, with Okta not populating any credentials when the Fluxx link is clicked?"
+"Is it expected that Okta Access Requests continue sending reminder notifications after approval and workflow completion, and is there a supported way to auto-complete requests or suppress these notifications after fulfillment?"
+"Why is the custom New Sign-On Notification email template not being used, and the default Okta template is sent instead?"
+Can you investigate why Kadence SSO is down with a 400 error regarding the 'redirect_url' not being whitelisted in the Okta app settings?
+"Why are some new users receiving HTTP 400 'Malformed request' errors when logging into Google Workspace via Okta SSO, and how can this be resolved?"
+The customer is requesting assistance to resolve an import failure in the SSO production environment.
+"Why are two AD agents unable to connect, showing 403 Forbidden errors, while others in the same data center work fine?"
+The customer is requesting assistance with password reset as all admins have lost access to the tenant.
+Why is the activation (invitation) email not being sent to the specified user even after user creation and resending the activation email?
+"Requesting a report on Okta Mobile usage via Syslog for specified Flight Centre tenants over the last 90 days, including OS breakdown (iOS and Android) and, if possible, associated app usage."
+Please remove the specified user's email address from the bounce list.
+The customer is requesting to schedule a session to debug Egnyte login and provisioning issues.
+"Why is group information not being pulled via the Okta LDAP interface with Papercut, even though user information can be retrieved and the service account has Read Only and Group Admin access?"
+How can Okta MFA be enforced when enabling roles in Microsoft Azure Privileged Identity Management (PIM)?
+"Can you provide a report of Okta Mobile usage via Syslog for specified Flight Centre tenants over the last 90 days, including iOS and Android usage, and if possible, report on which apps Okta Mobile was used with?"
+Why is the user unable to log in to the F5 device and receiving the error 'Remote authentication server unreachable; local authentication failed'?
+The customer is requesting to have Okta Telephony re-enabled as they were granted an extension until May 8th.
+"Please escalate the issue of slow and flashing transitions between universal login screens on the staging tenant to Engineering, as it is preventing the customer from going live."
+What is Single Sign-On and how does SSO work?
+Why are all admins unable to sign in to the Okta preview dashboard due to a QueryTimeoutException error?
+Can you confirm what client or user caused the recent burst rate limit activation and if there are any associated logs to reference?
+Can you assist with accessing the sandbox account when password reset emails direct users to contact the System Administrator and login is not possible?
+Why is an error occurring when testing migration of Okta federation to Microsoft Entra authentication?
+"Why is a newly imported Okta user unable to authenticate during login, despite successful Okta Verify setup and working domain credentials?"
+"Why does the progress bar stay at zero percent when attempting 'Import Now' for Active Directory sync, despite assigning the necessary roles and resources?"
+"How can I check if multiple accounts have been tied to one phone number for Okta Verify, SMS, or other TOTP MFA methods in Okta?"
+"Is the issue of input text disappearing upon clicking in the browser a known issue, and what was the outcome if it was previously submitted as a support ticket? Did other customers report the same issue?"
+Why are end users receiving a 'could not extract ResultSet' error with org.hibernate.QueryTimeoutException during login?
+"Why are users not being created in the secondary Org2Org tenant, and is the Google connector authorization issue the cause?"
+Can you raise a P0 request to Engineering to temporarily increase the Group API endpoint limits by 3x for the opendoor.okta.com domain due to an HRIS migration?
+"Why did a user experience being prompted only for a biometric authenticator after having only Okta Verify reset, and how can this be prevented in the future?"
+Why am I unable to sign into the support center?
+Is there a recommended way to add translations for the name and description of OAuth scopes on the Okta-hosted consent screen?
+"Why is the change password functionality in Okta not enforcing the new 12 character minimum set in the AD password policy, and how can the contextual password complexity list be re-enabled in pre-prod tenants?"
+Can the import job be prioritized because it is moving too slowly?
+Why are users receiving a SQL error when attempting to sign into the Okta dashboard for the dev tenant sfgdev.oktapreview.com?
+Can you check what is blocking the activation email delivery to the test account?
+"Why is the Zoom provisioning integration failing to re-authenticate, showing a blank screen and NS_ERROR_MALFORMED_URI error?"
+I need assistance with setting up groups and assigning applications to groups.
+Why does no one have admin access after adding a user to the admin group?
+"The customer is requesting assistance to identify and resolve why no user accounts can access the sandbox environment, and to whitelist a specific IP from automatic account locks during penetration testing."
+Why is the job to filter out accounts from the tenant not progressing after two and a half hours?
+"Why can't the group 'Push Group - AWS-Prism' be found or assigned for app group push, even though the group exists and matches the search?"
+Will the Akamai Enterprise Application Access application in Okta work for configuring SSO in the Akamai Control Center?
+Why can't users log into the preview org and what is causing the SQL ResultSet extraction error?
+Requesting shutdown of the Okta tenant for Pliancy Test Eight as soon as possible.
+"Why is user {NAME} unable to set up RSA Secure ID, receiving the error 'We found some errors. Please review the form and make corrections' despite trying on multiple devices and with a new RSA token?"
+"Why was the Okta group 'okta-aws-tbha' not pushed to the Amazon Web Services (IAM IC) application, and are there additional logs or known scenarios where such group push events would not appear in currently retained logs?"
+Why is the updated email address and username for a user in AD not transferring to Okta and subsequently to Office 365 and other applications?
+How can we activate ITP for Forian so they can test it during their trial?
+The customer is requesting removal of specific email addresses from SendGrid Spam Reporting to resolve users not receiving OTPs.
+Can you check if the specified email is on the spam list and remove it if present?
+The customer is requesting a review of their Okta setup to ensure SSO account binding follows best practices and mitigates identified vulnerabilities.
+The customer is requesting urgent assistance because no admins can log in to their Okta tenant and password reset is not working.
+How can we integrate Okta as an external MFA authentication method for Microsoft Entra ID?
+Why is the administrator unable to assign users to the Case Admins role and access the Okta support page in the irhythmciamus.okta.com tenant?
+Can you provide the steps to safely and cleanly remove LDAP as a profile source while retaining LDAP profile attributes used in group rules?
+"How can the customer log in to the Okta learning portal using their existing SSO and/or Okta Verify methods, as the current authentication options do not allow this?"
+How can we remove or disconnect the current Snowflake source from ISPM to reestablish a new connection?
+The customer is requesting a review to determine why updating the custom field 'provisionReady' via Okta Workflow fails after HRIS app unassignment but before account deactivation.
+"Why are Crowdstrike ZTA scores not reported to Okta unless Okta Verify is manually granted full disk access on MacOS, despite following the EDR integration documentation?"
+"How can we ensure that the userRole attribute, evaluated via expression, is successfully passed to the Ample application?"
+Why are recently added users required to authenticate every day when using Outlook on their workstation and mobile devices?
+"How can the customer authenticate to the Okta learning portal using their existing SSO and/or Okta Verify, as the portal prompts for authentication methods they do not use?"
+"Can we safely deactivate our disconnected Active Directory agents without impacting app provisioning, and can someone from support review our instance?"
+What does the 'User assigned to profile master' log message mean and why does it cause users to get stuck after the Okta /callback endpoint when logging in via a different Slack workspace?
+The customer is requesting someone to review one of their example Okta Workflows and suggest what might be missing in the Update User card configuration.
+"Please perform a password reset for {NAME}, who is locked out of their production org."
+Why are some users being prompted for email MFA by the catch all rule during login even though they are not enrolled in MFA?
+The customer is requesting an increase to base rate limits on specific Okta API endpoints to support their upcoming user migration and go-live event.
+Why am I unable to add a service account and JWT in the Google Workspace Okta Workflows connector?
+"Why are LDAP imports failing and unable to be started after an agent disruption, even after restarting the agent and enabling verbose logging?"
+How can we interpret the Android OS version numbers in the Devices report to determine if devices meet the minimum supported version for number challenge in Okta Verify?
+Why is Okta Remote Desktop MFA not working and preventing user login?
+Can you confirm that Okta service will not be interrupted today and provide information about the renewal process?
+"Do I need to make any changes to my flow that uses 'Update User Card' with userID as the only input, based on the new announcement?"
+"Why is the Adobe Captivate Okta tile not working for some users, such as jpolitano@nclcorp.com?"
+"Why is the Okta-Fooda AD group not fully syncing all 618 members to Okta, with membership count stuck at 500 and increasing slowly?"
+"Is it possible to configure or customize the 'go back' button during phone MFA enrollment to return to the previous screen for changing the phone number, instead of redirecting to the sign-in or authentication methods screen?"
+Why does ListUserGroups on okta-sdk-nodejs return an incomplete list of groups for a user compared to what is shown in the Okta Console?
+How can I remove the Android Device Trust integration when policies still reference Android Device Trust signals?
+The customer is requesting to schedule a meeting to investigate why their account is blocked from signing in after setting up Okta FastPass.
+How can I identify the workflow name and location using the provided execution ID?
+Why is provisioning for the Office 365 Okta application failing with a generic error despite using a global admin account?
+"Why does the API fail to add or remove a super admin user from a non-admin group, while it works for other users?"
+"Why are some users not receiving self-service account unlock emails, and why are these events not recorded in the system log?"
+"How can we obtain a list of all Okta licenses, see where they are being used, and monitor their usage status?"
+Is it a misconfiguration that users not allowed to reset their password by policy still see MFA prompts during the password reset flow?
+Why is the AD agent not syncing users and showing 'FAILURE: Group Membership Unchanged' with confirmed rate limit errors?
+Can you investigate why it took 3 hours for group membership changes in Okta to sync to Atlassian for the specified user and advise if further information is needed?
+"The customer is requesting assistance with provisioning Workspace email, which is not working or loading."
+Why have many users been deactivated without any changes from our end and how can this be resolved?
+Why are 'security.threat.detected' events not available to select when configuring an event hook?
+The customer is requesting clarification on how Okta mitigates MFA bombing with the 'Require possession factor before password during MFA' option and how Okta determines if a device is known or unknown for the 'Block suspicious password attempts from unknown devices' option.
+Requesting to unlock the AD admin account jbrico in ramgu.oktapreview.com.
+The customer is requesting help investigating a sudden increase in duplicate groups and assistance with system logs.
+"Is there a place in the admin portal to view Okta subscription information, specifically the subscription end date?"
+"The customer is requesting official recommendations for the latest Okta libraries/SDKs, documentation, and sample applications for OIDC integrations across multiple platforms, as well as migration guidance from MSAL to Okta libraries."
+How can the tenant admin regain access to the Okta admin portal to restore service?
+Why is Okta not providing the correct user name during SSO integration with the Yardione app?
+"Please resend the tenant activation email to the only super admin, as the previous activation email is not working."
+"Why is Active Directory not syncing with Okta, despite no recent changes and persistent errors in the logs?"
+"Why is the new admin user not receiving the Welcome to Okta email, and why is the email event not appearing in the Okta logs?"
+Why is the OR condition not working for the Apply Filters Early Access feature in Event Hooks?
+Will the upcoming changes to the Okta Workflows 'Update User' card impact our existing workflows?
+How can we set up Adaptive MFA for our application hosted on Okta OIE?
+What are the consequences and steps for redirecting KnowBe4 user provisioning from Okta to Azure when using SAML 2.0 with push new and push deactivated users?
+"What is the expected behavior for 'Manager and colleagues' in Governance Delegates, are there prerequisites for manager resolution, and what delegate scope is recommended when manager attributes are managed via HR integration?"
+How can I map a comma-delimited attribute so each value is sent as a separate SAML attribute in the assertion?
+How can I configure the Okta authorization server so that 'groups' information appears in both the 'id_token' and 'token' claims for the Keyfactor Command integration?
+Can you verify if the activation email for the new user was blocked and unblock it if necessary?
+What guidance can be provided to improve user experience for password resets when browsers autofill incorrect usernames?
+Is there a way to retain the classic single-screen login widget behavior (User ID and Password on the same screen) after changing the Global Session Policy setting to 'Any factor used to meet the Authentication Policy requirements' or enabling 'Authenticator Sequencing'?
+"Can Okta detect keystroke patterns and mouse movements during authentication, and can it identify when a user copies and pastes their password instead of typing it manually?"
+Will Okta handle the renewal of the Boomi SSO certificate since the app was added from the OIN and there is no place to change the certificate?
+"Will the 'Configure Telephony Providers' feature be made available on Classic tenants, and when will it become generally available in Preview and Production?"
+"Why can't the Notion push group be linked after unlinking and renaming the app group, despite removing the push group mapping?"
+"Why does the Sign-In Widget on the majesticsteel.okta.com tenant only render the AgentlessDSSO button and return 'Identity provider is not valid', instead of the expected username and factor flow for the OIDC app?"
+Why is access being denied with a 403 error when attempting to use MFA on a newly created org?
+"Why are users unable to connect to the server via Okta PAM, experiencing credential issues, session manager failures, and sign-outs after profile creation?"
+Why are imported Active Directory attributes not populating correctly in Okta user profiles and application mappings despite correct schema and profile mappings?
+Why are two Active Directory-synced users receiving an RDP URL error stating the CLI is signed in as a different user and prompting to switch accounts?
+"Will shutting down the custom URL cause SSO breakage, and is there a way to identify which apps are using this custom URL?"
+Is it possible to enable MFA on the Okta RADIUS agent service account without disrupting RADIUS agent communication or service?
+Can you check if there are any indications in Okta or API egress logs for the Citrix app XCM_GTO_CITRIX failure after successful SSO?
+Is there a workaround to enable pasting a long API token into the Bearer Token field for HTTP Header Authentication Mode during SCIM setup?
+The customer is requesting a new Dev Okta tenant in the EU region.
+"Is there a way for Okta to store or expose the externalId for groups pushed through Group Push to ServiceNow, similar to how it is handled for users?"
+Can you confirm that mapping a new 'role' attribute as Create only in Salesforce OIN provisioning will not update the role for existing users?
+"What are the minimum iOS and Android version requirements, including minor and patch details, for the 'Latest supported major version' when device assurance policies are set as described?"
+The customer is requesting to enable the OPA Active Directory feature in their heb.okta.com environment.
+How can I find metrics specifically for SMS as a second factor used in Okta AuthN events?
+Why is it not possible to copy and paste the new bearer token into the SCIM custom app Informatica IICS Dev in Okta Integration?
+"What is the impact of an X.509 certificate leak for a SAML2 app, and is generating a new SAML signing certificate for the compromised app the best mitigation? Will this affect other Okta app integrations?"
+How can I enable Platform SSO when it is not visible in the portal under features?
+"The customer is requesting assistance with multiple FastPass authentication issues, including users unable to sign in despite meeting device requirements, users being forced to use TouchID without a password option, and a specific user not matching a biometric exception sign-in policy."
+Why does Okta automatically adjust the Customizations Brands Theme Primary Color when set to #12207B on the sign-in page?
+Why are only some groups syncing back to Okta for a user after reactivation in AD?
+"Why is a device running macOS 26.5 Beta unable to authenticate with trusted app filters, and is this due to Okta Verify not retrieving binary identifiers?"
+The customer is requesting guidance on how to best coordinate technical support for their Okta PAM deployment project.
+"Why are some links in Okta's Past Access Request reporting not working when trying to view specific access requests in OIG, and is the retention period for these requests 3 years?"
+The customer is requesting to schedule a call with an engineer and CrowdStrike to discuss resolving issues with CrowdStrike requiring a static OTP value for Okta authentication.
+The customer is requesting access to the Okta sandbox environment.
+"Why does the Salesforce Role attribute update in Salesforce every time it is changed for an assigned user, even though it is configured to apply only on create in the profile editor?"
+"How can I enable a custom admin role to edit a custom user profile attribute when users are sourced from Workday?"
+Please create a new Okta production environment with the specified configuration.
+"Why is Okta Directory Sync not picking up a specific Okta group from AD, and why is it pulling groups from unexpected OUs?"
+Why am I getting the error 'Unable to Retrieve details from Okta PAM Server. Please retry after some time' when adding an OPA app integration?
+Why am I unable to successfully authenticate into Microsoft 365 using Okta SSO with WS-Federation?
+Why were users mass removed from the group 'group-1password-okta-health-sso' without any changes to rules?
+"The customer is requesting escalation and product feedback for an Instant Restore or Backup & Restore capability for Okta Verify, comparable to Duo Instant Restore, and requests association with existing Okta Ideas and information on status, roadmap, and available workarounds."
+How can we resolve the issue where Okta Verify push notifications are not appearing on an iPhone 16 Pro unless the app is open after device migration and re-registration?
+"How can we identify which users passwords have been migrated from AD to Okta, and does FastPass login (PIN or fingerprint) import the password from AD to Okta?"
+Why am I receiving a 400 error when passing the Bearer token in JSON headers for a Trinet API GET request in Okta Workflows?
+"Can you explain what the Organization Intermediate Authority is in reference to SCEP certificates required for ODA, and clarify whether this is managed by Okta or by the customer?"
+The customer is requesting to have all deleted RADIUS apps cleared from the backend to allow configuration of a new RADIUS app using the same UDP port.
+Why am I unable to enable the SCIM API connector for Zendesk in my Okta tenant despite following the documented steps?
+"Why is Okta Verify Fastpass BLE enrollment failing with AuthenticationError error 4 on Android 12 when adding an account to another device, despite biometrics being required and attempted?"
+Why were numerous AD accounts deprovisioned in Okta after the latest AD sync despite no significant changes in the environment?
+"Is it possible to allow users to authenticate using their email attribute instead of username for a specific SAML application, and what Okta-supported solutions or features can achieve this without changing global login behavior?"
+The customer is requesting to schedule a meeting to investigate why users are prompted for phone (SMS) verification when clicking 'Unlock account' despite self-service unlock being disabled.
+"The customer is requesting assistance diagnosing why Okta cannot match a confirmed-existing BambooHR user during app assignment, including details on the API endpoint and matching criteria used, and help reviewing the System Log for the failed provisioning event."
+"How can we set the 'External namespace' field for a new attribute in the app's profile editor for an OPP-enabled SCIM application, and what does the 'OPP Agent with SCIM 2.0 support' feature do?"
+"What steps are required for Okta AD Agent when upgrading Windows OS from 2016 to 2019/2022, including whether reinstallation is needed, expected disruptions, and any pre- or post-upgrade checklist?"
+Why is the 'Connections' page missing in Okta PAM when trying to activate an Active Directory domain connection?
+"Has there been any change affecting Okta Verify notifications appearing on the lock screen or when the phone is unlocked, even though notifications are allowed in iPhone settings?"
+Why are we receiving a 'Resource not found' error when attempting to push a group to another org?
+Why are users being prompted to enable biometric in Okta Verify on their laptops when they already have biometrics enabled on their phones after changing the Possession Factor constraint to require biometric user verification?
+The customer is requesting to schedule a 30-minute session to troubleshoot why the /api/v1/groups/:groupId/roles API call returns no data when SAML groups and roles are expected.
+The customer is requesting assistance to build a workflow that creates a 'contact' record in Salesforce for every Okta user who is not assigned the Salesforce app.
+Please enable the PROVISION_OUT_OF_SYNC_USERS feature flag for the Zscaler Private Access application to re-trigger provisioning for existing assignments.
+Can you check if the specified email addresses are on the spam list and remove them if found so customers can receive transaction verifications?
+Why are two users with the case admin role not appearing as options to add as elevated support contacts?
+Is it possible to add a URL to the access request approval task for requesters before they are approved to access a specific app?
+"Is it really required to disable OAuth App access restrictions in Github to create a connection and authorize Okta Workflows, and what are the security implications?"
+Can Okta Support confirm whether any phone-related field is being transmitted to Egencia for the specified user via SAML or SCIM and ensure that no phone number attribute is sent?
+Is there an issue on the Okta side causing a Base64 error after increasing the API rate limit for the Flexera ZNA Platform application in non-production?
+Please enable the feature flag ENG_ENABLE_FACTOR_VERIFICATION_PERSISTENCE_FOR_V1_AND_IDX_INTEROP on the non-production orgs alintaenergy-ext-oie-tst.okta.com and alintaenergy-oie-tst.okta.com.
+Requesting assistance with a custom regex expression to append a domain to shortname usernames for custom account types (Insured and Agent) in application username formatting.
+Why is the import failing with an error stating the agent does not have sufficient permissions?
+What is the best way to disable SCIM in the Slack app without deactivating users assigned to the app?
+How can I determine what change caused the import mass change lock after an import failed due to change limits?
+Why are O365 admin users experiencing an MFA authentication loop when accessing Entra or the Admin portal through Okta?
+The customer is requesting Okta to enable TLS 1.3 and remove plain RSA cipher suites from the TLS configuration for the custom domain auth.armor.com.
+"Why does the Okta Verify installer fail when the 'UserVerificationEnrollment=Required' flag is added, despite it being listed as an available option?"
+The customer is requesting to activate the Password migration from AD to Okta feature flag on their 'etech-pre' tenant.
+Why does the Group Admin API token return 403 Forbidden errors when assigning users to groups after downgrading API permissions?
+The customer is requesting to schedule a support meeting to review Okta FastPass biometric configuration and test their setup.
+Please enable the new Okta Brand in the specified UAT and PROD tenants.
+Why is Okta writing back the email to SuccessFactors even though the mapping is not enabled?
+The customer is requesting to enable Self-Service for Enhanced Disaster Recovery and Identity Governance - Slack notifications features in their preview org.
+The customer is requesting assistance from the engineering team to understand regulated customer tenant requirements and determine which Okta licenses are needed.
+Are Okta URLs currently blocked or filtered in Russia?
+"Can the Okta custom domain limit be increased from 3 to 200 for the BAM EXT tenant, and what are the requirements, implications, timeline, and best practices for this change?"
+"Assist with resolving Office 365 login failure due to user not being configured for the application, including checking AD sync, app assignment, and provisioning issues."
+"Do you have official guidance, best practices, or recommended migration steps for moving provisioning from AD-mediated Entra sync to direct Okta to Entra ID, with a focus on matching existing users and avoiding duplicates?"
+Why is the user not receiving the email verification message needed to log in to the Okta dashboard?
+"How can I retrieve the field IDs for requesterFieldValues in an Access Request type via API, since the request-types endpoint does not show the fields/questions configured in the UI?"
+How many Machine to Machine tokens are being utilized in our environment?
+How can we identify the list of workflows created in our production and Sandbox Okta tenants?
+"How can I integrate Jira/Confluence with Okta without a Guard subscription, given that SWA does not autofill the password in the login window?"
+Does the upcoming change to Snowflake's SCIM List API to enforce pagination and filter support impact the Okta integration with Snowflake?
+"Why is the user filter option missing in Okta Directory Integration, and why are new OUs created in AD not reflecting in Okta after directory integration setup?"
+"How can I configure Okta authentication policies so that super admins are required to use Yubikey (FIDO2) for both Okta Dashboard and admin access, and restrict a specific group to use only FIDO2?"
+"Why are we receiving both a reset link and OTP on login in production, when only the OTP should be sent?"
+"Please confirm if the subdomain rename from smck.okta.com to mxrobotics.okta.com can be executed at the requested date and time, and notify if there are any further prerequisites or scheduling issues."
+"Can we change our Okta subdomain from one45.okta.com to acuityinsights.okta.com on Friday, May 1 at 12pm PST, and are there any additional considerations or requirements beyond what's in the help article?"
+"Why are users unable to sign in to Okta with the error 'Unable to sign in. Contact support for assistance,' and Okta logs showing 'Access has been denied because the policy requirements could not be satisfied by the users' current set of available authenticator enrollments'?"
+The customer is requesting provisioning of a FedRAMP preview tenant for testing Rubrik integration.
+Why are users with the Access Certification Admin role able to perform campaign management and view actions after being assigned the role?
+Why are users able to change their passwords to values that do not meet the upper and lower case requirements defined in the Okta password policy?
+"Why are we receiving an error when installing the Okta AD Agent using the svc_okta_agents service account, despite following the documented prerequisites?"
+The customer is requesting an increase to the API rate limits on the /factors and /users endpoints.
+Why is the organization reaching 90% of the rate limit quota for the /app/{{app}}/{{key}}/sso/saml (OIE_APP_INTENT) endpoint?
+"Why does the user's password keep expiring and why does the manually reset temporary password not work, while password reset via email succeeds?"
+"Is it necessary to add a new certificate to the Dell Boomi OIN application in Okta, and is there a way to update the certificate if required?"
+Can you help me understand what is being targeted by the rate limit warning alert from a single IP in Amsterdam?
+Why is the authorization code connection not working after authentication?
+How can we enable the 'Passkeys (FIDO2 WebAuthn)' authenticator in our sandbox and production tenants?
+Can you help resolve issues occurring when resetting the password for a specific user?
+Please remove the email address julio.yanes@tpx.com from the bounce list.
+"Can you help determine if the policy changes shown in the screenshot were due to profile mapping changes or global session/authentication policy changes, and specify what changes were made?"
+"Why are Okta activation emails failing to be delivered during new user onboarding, even when Google Workspace account provisioning appears successful?"
+"Why are some Alma source users being prompted to enroll in MFA on the Spring Health target org during Org2Org authentication, and how can we prevent this for all source-managed users?"
+Why is my Object Get card returning an empty list when trying to remove a user from groups using a workflow with a List Includes card?
+Can you confirm that the MFA verification email is being sent to the user and check if there is any NDR or bounce back?
+How can I remove a disrupted LDAP agent?
+"Is it possible to use federated claims to pass multiple group attributes or the names of multiple groups through SAML, and how can this be achieved?"
+"Is it possible to recover an integration that was accidentally deactivated and deleted, and if so, how can this be done?"
+Why is the Okta Workflow not triggering when a row is added to the Google Sheet?
+"What is the best approach to configure SAML attributes for Email Address, UPN, Display Name, and Groups to pass user group membership through SAML claims when SCIM is not used?"
+How can we force email enrollment to appear for users on their next login attempt?
+What is the likely exposure of our accounts and passwords due to the recent breach at Udemy.com when using Okta SSO for Udemy Business?
+"Why am I not receiving Okta push notifications on my new iPhone when accessing Active Directory servers, while it works for Okta web login?"
+"Has Okta encountered issues where a Workday user being converted from contingent worker to FTE results in a new record with the same userid, causing problems with the Okta Workday tile?"
+The customer is requesting a Zoom meeting to resolve Okta Workflows connection errors and to get assistance creating workflows that assign users to groups based on profile attributes.
+"Why are users in the Yubikey group being required to verify with Okta Verify when authentication rules should prevent this, and how can this issue be remediated?"
+Is the Halo OIDC application currently in scope for the Okta FastPass rollout?
+What does the 'Authenticate user via IDP FAILURE: Unknown Profile Attribute' error mean and how can it be corrected?
+"Is SMS and Email OTP going to be deprecated or removed as authentication methods for Okta, and if so, what is the official date?"
+Why are users unable to log in to Okta?
+"Is assigning Super Admin in the Okta Aerial tenant the only way for a user to access multiple Okta spokes through Aerial, and is there an alternative that avoids granting Super Admin privileges?"
+How can I force Okta to re-sync or repush users to an app via SCIM after re-enabling provisioning when users are not being pushed?
+What is the plan to fix the bug where Okta Verify enrollment fails for new iOS users without a password?
+"Why are deprovisioning tasks for the deleted SAP Litmos app not clearing, and why does marking them as complete or retrying have no effect?"
+Can you resend the admin activation email for IonQ's Okta Preview tenant to the specified user?
+How can the user reset or re-register MFA for their Okta Digital Experience/Support Account after losing access to their old mobile device?
+The customer is requesting information about professional services to assist with updating user profile attributes for a domain change while maintaining application sign-in assignments.
+"Can you determine how and when a user was removed from the GLOBAL ACCESS FOR ALL CREW Okta group, and confirm if deactivating and reactivating the ROL CREW ONLY rule will restore the user to the group?"
+Please remove the orphaned email domain association so that the email domain can be re-added.
+Why does {NAME} have an incorrect OU value and how can it be changed from MPUsers to South?
+The customer is requesting an explanation for why additional products are required to enable the SAML attribute feature needed for the Salesforce SSO device activation workaround.
+What are the possible issues and security concerns with installing Pendo on customized Okta sign-in pages?
+Why are FastPass options not appearing in the authentication policy rule even though FastPass is enabled on the authenticators side?
+Why is the user not receiving the Okta activation email?
+Is there a known issue causing multiple SAML applications to fail SSO from the homepage?
+"Is it a limitation of the Okta API that the SSO URL for SAML or OIDC apps is not included in the app list export, and only embedLinks are provided?"
+"Is there a way to alert or log when changes are made to workflows in one environment but not the other, and can logging detail be increased to capture workflow edits?"
+How is MFA currently being enforced on the Office365 app in our authentication logic?
+"Why are some users not receiving OTP emails, and what does the 'Authenticate user via IDP FAILURE: Unknown Profile Attribute' error mean for specific users?"
+Why is the domain import job not pulling in users as expected?
+Why am I unable to enroll in Fast when selecting two factor types in the authentication rule?
+"Is there a way to configure a SCIM provisioning attribute with a dot in the external name, such as manager.displayName, in Okta?"
+How can we regain access to our sandbox environment after losing access to our 2FA devices?
+The customer is requesting to schedule a call regarding profile sourcing and sending user attributes between two different HR systems.
+The customer is requesting assistance to regain access to their admin account.
+The customer is requesting confirmation on whether any action is required in Okta regarding the expiring DocuSign certificate.
+"Do behavior detection settings need to be explicitly applied in authentication policies, or are they enforced automatically once created?"
+"What options does Okta provide for automating certificate management for Okta branded/custom domains, and what is the recommended approach to migrate from manually managed certificates?"
+The customer is requesting their Customer Support Account ID to contact Okta support by phone due to being locked out.
+How can I regain access to my locked Safelite super admin account on Okta when none of the other super admins have access?
+The customer is requesting an increase in the rate limit for the /api/v1/groups endpoint in PROD from 600 to 1800 requests per minute.
+Can you provide possible reasons why licenses were unassigned for some users after rolling back WS-Fed and provisioning between Okta and M365?
+"The customer is requesting information and guidance on best practices, compatibility, and potential issues when upgrading Okta AD Agent from version 3.19 on Windows Server 2019 to version 3.22 on Windows Server 2025, including coexistence, known issues, delegated authentication, user import impact, and AD Service Account requirements."
+How can we ensure that groups claims are included in the ID token or Access Token for our OIDC web application when using a group filter?
+"Why is Okta Verify FastPass enrollment failing with a 'Something went wrong' error after a BIOS update, even after removing and re-adding the account and device?"
+Why is the Aerial access request not visible after applying the access request policies to all managed organizations?
+What is the best practice URL format to use for the Okta Verify client connect URL on Windows/Mac?
+"Could you provide guidance or an overview on creating and configuring a new custom brand in Okta, including prerequisites and best practices?"
+Mail Delivery Failed
+Why have access requests to the Okta Trust Center for the requester and their head of security not been granted or have been denied?
+"Please add the specified source IPs to the whitelist of the Okta DEV, SIT, SPE, and UAT tenants and confirm the updated whitelist."
+Why am I unable to delete the 'Proxmox' user type even though it is not assigned to any users?
+"Why did the 'specified domain was not found' error occur when adding multiple domains during O365 federation setup, and how can it be avoided in the future?"
+We need assistance to identify which policy is preventing some account types from accessing the Okta user dashboard.
+What are possible reasons why Okta is not sending a SAML response after successful authentication when integrating with Cisco CUCM?
+We need assistance reviewing the Close Card logic and integration settings to prevent duplicate workflow executions caused by Salesforce latency.
+"Why am I unable to access the Okta admin console using Okta Verify on macOS, getting stuck in an authentication loop?"
+Can {NAME} get help with a password reset as she is logged out of her tenant?
+Is there a way to configure Okta to send OTP codes for MFA to a secondary email address instead of the primary email address?
+Why are AD-sourced users receiving the AADSTS50107 federation realm object does not exist error when accessing the O365 app via Okta?
+What could cause a browser to download a 'sso' file containing the SAML response instead of redirecting it to the Service Provider after Okta authentication?
+"How can FastPass be deployed to Windows desktops and laptops without user install permissions, and is the same setup required for devices within the network zone if a second factor is only needed off-network?"
+"Why are local admins able to inject scripts into the dashboard URL to generate reports, and is this an injection vulnerability?"
+How can I allow a user excluded from the MFA policy to access without being required to set up Okta Verify?
+Can you resend the admin activation email to the specified user?
+"How can we remove Okta Verify, Verify Fastpass, and Okta Password requirements for users authenticating to Okta Admin Console and Pulse applications via Teladoc SSO, including all scenarios such as first login and reauthentication, while still requiring Okta verification for users not using Teladoc SSO?"
+Why am I receiving the error 'The requested federation realm object does not exist' (AADSTS50107) and how can I resolve it given that the support guide is out of date?
+Is there any additional Okta logging or guidance available to help diagnose the 401 Unauthorized error when attempting group push via the on-prem provisioning agent for the Starburst SCIM App?
+Why are users unable to sync from Google Workspace due to a 'familyName does not exist' error?
+Is it possible to check a user's ChatGPT history?
+Why are users unable to access the newly created OIDC app and receiving a 'You are not allowed to access this app' error?
+The customer is requesting to migrate their custom domain certificate to an Okta Managed certificate.
+How can we migrate all Okta instances to use the Okta Identity Engine and urgently disable the security question requirement for password resets in the PROD environment?
+How can we reset a user's Passkey for Okta Support after they are locked out due to not having the initially enrolled Passkey?
+"Why is Okta FastPass causing multiple MFA prompts for the same application, specifically with iManage and Office integrations, even though Okta logs show successful authentications?"
+Why does Okta Privileged Access indicate that the team name '{NAME}' already exists when attempting to set up the production environment?
+"Why am I unable to link the main workflow and helper workflow in Okta Workflows, as the Trigger card does not contain information from the main flow?"
+How can we restrict admin access for group membership and assignment?
+"Why does removing groups from a rule via Terraform not remove users from the group, whereas doing it manually removes them?"
+"Why is there a DNS error for one application after updating the Okta gateway appliance DNS IP addresses, preventing logins via the external URL?"
+How can I remove the user dthoma45@student.southgatech.edu from the bounce list?
+Why is the engineer unable to access the OPA server despite successful credential issuance by the PAM gateway?
+"Why is the Okta user profile not updating in Workday after a contractor became a full time employee, despite other updates working?"
+Is there a way to use a different header attribute for User instead of relying on the plain 'User' HTTP header to mitigate header spoofing vulnerabilities?
+Can the Entra ID connector in Okta Workflows be configured with only the User.RevokeSessions.All permission for revoking user sessions?
+"Why is it not possible to create users with FEDERATION credentials via Org2Org integration in Okta Identity Engine, and why are users always created with OKTA credentials despite attempts to use 'pending_without_password' or disabling password sync?"
+How can I enable the 'All Devices' resource option for custom administrator roles in our Okta tenants?
+Why are we receiving a 'credentials are wrong' error when attempting to provision users from Okta to Zoom?
+Can the email address that is being flagged as a spam reporting address be unflagged?
+Why is the user unable to log in and getting stuck in a login loop despite authenticator resets and session revokes?
+Please help the customer regain access to the trial environment after being locked out and unable to reset their password.
+"The customer is requesting support to resolve login issues to their Sandbox environment, including problems setting up Okta Verify and authentication policy failures."
+What steps are required to decommission the unused Okta tenant recoverytexas.okta.com?
+Is there a way to prevent Okta from deleting a user when they are terminated in Workday?
+The customer is requesting to arrange a meeting with the Okta Cyber Security team as soon as possible.
+How can I view the sign-on logs for a specific user to determine if they are accessing from a mobile device or a computer?
+"Is it expected behavior that the list of group assignments in Group Rules cannot be edited, or is this a bug? Is deleting and recreating the rule the only way to change assignments?"
+"Is it possible to use Okta Provisioning Agent with the SCIM 2.0 Test App (OAuth Bearer Token) for an on-premise application, and does the Okta Provisioning Agent support OAuth authentication now?"
+Why is a 503 error occurring when testing an Express Configuration integration and clicking the 'Express Config & UL' button?
+"How should Device Trust be configured in Okta for Windows devices managed in Intune and Macs managed in Kandji/Iru, and should SCEP, APIs, or another integration method be used?"
+How can we remove users from the suppression list so that welcome emails are sent to new users?
+Please confirm and enable the Okta Device Access (Windows Desktop MFA) feature for our tenant.
+The customer is requesting to enable Active Directory LDAP filters on their preview tenant.
+Could you review the suspicious domain registration alert details and provide findings and recommendations or required actions?
+"Why are users not being provisioned to the Wolken application, with the error 'Create new user returned empty user'?"
+Why are all users encountering an unexpected error when trying to access bcg.com via Okta?
+The customer is requesting a review of suspicious logins that were allowed.
+The customer is requesting investigation of an Okta email delivery error (drop) and removal of a specific user's email address from the blocklist.
+"Why does Group Push not work in the Custom SAML Application SCIM Provisioning while it works for the SCIM 2.0 Test App, despite having the same configuration?"
+The customer is requesting assistance to regain access to their Okta Developer tenant after being locked out due to disabled MFA factors.
+How can I resolve issues preventing me from scheduling the Okta Certification exam and address ProctorU system test failures with webcam and system checks?
+Please provide a checklist for decommissioning the Okta Vapormatic tenants.
+Could someone review our sandbox policies to determine why users are not being offered a grace period for Okta Verify enrollment?
+"Can the registration workflow timeout be increased to 7 seconds in the pre-prod environment, similar to the Dev environment?"
+"Why is the Authorization Servers feature missing from our Okta account, preventing OIDC integration with a custom Authorization Server?"
+What is the appropriate format or method for mapping the logonHours attribute from Okta UD to Active Directory to ensure successful provisioning?
+How can we identify the specific app and user unassignments that triggered the import pause due to exceeding the app unassignment limit?
+How can I reset my Okta admin password?
+Will SAML assert the Application Username configured in the SAML settings or the credentials used to log in to the Okta dashboard when accessing the app?
+Is it possible to configure Okta-Google Workspace SAML/SCIM integration so that only Google Drive does not use Okta authentication?
+Why is the Okta incremental import not working even though both Okta Agents are operational?
+Requesting Okta Support to review rehire account mappings and WS-Trust authentication behavior due to FailedAuthentication responses for rehire accounts.
+Why is the 'Application Login Page' section missing from the general tab of a SAML app?
+"How can we prevent frequent OAuth refresh errors requiring manual reauthorization for the Gmail connection in Okta Workflows, and is there a recommended method to maintain a persistent connection?"
+How can we remove the linvilleridge.com domain from the Office 365 Domains list under WS-Federation in Okta after unfederating it on the Microsoft side?
+The customer is requesting more logs or details about the response Okta is receiving from the Cursor vendor for push groups that are in an error state.
+The customer is requesting an OHC MFA reset.
+"Why are Email and Security Questions authenticators enabled as MFA after upgrading to OIE, and is it safe to disable them in the live environment?"
+Request to enable the API access management SKU feature flag.
+Can you enable Identity Threat Protection with Okta AI Features in the verisk.okta.com tenant?
+The customer is requesting an MFA reset to regain access to the certifications portal.
+"Why are the CF_CREATE_AD_ACCOUNT_Y_N and Hire_Date fields not populated in Okta profile attributes for certain users, even though this information appears under Additional Workday Attributes?"
+How can I import a newly created AWS role so that it becomes visible for assignment in the Okta AWS application?
+"Why am I receiving a generic error message when trying to save or reactivate a group rule after removing a user exception, with no indication of where the error is?"
+"The customer is requesting investigation into out-of-order event processing during JIT user provisioning, specifically regarding group assignments and potential time drift in Okta's infrastructure."
+Can you enable Identity Threat Protection with Okta AI Features in the verisk.oktapreview.com tenant?
+"How can we configure an Okta Access Request workflow so that if Group 1 does not respond within 4 hours, the request escalates to Group 2 for approval?"
+How can we configure Okta to prevent password prompts after successful Entra IdP authentication in the non-home tenant where users are sourced by Org2Org?
+"The customer is seeking Okta's recommended configurations and best practices to prevent future AiTM attacks and MFA downgrade risks, specifically regarding FastPass enrollment, device portability, recovery, policy architecture for remote/BYOD users, and combined deployment of Adaptive MFA and ITP."
+"Is it possible to customize the subject of the system-generated 'Okta user pushed to Active Directory' email to include the username, and if not, can this be achieved with Okta Workflows, particularly including the password information?"
+"Why are certain users not receiving their Okta activation emails, and can support assist in removing their addresses from the SendGrid bounce list?"
+How can I obtain credentials to log into the sandbox environment at buildersvision.oktapreview.com?
+How can we migrate our manually managed custom domain certificates to Okta Managed for our tenant's domains?
+Why does the Raw API call to obtain an OAuth token work in Postman but return 'no client id provided' when executed in Okta Workflows?
+"Is enabling 'Email' for password recovery in the Legacy Rule the correct way to restore the user-defined password activation flow post-OIE upgrade, and should 'Additional verification' be set to 'Not required' to support this workflow?"
+Why do OIG requests containing multiple groups move to an unassigned state that can't be reassigned?
+Can someone reset my Okta Verify authenticator on the production environment so I can regain access?
+"Can users be assigned to a specific brand or group during CSV import, and if so, how is this accomplished?"
+"Why are some users not being pushed to the Zscaler Private Access application, receiving the error 'Automatic provisioning of user to app Zscaler Private Access failed: Matching user not found. Please fix this on the Tasks Page'?"
+Customer is requesting an extension for the Okta SMS service shutdown deadline.
+How can we change user provisioning so that users are created in Okta and then pushed to our local AD instead of the current AD-to-Okta flow?
+Is it possible to configure different idle timeouts for managed and unmanaged devices in Okta?
+Is there a way to disable the login_hint behavior in Okta SAML applications introduced with the OIE update?
+"When mapping alternate ID from the read user card in a workflow, which user field is being read: primary email, secondary email, or SAMAccountID?"
+Why did I receive an alert for a rule change on the 'VA_AWS_Corporate Managed Devices' authentication policy when no changes were made and the event JSON data appears unchanged?
+How can we ensure that changes to the employeeNumber attribute in LDAP are reflected in the primary Attributes section of the Okta user profile during sync?
+Is there general information on using Okta Desktop SSO and Device Trust with Azure Virtual Desktops to control MFA and security enforcement via device signals?
+"Why is the user missing the global share and kace app in the dashboard, and why is the OU structure incorrect in the user's profile attributes?"
+The customer is requesting creation of new Okta production environments with specified subdomains and Super Admin.
+"The customer is requesting to remove all security contacts except for themselves, {NAME}, and {NAME}."
+Why does deleting an entitlement cause a previously deleted Separation of Duties risk rule to be recreated as an INVALID record?
+The customer is requesting to deprovision and reprovision the specified tenants with Okta Identity Engine and set a new initial administrator.
+"The customer is requesting confirmation on Okta-to-Microsoft 365 password synchronization support for federated domains, clarification on WS-Trust requirements for Windows login with Okta credentials, investigation into missing password sync events in the Okta System Log, and recommendations for achieving a single password across Okta, Microsoft 365, and Windows login on Azure AD joined devices."
+"How long does an OIDC token generated with client secret and client ID last for API calls, and can API permissions be limited for such tokens?"
+Why is Okta Device Access not installing properly or missing registry values when deployed via SCCM?
+Why are user sessions expiring after 15 minutes despite a 2 hour session timeout policy configuration?
+Please route the ticket to Razvan for assistance with the primary domain migration issue.
+Is there a way to configure Okta to limit the samaccountname attribute to 20 characters during provisioning to Active Directory?
+Why is the user not receiving the activation email to activate their Okta account?
+"Why does step-up authentication fail after the initial attempt, even when using different browsers and with pop-up blockers disabled?"
+Why is the Enrollment tab missing in Security -> Authenticators for an Okta admin?
+Is the 'Gateway timeout' error in Identity Governance Integrations a bug or an access problem?
+Why is a user unable to see the access request forms despite being in the correct groups and troubleshooting steps taken?
+Is it possible to configure Okta to allow users to log in using either their username or their primary email address as an alias?
+Why is the Super Admin unable to open tickets?
+The customer is requesting an MFA reset by Okta Support.
+"Why are AD groups in Okta not syncing, resulting in loss of access to company-wide apps?"
+"Why has the Workday import process failed, preventing user provisioning and synchronization?"
+Why are users not given the ability to defer Okta Verify enrollment despite dashboard policies allowing Duo or Okta Verify for MFA?
+Can the Okta tenant 'digitalocan.okta.com' be taken down due to it infringing on the company name and potential for user confusion?
+Please enable the Limited Early Access feature flags for 'Integrate Okta with Device Posture Provider' and 'Hub and Spoke Device Posture' in the ades.oktapreview.com tenant.
+The customer is requesting assistance identifying the root cause of the AD provisioning failure and guidance on resolving the AD agent error 'A device attached to the system is not functioning.'
+How can I reduce the number of password attempts prior to lockout when changes to the Password Authenticator policy are being rejected by other policies?
+"Why is the imported user's name from AD showing incorrectly, and how can this be corrected?"
+"Why is the user.office field not being mapped from appuser.location for one user, even though the data appears to be coming from Workday?"
+Can Okta provide a list of accounts with duplicate userPrincipalName values detected during the uniqueness check?
+What causes the 'No such object on the server' error during Okta to Active Directory profile push and how can it be resolved?
+The customer is requesting removal of specific email addresses from SendGrid's drop/spam list to resolve OTP delivery issues.
+Why is the user not receiving the one time passcode to login to Okta?
+Why did the new user not receive the Okta email verification until logging in directly to okta.com?
+Why is a user unable to enroll their Yubikey despite the correct AAGUID being whitelisted in the Okta enrollment policy?
+Can you confirm whether SAML assertion encryption is enabled and in use for the Okta Catalog DocuSign SSO integration?
+The customer is requesting Okta Support to perform a full RBI AD import for their org hubbell.okta.com with AD integration hi.hubbell-ad.com after 6 PM EST.
+"If an IP address is on the allowed list but also falls within a foreign country block, which policy takes precedence?"
+"What happens if a static SCEP certificate issued by Okta as the CA expires before devices are updated, and are there any temporary workarounds to maintain device access?"
+Does the Okta account need to have global admin permissions in Zendesk and O365?
+How can users be allowed to configure Duo as an authentication method after Duo has been set up as an authenticator?
+Why am I receiving a 'Failed to create connection' error after authorizing the Coupa connector in Okta Workflows?
+"Why is Okta unable to override the 1 day Active Directory password age policy when resetting passwords, even though the Okta service account has full domain admin access?"
+Can the customer's email address be unflagged as a spam reporting address?
+The customer is requesting the creation of a new Okta environment with Staging and Preview environments and specific users assigned as admins.
+Why is a user able to bypass the global session rule restricting access to UK and Ireland and log in from Greece?
+Why does the email provider OAuth setup not accept any value in the scope field and display 'this field is required'?
+Can you confirm on your end the cause of the 403 forbidden error for the user who was previously locked due to invalid credential entries?
+Can you reset {NAME}'s access to the support and training sites since he cannot sign in to them?
+Why are 2 out of 3 AD agents not operational when nothing was changed?
+Why can Windows device users only see 8 authentication accounts on their devices despite troubleshooting and re-registering?
+The customer is requesting support to increase the 2000-rule limit for their Okta organization and guidance on next steps.
+The customer is requesting to schedule a session to assist with accessing the Commercial Helpcenter.
+"Is it possible to prevent the 'Too many requests in flight for client' error by raising the request limits, and if so, how can this be done?"
+The customer is requesting help for the only admin who is locked out of Okta due to loss of access to Okta Verify and has no backup MFA methods.
+Is it possible to add conditional logic to the subject line of an Okta email template based on the user's group assignment?
+How can the Okta dashboard be configured to automatically reflect user deactivations from Active Directory without needing to check each user individually?
+"How can we prevent Okta from updating the first name with the preferred name from BambooHR, and what impact will this change have on existing user accounts with a preferred name in Okta?"
+Customer is requesting access to their new tenant.
+"Is it possible to create an IGA Entitlement Policy via a workflow, feature flag, or undocumented API?"
+Can the email address that is being flagged as a spam reporting address be unflagged?
+"What is the difference between enabling Enforce Device Matching for Okta versus all IDPs, and is enabling it for all IDPs the most secure setting?"
+Why is a 400 bad request error occurring when testing the ServiceNow application connection to the Test Okta tenant?
+Why is a user receiving the error 'Blank is invalid value for userName field (code blank)' when accessing an SSO app?
+The customer is requesting a working session to help with Webex integration or configuration in Okta for continued SMS usage.
+Can we purchase only 200 licenses for the Custom Authorization Server feature for a tenant with around 800 users?
+Why is the AD 'MANAGER' field not mapping to user profiles in Okta after provisioning tests?
+Can you activate the Password Migration from Active Directory feature for our account?
+Please enable the SCIM provisioning option for our organization.
+The customer is requesting to have a support case open in advance for a scheduled application integration in case issues arise during implementation.
+"What happens to a user account in a third-party app managed via SCIM when the user is suspended in Okta, and does only deactivation trigger a request to the SCIM server?"
+Please remove the specified email address from the spam reporting blocklist.
+Why are users unable to log into the Okta organization and receiving an 'Unable to sign in' error?
+Please remove the specified user from the spam reporting address blocklist.
+Why does the Suite Commerce Advanced inline hook return a 403 Forbidden error only when invoked via the auth server policy rule?
+What steps are needed to add another AD Agent to the sandbox environment for failover testing?
+Please confirm usage statistics for 4/13 through 4/26 and whether administrative actions to disable users with Chrome extensions installed are being logged as active users or logins.
+"Why are new roles not syncing to the Netsuite application in Okta, and how can this issue be troubleshooted?"
+Need help understanding the logs to determine the root cause of high login failures.
+"Why are users in the GCP-GLZ-USERS-STD and GCP-GLZ-USERS-ADM groups not syncing from Okta to the G Suite application, even though group rules and AD to Okta sync are working?"
+The customer is requesting the creation of a new development tenant in classic mode with the name dev-secure-emea-aberdeen-advisers.oktapreview.com.
+Why does the reset password process hang when attempting to create a temporary password for users via Okta?
+Why is the user account unable to sign in?
+Why does setting up the Default application for the Sign-in Widget result in an 'Api validation failed: appInstaceId' error in Okta Identity Engine?
+Will changing the admin password policy to require not using the last 5 passwords instead of 4 impact systems or user behavior during password reset?
+"Does provisioning to AWS IAM Identity Center start immediately after enabling API integration and saving settings in Okta, or is there an opportunity to configure provisioning scope and content beforehand?"
+"Does Okta enforce any restrictions or limitations on password rotation for OAG nodes, such as maximum rotations per 24 hours, mandatory intervals between changes, or minimum password age requirements?"
+"Why are the RADIUS agents on EC2 Linux not communicating with Okta, and how can this be resolved?"
+The customer is experiencing 'verification_error' in logs during new user creation via JIT from LDAP and is requesting assistance.
+"Does Okta Verify on iPhone prioritize SP-mode SIM data connection over Wi-Fi, or perform any control regarding which network interface is used for authentication?"
+Requesting urgent support for Okta AD server 1 which is in disruption agent down status.
+"The customer is requesting full logs for a specific access token API transaction, including the request arrival timestamp, execution time within Okta, and response timestamp."
+"The customer is requesting clarification on how changes to Google API Controls (App Access Control) may impact Okta provisioning, what trust configuration or OAuth scopes are required, and recommendations to restore Google Workspace provisioning functionality."
+"Why is the user unable to enter their verification code when logging in from a computer, despite being able to access their account from their phone?"
+Please assign this case to Escalation Engineering as the customer has requested an SLA credit for the trust event on April 22.
+Why is a password prompt appearing for one of the applications when it was not prompted previously?
+"The customer is requesting details about the hashing algorithm used for credential storage and authentication, its compliance with security standards, and any additional relevant security information for the Godfrey Phillips Okta tenant."
+"How can I configure a single Okta application to support SSO for multiple HubSpot portals, each with different SAML endpoints, according to best practices?"
+How can I create a custom role in Okta that allows Helpdesk support to perform AD Import?
+"Could you recommend mitigation options for daily rate limiting events on the /oauth2/{{authorizationServerId}}/v1/token endpoint, and advise if increasing the rate limit is appropriate for our current usage?"
+Why are we receiving a 401 Unauthorized error when setting up the Okta Telephony Inbound Hook with TeleSign for SMS Factor usage?
+"Why is the organization not being added to Okta Verify when the QR code is scanned, preventing push notifications for a new user?"
+Could you provide information on when the Okta Workforce account will be available for use or direct me to the appropriate contact for next steps?
+Why are all OIG-Salesforce provisioning and deprovisioning requests failing with an 'UNKNOWN_EXCEPTION' and HTTP 500 Internal Server Error?
+Why are users receiving a 'did you mean to switch apps' prompt and unable to proceed after authenticating with Okta Verify FastPass?
+"What is the Sentry API call observed on the Okta sign-in page, and is it related to Okta internal calls?"
+"Why is the objectSID attribute from AD not being imported into Okta-mastered profiles when mapped, despite users having this value in AD?"
+Is it possible to obtain a list of users who have logged into Okta from outside Australia in the past 30 days?
+"Is the removal of the Power Automate Free license from Entra ID after starting Okta to Entra ID provisioning due to not selecting a license in the Entra ID app group assignment, and how can 'Power Automate Free' be displayed or selected in Okta group assignment licenses?"
+"The customer is requesting clarification on three security findings: user assignment methods for the GO1SCIM application, the risks and impacts of enabling or not enabling Front Channel Single Logout, and the potential risks and impacts of enabling DefaultEnhancedDynamicZone to block requests from anonymizing proxies."
+Why are some permissions for custom roles different between the documentation and the dashboard when creating a custom role based on Read Only Administrator?
+"How can I update the email address for a user in the Okta Support portal, and why is it being updated automatically?"
+"Is there a way to prevent unnecessary Okta Verify popup windows from appearing after logging into the Okta dashboard, and what triggers these popups?"
+"Does exceeding 75% of the Workflows step count limit impact the execution of user deletion flows, and is there a daily limit on the number of users that can be deleted in a day?"
+"If a user is manually removed from the 'bypass' group while a group rule with the condition 'user.getInternalProperty(""status"") != null' and action to assign 'bypass' is configured, will the rule reassign the user to the 'bypass' group?"
+Please assist with generating a new SSO certificate for Webex and updating the integration.
+Why is the Workflows Console not enabled on our tenant?
+What steps are needed to reset my account to regain access to ppgr.okta.com after losing access to Okta Verify due to a wiped phone?
+"The customer is requesting detailed clarification on migration safety, user mapping, operational procedures, seat governance, contractor handling, ongoing ownership, Bitbucket access, and audit/reporting considerations before enabling SCIM provisioning for the Atlassian Cloud application."
+"Please implement a per-app password generation policy for the CyberArk Privilege Cloud application that enforces a minimum of 12 characters, including uppercase, lowercase, numbers, and symbols."
+What steps are needed to reset my account on ppgr.okta.com since I lost access to Okta Verify after my phone was wiped?
+The customer is requesting help to identify the reason for the OAG DR activity failure.
+The customer is locked out of the Admin Console after configuring YubiKey requirements for admin access and account login.
+The customer is requesting Okta support for O365 integration following an OIE upgrade and would like to provide more details over a Zoom call.
+Please enable the Limited Early Access feature flags for 'Integrate Okta with Device Posture Provider' and 'Hub and Spoke Device Posture' in the adoa.oktapreview.com tenant.
+The customer is requesting the app usage report for December 2025 and January 2026.
+The customer is requesting a call to arrange a time for Okta support to trigger the RBI rebuild tool to wipe the group inheritance database so they can reimport the data.
+The customer is requesting to shutdown the Okta tenants for Fairfield 211 and Nova Intelligent Systems as soon as possible.
+How can an admin create a global session policy for a user who is traveling?
+How should the group claim expression be constructed to return actual AD group names instead of null values in custom authorization server claims?
+Can you review our Okta DocuSign app configuration and confirm if any action is required due to DocuSign's upcoming certificate change?
+Request to decommission the preview org based on FedRAMP case 39636.
+"What is the proper approach to allow IT team members, some with and some without admin permissions, to create Okta support cases?"
+"How can we resolve the error 'The credentials used to connect to the API were invalid' when provisioning users to Slack, even after resetting and re-authenticating the app integration?"
+How do we change Microsoft provisioning in Okta to include mailbox creation for users instead of just assigning O365 applications?
+Does changing attributes in the profile source impact Okta Workflows?
+"How can I build a dynamic list from table data in Okta Workflows to fit into Slack Block Kit, especially using 'Map to List'?"
+Why is the user not receiving the one time passcode required to log in?
+Please enable the Limited Early Access feature flags for 'Integrate Okta with Device Posture Provider' and 'Hub and Spoke Device Posture' in the specified tenant.
+Has there been any experience where a user logs in to AVD but sees another user's Okta dashboard?
+How can I navigate to authentication policies and disable SMS as an MFA option after an MFA reset?
+How can we configure service accounts to only use a strong password and not be challenged for MFA?
+How can I re-authorize an Office 365 Mail connection in Okta Workflows using a different service user?
+How can we add an opt-in message to the SMS authenticator enrollment screen to meet Twilio's requirements?
+Why are some security groups from AD not showing in Okta when attempting to push all groups?
+"Is it possible to enforce a minimum OS version on the phone used for Push/TOTP authentication without using FastPass, or is Authenticator Enrollment Policy the only alternative?"
+How can the Okta Verify for Windows registration process be simplified so users do not have to enter the 8-digit code from their cellphones?
+Why is the first time full LDAP import into Okta failing with a PessimisticLockException?
+How can we configure a custom role to provide full visibility and edit rights for everything under the security tab in the admin console?
+Is there a way to have an Okta group pushed to Google Workspace as a security non-dynamic group so that admin roles can be assigned to it?
+Can you confirm if the 'Identity verification with third-party identity verification vendors' feature is enabled in the CSX Okta production instance (csx.okta.com)?
+What are the IPs whitelisted for the tenant https://laurentianbankuat.oktapreview.com/?
+"Why are some Active Directory accounts not being imported or mapped into Okta, despite required attributes appearing to be present?"
+Why is the 'Pass Empty Values?' option not visible in the 'Update User' card for workflows?
+Can we reset the passwords for all users in a specific Okta group and send them an email with a temporary password and a link to set a new password?
+Why is the user unable to log in using a new browser and receiving an 'unable to login' message?
+Is there anything else we should investigate to resolve a single user's 'Suspicious page blocked' error in Okta Verify when accessing the Mulesoft AnyPoint application?
+Please remove the user from the Okta bounce/block list so they can receive MFA emails.
+Why is Active Directory Integration showing the error 'App could not be assigned automatically' for six users?
+The customer is requesting removal of specific email addresses from SendGrid's spam reporting list to resolve OTP delivery issues.
+What prevents someone from spoofing a computer to appear as an Android device if device access is enforced only for computers and not mobile phones?
+Please remove the listed email addresses from the block list to resolve issues with not receiving 2FA emails.
+How can we integrate Google Gemini with Okta as an OIDC application to enable SSO for both browser and mobile versions?
+Why is our GitHub instance not syncing with Okta even though Okta reports successful syncs and API credential refreshes?
+Please remove the specified user from the spam reporting address blocklist.
+Can you check if the specified email is on the spam list and remove it if found?
+The customer is requesting assistance to set up a temporary local account to regain access and fix permissions after losing admin access due to a group push issue.
+The customer is requesting provisioning of a new Okta Organization with Secure Web Authentication (SWA) enabled.
+Can you confirm if it is possible to add 500 resources to a Certification Campaign?
+How can I convert AD sourced users to group assigned users in Okta so they can be moved between OUs using Okta groups?
+How can I disable the terminated employee accounts that were brought into Okta from UKG by the workflow?
+"The customer is requesting help to determine why their authentication policy for the Island Browser app is not taking effect as expected, specifically which policy rule is being matched, which authenticator/method is seen by Okta, and if device posture or enrollment state could be affecting behavior."
+The customer is being notified about inefficient group API call patterns causing 504 alerts and is being offered assistance to update API filters.
+Why is the MAS - Studio - Development OIDC application returning a 403 forbidden response during login?
+"Is it possible to have multiple federated AWS Okta apps in the same tenant, such as one for production and one for staging AWS accounts?"
+Help understand the error message related to the Group attribute statement in the SAML token.
+"Is it possible to enable advanced device posture checks with osquery in Okta Verify without requiring users to re-enroll Okta Verify, or is re-enrollment necessary?"
+Requesting creation of an external admin account to administer the Okta tenant independently of the domain.
+The customer is requesting to increase the security policy quota from 250 to 1000 for their Okta tenant.
+"Please schedule the decommissioning of the listed Okta tenants on Wednesday April 29th, 2026, ensuring they are removed from the Flagship Contract and all active licenses are deprovisioned."
+"Why are we receiving a quota exceeded message when trying to create a new OPA policy, and how can we increase or work around the policy limit for our migration needs?"
+"Why is device context missing or null in authentication logs, causing device-based policy rules to be skipped and the catch-all rule to be applied?"
+Can you assist with a user who is repeatedly getting locked out of their account despite password resets and MFA setup?
+"Why are password rotations failing for AD accounts discovered by OPA in non-standard OUs, despite the service account having full control permissions?"
+Is there a way to debug or resolve the issue where pushing JAMF PRO MDM policies to force notifications for the Okta Verify app causes notifications to become disabled and the app to disappear from notification settings unless the Okta profile is removed and reauthenticated?
+"The customer is requesting help to resolve a blocked Okta login for a user converted from external to internal, where BambooHR updates are reflected in Okta but the login remains blocked and cannot be manually edited."
+Why is the federated application JDXpert not sending the correct attributes such as LogonAccount and Emplid?
+Is it supported to add MFA with three users' phone numbers to a service account running an application?
+Please assign this case to Escalation Engineering as Taplytics [Direct] has requested an SLA credit for the Auth0 event on 04/22/2026.
+The customer is requesting a 14-day extension for SMS/Telephony usage.
+Why can I no longer view or access the 'Aetna' application in the admin console after updating its signing Key ID via API?

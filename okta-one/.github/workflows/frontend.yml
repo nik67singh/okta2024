@@ -1,0 +1,138 @@
+name: Frontend
+
+on:
+  push:
+    branches: [develop]
+    paths: [frontend/**, infra/helm/frontend/**, infra/namespace.yaml, infra/auth-policy/**, .github/workflows/frontend.yml]
+  pull_request:
+    branches: [develop, main]
+    paths: [frontend/**, infra/helm/frontend/**, infra/namespace.yaml, infra/auth-policy/**, .github/workflows/frontend.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: us-west-2
+  AWS_ROLE: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-runner-oidc-role
+  EKS_CLUSTER: langsmith-new
+  K8S_NAMESPACE: okta-one-dev
+  ECR_REPO: okta-one-dev-frontend
+  # NEXT_PUBLIC_* vars are inlined into the Next.js bundle at build time, so
+  # this MUST be passed as a docker --build-arg (not a runtime env var).
+  # Without it, frontend/src/lib/publicUrl.ts falls back to localhost:3000 and
+  # every server-side redirect (login, OAuth callback, logout) sends the
+  # browser to localhost. Must match this cluster's public host.
+  NEXT_PUBLIC_BASE_URL: https://okta-one-dev.atko.ai
+  # Slack app ID for the "Return to Slack" deep link on /slack/connected —
+  # see frontend/src/app/slack/connected/page.tsx.
+  NEXT_PUBLIC_SLACK_APP_ID: A0C1WL5HPRS
+
+jobs:
+  ci:
+    runs-on: bt-arc-runner-set
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+      - run: npm ci --include=dev --no-audit --no-fund
+      - name: diagnose frontend toolchain
+        run: |
+          node -v
+          npm -v
+          pwd
+          npm config get omit
+          npm config get registry
+          npm ls eslint --depth=0 || true
+          npm ls prettier --depth=0 || true
+          ls -la node_modules/.bin || true
+          ls -la node_modules/.bin | grep -E 'eslint|prettier' || true
+          node -p "require.resolve('eslint/package.json')" || true
+          node node_modules/eslint/bin/eslint.js --version || true
+          cd frontend && pwd && node ../node_modules/eslint/bin/eslint.js --version || true
+          npx --yes prettier --version || true
+          cd ..
+      - name: prettier
+        working-directory: frontend
+        run: npx prettier --check .
+      - name: eslint
+        working-directory: frontend
+        run: npx eslint@9 .
+      - name: tsc
+        working-directory: frontend
+        run: npx tsc --noEmit
+      - name: jest
+        working-directory: frontend
+        # Run in-band (no worker pool). On the self-hosted ARC runner, os.cpus()
+        # reports the node's CPU count (16), so jest's default ~15 jsdom workers
+        # over-spawn for the pod's memory and get killed by the kernel (SIGSEGV
+        # locally / SIGINT exit-130 in CI) — not a test failure. Suite runs in ~3s.
+        run: npx jest --passWithNoTests --runInBand
+      - name: install playwright chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: e2e
+        working-directory: frontend
+        run: npm run test:e2e
+
+  deploy:
+    needs: ci
+    if: github.event_name == 'push'
+    runs-on: bt-arc-runner-set
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE }}
+          role-external-id: ${{ secrets.AWS_EXTERNAL_ID }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-skip-session-tagging: true
+
+      - uses: unfor19/install-aws-cli-action@v1
+      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build and push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
+        run: |
+          IMAGE=$REGISTRY/$ECR_REPO:$TAG
+          docker buildx build \
+            --platform linux/amd64 \
+            --provenance=false \
+            --sbom=false \
+            -f frontend/Dockerfile \
+            --build-arg NEXT_PUBLIC_BASE_URL="$NEXT_PUBLIC_BASE_URL" \
+            --build-arg NEXT_PUBLIC_SLACK_APP_ID="$NEXT_PUBLIC_SLACK_APP_ID" \
+            -t "$IMAGE" \
+            --push \
+            .
+
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name $EKS_CLUSTER --region $AWS_REGION
+
+      - name: Apply namespace and Istio policy
+        run: |
+          kubectl apply -f infra/namespace.yaml
+          kubectl apply -f infra/auth-policy/
+
+      - name: Deploy to EKS
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
+        run: |
+          helm upgrade --install okta-one-frontend infra/helm/frontend/ \
+            --namespace $K8S_NAMESPACE \
+            --set image.repository=$REGISTRY/$ECR_REPO \
+            --set image.tag=$TAG \
+            --set ingress.certificateArn=${{ secrets.ACM_CERTIFICATE_ARN }} \
+            --wait --timeout 10m

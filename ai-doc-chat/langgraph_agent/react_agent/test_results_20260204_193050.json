@@ -1,0 +1,135 @@
+{
+  "test_session": {
+    "start_time": "2026-02-04T19:30:49.286944",
+    "agent_id": "986bcb08-0cf8-4931-b28b-4b391c09fd8e",
+    "dimensions_tested": [
+      "load_performance"
+    ],
+    "end_time": "2026-02-04T19:30:50.994813",
+    "duration_seconds": 1.707869
+  },
+  "results": {
+    "load_performance": {
+      "status": "completed",
+      "mode": "concurrent",
+      "total_requests": 10,
+      "workers": 5,
+      "duration_seconds": 1.7031958103179932,
+      "success_rate": 0.0,
+      "metrics": {
+        "total_requests": 10,
+        "successful_requests": 0,
+        "failed_requests": 10,
+        "success_rate": 0.0,
+        "total_duration": 1.7031958103179932,
+        "throughput": 5.871315523100637,
+        "min_latency": 0,
+        "max_latency": 0,
+        "mean_latency": 0,
+        "median_latency": 0,
+        "stdev_latency": 0,
+        "p95_latency": 0,
+        "p99_latency": 0,
+        "sample_errors": [
+          "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist"
+        ]
+      },
+      "individual_results": [
+        {
+          "query_id": 2,
+          "query": "How do I set up MFA in Okta?",
+          "latency": 0.7370650768280029,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.029274"
+        },
+        {
+          "query_id": 1,
+          "query": "What is Okta?",
+          "latency": 0.7370710372924805,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.029143"
+        },
+        {
+          "query_id": 3,
+          "query": "Explain single sign-on",
+          "latency": 0.7386093139648438,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.030532"
+        },
+        {
+          "query_id": 5,
+          "query": "How does OAuth 2.0 work?",
+          "latency": 0.737800121307373,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.030085"
+        },
+        {
+          "query_id": 4,
+          "query": "What are the security best practices for authentication?",
+          "latency": 0.7423629760742188,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.034622"
+        },
+        {
+          "query_id": 6,
+          "query": "What is the difference between authentication and authorization?",
+          "latency": 0.9257171154022217,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.956878"
+        },
+        {
+          "query_id": 7,
+          "query": "How do I troubleshoot login issues?",
+          "latency": 0.9332921504974365,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.965816"
+        },
+        {
+          "query_id": 9,
+          "query": "Explain SAML authentication",
+          "latency": 0.9569871425628662,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.991632"
+        },
+        {
+          "query_id": 8,
+          "query": "What is passwordless authentication?",
+          "latency": 0.9589219093322754,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.992292"
+        },
+        {
+          "query_id": 10,
+          "query": "How do I configure Okta for SSO?",
+          "latency": 0.9560930728912354,
+          "success": false,
+          "error": "Error loading SSO Token: Token for https://okta-bt.awsapps.com/start#/ does not exist",
+          "response_length": 0,
+          "timestamp": "2026-02-04T19:30:50.993900"
+        }
+      ]
+    }
+  }
+}

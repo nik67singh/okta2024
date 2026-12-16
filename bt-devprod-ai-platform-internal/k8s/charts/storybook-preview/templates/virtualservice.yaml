@@ -1,0 +1,26 @@
+{{- /*
+VirtualService: routes external HTTPS traffic from the shared Istio gateway
+to this PR's storybook Service. Host pattern: storybook-pr-{N}.dev.atko.ai.
+DNS and ACM wildcard cert (*.dev.atko.ai) are SRE-owned (BTI-1955).
+*/ -}}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "storybook-preview.name" . }}
+  namespace: {{ include "storybook-preview.namespace" . }}
+  labels:
+    {{- include "storybook-preview.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  hosts:
+    - {{ required "ingress.host is required (e.g. storybook-pr-42.dev.atko.ai)" .Values.ingress.host | quote }}
+  gateways:
+    - {{ required "ingress.gateway is required (e.g. istio-system/agents-gateway)" .Values.ingress.gateway | quote }}
+  http:
+    - name: primary
+      route:
+        - destination:
+            host: {{ printf "%s.%s.svc.cluster.local" (include "storybook-preview.name" .) (include "storybook-preview.namespace" .) }}
+            port:
+              number: 80

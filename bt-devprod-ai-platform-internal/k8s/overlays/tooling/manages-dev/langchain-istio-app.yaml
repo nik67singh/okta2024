@@ -1,0 +1,49 @@
+---
+# =============================================================================
+# Application: langchain-istio-dev
+# =============================================================================
+# Syncs the langchain Namespace + Istio resources (VirtualService,
+# DestinationRule, Ingress) to the dev workload cluster.
+#
+# Sync wave 2 — creates the Namespace before langchain-secrets-dev (wave 3)
+# and langsmith-dev (wave 4).
+#
+# Mirrors external: langchain-istio-resources Application.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: langchain-istio-dev
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/name: langchain-istio-resources
+    app.kubernetes.io/part-of: langchain-platform
+    environment: dev
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/dev/langchain
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: langchain
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

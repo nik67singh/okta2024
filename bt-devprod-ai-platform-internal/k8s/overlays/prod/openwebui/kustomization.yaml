@@ -1,0 +1,72 @@
+# Prod OpenWebUI overlay (DPE-647). Hostname chat.atko.ai — do not weight
+# until EFS history is copied or a clean cutover is agreed (CUTOVER-STATE §5).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../../base/openwebui
+
+labels:
+  - pairs:
+      environment: prod
+    includeSelectors: false
+
+images:
+  - name: REPLACE_ECR_REGISTRY/openwebui
+    newName: 334360387253.dkr.ecr.us-west-2.amazonaws.com/openwebui
+    newTag: v0.11.4-okta-brand.32
+  - name: REPLACE_ECR_REGISTRY/pgbouncer
+    newName: 334360387253.dkr.ecr.us-west-2.amazonaws.com/pgbouncer
+    newTag: v1.25.2-p0
+  - name: REPLACE_ECR_REGISTRY/litellm
+    newName: 334360387253.dkr.ecr.us-west-2.amazonaws.com/litellm
+    newTag: v1.103.2
+  - name: REPLACE_ECR_REGISTRY/searxng
+    newName: 334360387253.dkr.ecr.us-west-2.amazonaws.com/searxng
+    newTag: 2026.8.22-9fea41204
+  - name: REPLACE_ECR_REGISTRY/tika
+    newName: 334360387253.dkr.ecr.us-west-2.amazonaws.com/tika
+    newTag: 3.3.1.0-full
+
+replacements:
+  - source:
+      kind: ServiceAccount
+      name: openwebui-sa
+      fieldPath: metadata.annotations.openwebui-env
+    targets:
+      - select:
+          kind: ExternalSecret
+        fieldPaths:
+          - spec.data.*.remoteRef.key
+        options:
+          delimiter: "/"
+          index: 1
+
+patches:
+  - target:
+      kind: ServiceAccount
+      name: openwebui-sa
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/openwebui-env
+        value: prod
+  - target:
+      kind: VirtualService
+      name: openwebui
+    patch: |-
+      - op: replace
+        path: /spec/hosts
+        value: [chat.atko.ai]
+      - op: replace
+        path: /spec/http/0/headers/request/set/X-Forwarded-Host
+        value: chat.atko.ai
+  - target:
+      kind: VirtualService
+      name: scim-chat
+    patch: |-
+      - op: replace
+        path: /spec/hosts
+        value: [scim.chat.atko.ai]
+      - op: replace
+        path: /spec/http/0/headers/request/set/X-Forwarded-Host
+        value: scim.chat.atko.ai

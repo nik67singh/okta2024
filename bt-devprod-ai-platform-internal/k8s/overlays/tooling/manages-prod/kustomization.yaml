@@ -1,0 +1,32 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# manages-prod — Applications synced to the argocd-prod sub-instance namespace
+# =============================================================================
+# Prod counterpart to ../manages-{dev,uat}/kustomization.yaml. Synced into
+# argocd-prod by manages-prod-app (BTDSO-164064 root-app, follow-up).
+# =============================================================================
+resources:
+  - appproject-app.yaml             # Renders products-driven AppProject chart (sync-wave -10) — replaces the pre-refactor static appproject.yaml
+  - platform-scheduling-app.yaml    # PriorityClass tiers (sync-wave -5)
+  - appset-plugin-config.yaml
+  - product-namespace-app.yaml
+  - image-updater-cr.yaml
+  - argo-rollouts-app.yaml      # Argo Rollouts canary controller — workload cluster install
+  - openfga-base-app.yaml      # OpenFGA namespace + NetworkPolicies (sync-wave 0)
+  - openfga-app.yaml            # Self-hosted OpenFGA — used by okta-one-studio's apps/api
+  - monitoring-secrets-app.yaml # monitoring NS + Grafana Cloud + Splunk HEC ExternalSecrets (sync-wave 2)
+  - grafana-monitoring-app.yaml # grafana/k8s-monitoring Alloy (sync-wave 3)
+  - services-appset.yaml
+  - migrations-appset.yaml          # Generic: one Application per product with type:job in ci.yaml
+  - ingress-app.yaml
+  - langchain-istio-app.yaml       # Namespace + Istio resources for LangSmith (sync-wave 2)
+  - langchain-secrets-app.yaml      # ExternalSecrets for LangSmith (sync-wave 3)
+  - langsmith-app.yaml              # LangSmith Helm chart install (sync-wave 4)
+  - litellm-app.yaml                # LiteLLM proxy addon (DPE-642, sync-wave 4)
+  - openwebui-app.yaml              # Branded OpenWebUI + Tika + SearXNG (DPE-647, sync-wave 5)
+  - open-terminal-app.yaml          # OpenWebUI terminal/notebook tool server (DPE-649, sync-wave 5)
+  - udp-rag-apps.yaml               # UDP RAG workloads: embedding, permission-worker, markdown-processor, webhook, db-migrations, cross-ns-netpol, connectors (DPE-388). Retrieval lives in oktaone-mcp-apps.yaml.
+  - oktaone-mcp-apps.yaml           # oktaone-mcp-server MCP services (DPE-388): retrieval active

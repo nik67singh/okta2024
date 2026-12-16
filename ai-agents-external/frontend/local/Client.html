@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Lorem Ipsum Test Page</title>
+		<style>
+			body {
+				font-family: Arial, sans-serif;
+				line-height: 1.6;
+				margin: 0;
+				padding: 20px;
+				background-color: #f4f4f4;
+				color: #333;
+			}
+			.container {
+				max-width: 900px;
+				margin: 0 auto;
+				background: #fff;
+				padding: 30px;
+				border-radius: 8px;
+				box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+			}
+			h1,
+			h2,
+			h3 {
+				color: #333;
+			}
+			img {
+				max-width: 100%;
+				height: auto;
+				display: block;
+				margin: 20px auto;
+				border-radius: 5px;
+				box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+			}
+			.section {
+				margin-bottom: 30px;
+				padding-bottom: 20px;
+				border-bottom: 1px dashed #eee;
+			}
+			.section:last-child {
+				border-bottom: none;
+			}
+			ul {
+				list-style-type: disc;
+				margin-left: 20px;
+			}
+			ol {
+				list-style-type: decimal;
+				margin-left: 20px;
+			}
+			p strong {
+				color: #007bff;
+			}
+			a {
+				color: #007bff;
+				text-decoration: none;
+			}
+			a:hover {
+				text-decoration: underline;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				margin: 20px 0;
+			}
+			table,
+			th,
+			td {
+				border: 1px solid #ddd;
+			}
+			th,
+			td {
+				padding: 8px;
+				text-align: left;
+			}
+			th {
+				background-color: #f2f2f2;
+			}
+			blockquote {
+				background-color: #e9ecef;
+				border-left: 5px solid #007bff;
+				margin: 20px 0;
+				padding: 10px 20px;
+				font-style: italic;
+			}
+			code {
+				background-color: #eee;
+				padding: 2px 4px;
+				border-radius: 3px;
+				font-family: "Courier New", Courier, monospace;
+			}
+			pre {
+				background-color: #eee;
+				padding: 10px;
+				border-radius: 5px;
+				overflow-x: auto;
+			}
+			.ot-sdk-row {
+				position: fixed;
+				left: 0;
+				right: 0;
+				bottom: 0;
+				z-index: 2147483647;
+				background: #ececef;
+				border-top: 1px solid #d2d6dc;
+				padding: 20px 24px;
+			}
+			.ot-sdk-row.hidden {
+				display: none;
+			}
+			.ot-consent-content {
+				max-width: 1440px;
+				margin: 0 auto;
+				display: flex;
+				align-items: center;
+				gap: 16px;
+				justify-content: space-between;
+				flex-wrap: wrap;
+			}
+			#onetrust-policy-text {
+				margin: 0;
+				font-size: 15px;
+				line-height: 1.45;
+				color: #1f2937;
+				max-width: 860px;
+			}
+			.ot-consent-actions {
+				display: flex;
+				gap: 12px;
+				flex-wrap: wrap;
+			}
+			.ot-consent-actions button {
+				padding: 14px 24px;
+				border-radius: 10px;
+				border: none;
+				background: #111827;
+				color: #ffffff;
+				font-size: 13px;
+				cursor: pointer;
+				min-width: 250px;
+			}
+			@media (max-width: 700px) {
+				.ot-consent-actions,
+				.ot-consent-actions button {
+					width: 100%;
+				}
+			}
+			.auth-row {
+				display: flex;
+				justify-content: flex-end;
+				max-width: 900px;
+				margin: 0 auto 16px;
+			}
+			.auth-button {
+				background-color: #15161a;
+				color: #ffffff;
+				border: none;
+				border-radius: 4px;
+				padding: 12px 16px;
+				line-height: 1;
+				cursor: pointer;
+			}
+			.auth-button:focus-visible {
+				outline: 2px solid #007bff;
+				outline-offset: 2px;
+			}
+		</style>
+	</head>
+	<body>
+		<!-- start of sign in button-->
+		<div class="auth-row">
+			<button id="signin-toggle" class="auth-button" type="button">
+				Log in
+			</button>
+		</div>
+		<script>
+			const SIGNIN_COOKIE_NAME = "sid_Client";
+
+			const getCookieValue = (name) => {
+				const key = `${name}=`;
+				const entry = document.cookie
+					.split("; ")
+					.find((cookieEntry) => cookieEntry.startsWith(key));
+
+				if (!entry) {
+					return null;
+				}
+
+				return entry.slice(key.length);
+			};
+
+			const setSignedInState = (button, isSignedIn) => {
+				button.textContent = isSignedIn ? "Log out" : "Log in";
+			};
+
+			const signInToggleButton = document.getElementById("signin-toggle");
+
+			if (signInToggleButton) {
+				setSignedInState(
+					signInToggleButton,
+					Boolean(getCookieValue(SIGNIN_COOKIE_NAME)),
+				);
+
+				signInToggleButton.addEventListener("click", () => {
+					if (getCookieValue(SIGNIN_COOKIE_NAME)) {
+						document.cookie = `${SIGNIN_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`;
+						setSignedInState(signInToggleButton, false);
+						return;
+					}
+
+					document.cookie = `${SIGNIN_COOKIE_NAME}=a; Path=/; SameSite=Lax`;
+					setSignedInState(signInToggleButton, true);
+				});
+			}
+		</script>
+
+		<!-- end of sign in button -->
+
+		<!-- ignore everything in this container, its just an example of a page with lorem ipsum text -->
+		<div class="container">
+			<header>
+				<h1>Welcome to the Lorem Ipsum Test Page</h1>
+				<p>
+					This is a simple HTML page designed for testing purposes, complete
+					with styling and dummy content.
+				</p>
+			</header>
+
+			<div class="section">
+				<h2>Section One: Introduction</h2>
+				<p>
+					Lorem ipsum dolor sit amet,
+					<strong>consectetur adipiscing elit</strong>. Sed do eiusmod tempor
+					incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam,
+					quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea
+					commodo consequat. Duis aute irure dolor in reprehenderit in voluptate
+					velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint
+					occaecat cupidatat non proident, sunt in culpa qui officia deserunt
+					mollit anim id est laborum.
+				</p>
+				<p>
+					Fringilla est ullamcorper eget nulla facilisi etiam dignissim diam.
+					Eget nunc lobortis mattis aliquam faucibus. Convallis tellus id
+					interdum velit laoreet id donec ultrices. Porttitor massa id neque
+					aliquam vestibulum morbi blandit.
+					<strong>Sit amet mauris commodo quis imperdiet massa tincidunt</strong
+					>. Sed elementum tempus egestas sed sed risus. Semper risus in
+					hendrerit gravida rutrum quisque non tellus orci. Commodo viverra
+					maecenas accumsan lacus vel facilisis. Nunc sed augue lacus viverra
+					vitae congue eu. Semper eget duis at tellus at urna.
+				</p>
+				<p>Here's an image to break up the text:</p>
+			</div>
+
+			<div class="section">
+				<h2>Section Two: More Content</h2>
+				<h3>A Sub-heading for Clarity</h3>
+				<p>
+					Vitae purus faucibus ornare suspendisse sed nisi lacus sed. Eget mi
+					proin sed libero enim sed. Risus in hendrerit gravida rutrum quisque
+					non tellus. Commodo sed egestas egestas fringilla. Velit sed
+					ullamcorper morbi tincidunt ornare massa.
+					<strong
+						>Nunc scelerisque viverra mauris in aliquam sem fringilla ut</strong
+					>. Mauris rhoncus aenean vel elit scelerisque. Egestas integer eget
+					aliquet nibh praesent tristique magna sit amet. Tortor at auctor urna
+					nunc id. Vitae sapien pellentesque habitant morbi tristique senectus
+					et netus. Tellus orci ac auctor augue mauris augue. Id diam vel quam
+					elementum pulvinar etiam non. Dictumst quisque sagittis purus sit amet
+					volutpat.
+				</p>
+
+				<ul>
+					<li>First list item: Lorem ipsum dolor sit amet.</li>
+					<li>Second list item: Consectetur adipiscing elit.</li>
+					<li>Third list item: Sed do eiusmod tempor.</li>
+				</ul>
+
+				<ol>
+					<li>Ordered item one.</li>
+					<li>Ordered item two.</li>
+					<li>Ordered item three.</li>
+				</ol>
+
+				<p>Another image:</p>
+			</div>
+
+			<div class="section">
+				<h2>Section Three: Data and Quotes</h2>
+				<h3>Table Example</h3>
+				<table>
+					<thead>
+						<tr>
+							<th>Header 1</th>
+							<th>Header 2</th>
+							<th>Header 3</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>Data A1</td>
+							<td>Data A2</td>
+							<td>Data A3</td>
+						</tr>
+						<tr>
+							<td>Data B1</td>
+							<td>Data B2</td>
+							<td>Data B3</td>
+						</tr>
+						<tr>
+							<td>Data C1</td>
+							<td>Data C2</td>
+							<td>Data C3</td>
+						</tr>
+					</tbody>
+				</table>
+
+				<h3>A Blockquote</h3>
+				<blockquote>
+					"Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do
+					eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad
+					minim veniam."
+					<cite>- Unknown Author</cite>
+				</blockquote>
+
+				<p>
+					Sometimes you need to show <a href="#">a link</a> or some
+					<code>inline code</code>.
+				</p>
+				<pre><code>
+function helloWorld() {
+    console.log("Hello, World!");
+}
+helloWorld();
+            </code></pre>
+			</div>
+
+			<footer>
+				<p>&copy; 2026 Lorem Ipsum Test Page. All rights reserved.</p>
+				<p>
+					Contact us at <a href="mailto:info@example.com">info@example.com</a>
+				</p>
+			</footer>
+		</div>
+		<!-- start of cookie consent, you can ignore this entire block, its just a mock cookie consent banner for testing purposes -->
+		<div
+			class="ot-sdk-row"
+			id="cookie-consent-banner"
+			role="dialog"
+			aria-label="Cookie consent"
+			aria-live="polite"
+		>
+			<div class="ot-consent-content">
+				<div id="onetrust-policy-text">
+					We use cookies to provide the best website experience and to help
+					understand marketing efforts. We may also share data with ad partners
+					to reach potential customers across the web. To learn more, visit our
+					Privacy Policy. Click here for Your Privacy Choices. You may also opt
+					out of this sharing by signaling your preference via GPC, applicable
+					only to the browser signaling the opt-out.
+				</div>
+				<div class="ot-consent-actions">
+					<button id="onetrust-reject-all-handler" type="button">
+						Required Only
+					</button>
+					<button id="onetrust-accept-btn-handler" type="button">
+						Accept All
+					</button>
+				</div>
+			</div>
+		</div>
+
+		<script>
+			const cookieBanner = document.getElementById("cookie-consent-banner");
+			const acceptAllBtn = document.getElementById(
+				"onetrust-accept-btn-handler",
+			);
+			const requiredOnlyBtn = document.getElementById(
+				"onetrust-reject-all-handler",
+			);
+
+			const closeConsentBanner = (selection) => {
+				console.log(`POC: ${selection} clicked`);
+				if (cookieBanner) {
+					cookieBanner.classList.add("hidden");
+				}
+			};
+
+			acceptAllBtn?.addEventListener("click", () =>
+				closeConsentBanner("Accept All"),
+			);
+			requiredOnlyBtn?.addEventListener("click", () =>
+				closeConsentBanner("Required Only"),
+			);
+		</script>
+		<!-- end of cookie consent-->
+
+		<!-- this script is only used to load environment variables for the chatbot widget, you can ignore it -->
+		<!-- add the two scripts below to add the chatbot widget -->
+		<script type="module">
+			import { chatWidgetEnv } from "./env-config.js";
+
+			const { backendEndpoint, useSSE } = chatWidgetEnv;
+
+			window.chatWidgetConfig = {
+				backendEndpoint,
+				useSSE,
+			};
+		</script>
+		<script src="dist/chat-widget.iife.js"></script>
+		<!-- End of things you need to add -->
+	</body>
+</html>

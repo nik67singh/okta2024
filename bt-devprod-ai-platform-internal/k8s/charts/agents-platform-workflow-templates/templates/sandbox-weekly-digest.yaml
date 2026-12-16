@@ -1,0 +1,107 @@
+---
+{{- /*
+CronWorkflow: okta-one-sandbox-weekly-digest
+Posts a weekly Slack summary of active okta-one sandboxes to the existing
+deploy-notifications webhook (argo-workflows-slack-deploy-webhook-okta-one).
+Sandbox count is derived from okta-one-pr-* namespaces on the dev cluster.
+
+Suspended per Andrew — hold off posting to the deploy channel
+until AI devs are actually using the sandbox feature, so the digest doesn't
+confuse people before there's adoption to report on. Flip suspend to false
+(or remove it) once that's ready.
+*/ -}}
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: okta-one-sandbox-weekly-digest
+  namespace: argo-workflows
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  suspend: true
+  schedules:
+    - "0 9 * * 1"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    serviceAccountName: argo-workflows-sa
+    podMetadata:
+      labels:
+        owner: tdi-devprod
+        environment: dev
+    tolerations:
+      {{- toYaml .Values.scheduling.tolerations | nindent 6 }}
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: workload-type
+                  operator: In
+                  values:
+                    - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+    arguments:
+      parameters:
+        - name: region
+          value: us-west-2
+        - name: cluster-name
+          value: platform-pipeline-eks-cluster-dev
+        - name: automation-role
+          value: "arn:aws:iam::814562774165:role/okta-one-SandboxAutomation-dev"
+    entrypoint: post-digest
+    templates:
+      - name: post-digest
+        container:
+          image: {{ .Values.argoCi.image }}
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              REGION="{{ `{{workflow.parameters.region}}` }}"
+              CLUSTER_NAME="{{ `{{workflow.parameters.cluster-name}}` }}"
+              AUTOMATION_ROLE="{{ `{{workflow.parameters.automation-role}}` }}"
+
+              session_name="sandbox-weekly-digest"
+              resp=$(aws sts assume-role \
+                --role-arn "$AUTOMATION_ROLE" \
+                --role-session-name "$session_name" \
+                --external-id okta-one-sandbox-pipeline \
+                --duration-seconds 900)
+              export AWS_ACCESS_KEY_ID=$(echo "$resp" | jq -r '.Credentials.AccessKeyId')
+              export AWS_SECRET_ACCESS_KEY=$(echo "$resp" | jq -r '.Credentials.SecretAccessKey')
+              export AWS_SESSION_TOKEN=$(echo "$resp" | jq -r '.Credentials.SessionToken')
+
+              aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
+
+              # Count currently active sandboxes from okta-one-pr-* namespaces on dev cluster
+              SANDBOX_COUNT=$(kubectl get namespaces --no-headers | grep -c "^okta-one-pr-" || echo 0)
+
+              # TODO(sandbox-cost): Cost tracking is not yet implemented.
+              # Sandbox pods share the same Karpenter NodePool and Aurora cluster as
+              # non-sandbox okta-one traffic, so tagging shared resources with
+              # environment=sandbox would be misleading. Accurate cost isolation would
+              # require dedicated sandbox infrastructure or pod-level cost attribution.
+              # For now, cost is reported as N/A.
+              WEEKLY_COST="N/A"
+
+              TEXT="📊 Weekly sandbox digest: *${SANDBOX_COUNT}* active okta-one sandbox(es) | AWS cost (last 7d): *${WEEKLY_COST}*"
+
+              curl -sS -X POST "$SLACK_WEBHOOK_URL" \
+                -H 'Content-Type: application/json' \
+                -d "{\"text\": \"${TEXT}\"}"
+          env:
+            - name: SLACK_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.slack.webhookSecretNamePrefix }}-okta-one
+                  key: {{ .Values.slack.webhookSecretKey }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

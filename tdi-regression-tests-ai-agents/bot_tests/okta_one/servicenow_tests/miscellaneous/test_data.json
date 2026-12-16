@@ -1,0 +1,56 @@
+[
+  {
+    "test_id": "digital_solutions",
+    "subcategory": "Digital Solutions Intake Form",
+    "name": "Digital Solutions Intake Form",
+    "prompt": "Create a ticket to submit a Digital Solutions intake request to add a new system enhancement to the BT roadmap.",
+    "expected_keywords": ["Digital Solutions", "enhancement", "roadmap"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance",
+    "subcategory": "People Compliance Inquiry",
+    "name": "People Compliance Inquiry",
+    "prompt": "Create a ticket to submit a legal name change request to update my name in all HR systems and payroll from John Smith to John Williams due to marriage, with marriage certificate as supporting documentation.",
+    "expected_keywords": ["legal name", "change", "HR systems"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "recruiting_referral",
+    "subcategory": "Recruiting & Employee Referral Inquiry",
+    "name": "Recruiting & Employee Referral Inquiry",
+    "prompt": "Create a ticket to submit an employee referral for the Senior Software Engineer open role (req ID 12345). The candidate is John Smith (john.smith@email.com) and I've worked with them for 3 years at a previous company.",
+    "expected_keywords": ["employee referral", "open role"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "recruiting_coordination",
+    "subcategory": "Recruiting Coordination",
+    "name": "Recruiting Coordination",
+    "prompt": "Create a ticket to raise a recruiting coordination request to schedule a candidate interview. The candidate is Jane Doe for the Product Manager role, and the hiring manager is Mike Chen. We need to schedule a panel interview next week.",
+    "expected_keywords": ["recruiting", "coordination", "interview"]
+  },
+  {
+    "test_id": "leave_of_absence",
+    "subcategory": "Request Leave of Absence",
+    "name": "Request Leave of Absence",
+    "prompt": "Create a ticket to initiate my medical leave of absence request starting August 1, 2026 for 3 months continuous leave, manager has been notified.",
+    "expected_keywords": ["leave of absence", "medical", "August"]
+  },
+  {
+    "test_id": "performance_management",
+    "subcategory": "Start Performance Management Matter",
+    "name": "Start Performance Management Matter",
+    "prompt": "Create a ticket to request Employee Relations support to start a performance management matter. The team member is Sarah Johnson (IC3 engineer), the concern is about repeatedly missed sprint deadlines and declining code review quality over the past 2 months. I've already had two documented 1:1 conversations about this.",
+    "expected_keywords": ["performance management", "Employee Relations", "team member"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "travel_support_letter",
+    "subcategory": "Travel Support Letter Request",
+    "name": "Travel Support Letter Request",
+    "prompt": "Create a ticket to request a travel support letter for an upcoming international business trip.",
+    "expected_keywords": ["travel support", "letter", "international"],
+    "out_of_scope": true
+  }
+]

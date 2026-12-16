@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# ConfigMap: products-ci-refs (per-product ciRef state)
+# =============================================================================
+# Holds the deployed git-ref each product is currently pinned to, per env.
+# Read at request time by the appset-plugin to resolve which `cicd/ci.yaml`
+# ref to fetch for a given product. Patched by the deploy pipeline's
+# `update-ci-ref` step after every tagged UAT or prod promotion — only the
+# triggering product's key is touched, leaving sibling products on their
+# previously-pinned ref.
+#
+# Key shape: `<env>_<product-slug>` → ciRef
+#   uat_okta-one          v1.0.2-rc01
+#   uat_okta-one-studio   main
+#   prod_okta-one         v1.0.2
+#   prod_okta-one-studio  main
+#
+# Underscore (not colon) separator: K8s validates ConfigMap data keys
+# against `[-._a-zA-Z0-9]+`, so colon is rejected by the apiserver.
+# Slugs are kebab-case (no underscores) and envs are exactly dev/uat/prod
+# (no underscores), so `_` parses unambiguously as the separator.
+#
+# When the plugin asks for a (env, slug) pair that isn't in `data`, it
+# falls back to the product's `primaryBranch` from products.yaml (default
+# `main`). So the unset-data initial state below means every product
+# reads from `main` until the pipeline pins them — the same behavior as
+# before this refactor, except now per-product instead of all-or-nothing.
+#
+# Why a single CM keyed by `<env>_<slug>` instead of one CM per env?
+#   - One thing for the plugin SA to mount/read; less RBAC sprawl.
+#   - One target for the pipeline to patch from `argo-workflows` ns.
+#   - Avoids the need to bootstrap separate CMs per sub-instance ns.
+#
+# `data` is intentionally NOT declared here. With ServerSideApply=true on
+# the appset-plugin Application, an empty `data: {}` in this manifest
+# would make ArgoCD claim ownership of the `data` field — and the next
+# reconcile after a pipeline patch could conflict with pipeline-written
+# keys (or even wipe them). Leaving `data` unset means ArgoCD never
+# claims the field; the pipeline's first patch creates it cleanly. The
+# Application's ignoreDifferences entry on `.data` is belt-and-suspenders
+# in case ServerSideApply is ever toggled off.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: products-ci-refs
+  namespace: appset-plugin
+  labels:
+    app.kubernetes.io/name: appset-plugin
+    app.kubernetes.io/component: ci-refs
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"

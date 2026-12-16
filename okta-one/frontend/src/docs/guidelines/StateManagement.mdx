@@ -1,0 +1,155 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/State Management" />
+
+# State Management
+
+There's no Redux, Zustand, or React Query in this codebase. Cross-component
+state within the dashboard lives in plain React Context; everything else is
+local `useState` (or a custom hook wrapping it, e.g. `useServiceNowTickets`,
+`useSpeechRecognition` — see **Hooks** docs).
+
+All four Contexts live under `src/app/(dashboard)/_context/` — the leading
+underscore makes it a private Next.js folder, and the location inside the
+`(dashboard)` route group means this state is scoped to the dashboard, not
+the whole app. The `/login` route (`src/app/login/`) sits outside
+`(dashboard)` and has no access to any of it.
+
+## The four contexts
+
+### `UserContext` — the logged-in user
+
+```ts
+const user = useUser(); // MeResponse['user'] | null
+```
+
+Holds a single value: the current user object. `UserProvider` takes `user`
+as a prop and does no fetching itself — the dashboard layout server-fetches
+`getMe()` and passes the result down. `useUser()` returns `null` if called
+outside a provider rather than throwing (the one context here that doesn't
+guard).
+
+Consumed by `Landing` (for the greeting on the initial prompt form).
+
+### `ThreadContext` — optimistic pending messages
+
+```ts
+const { pendingMessages, addMessage, clearMessages } = useThread();
+```
+
+Holds an in-memory array of `{ threadId, message }` pairs — messages
+optimistically appended to a thread before the server confirms them.
+`addMessage` appends; `clearMessages(threadId?)` clears one thread's pending
+messages, or all of them if no `threadId` is given.
+
+Consumed by `Landing` (adds the first message when starting a new thread)
+and `Chat` (reads `pendingMessages` to render them before the real thread
+data arrives, clears them once it does).
+
+### `PendingTitleContext` — thread awaiting a generated title
+
+```ts
+const { pendingTitleThreadId, setPendingTitleThreadId } = usePendingTitle();
+```
+
+Holds one value: the ID of the thread currently waiting on its
+auto-generated title (or `null`). Set by `Landing` right after a new thread
+is created; read by `Sidebar` to show a loading state on that thread's entry
+in the recents list until the real title shows up.
+
+### `ConnectorsContext` — connected third-party apps
+
+```ts
+const { connectors, interactionUris, refresh, connect } = useConnectors();
+```
+
+Holds the map of connector state (`google` / `jira` / `servicenow` /
+`workday`) and their interaction URIs, seeded from `MeResponse` via
+`initialConnectors`/`initialInteractionUris` props — same server-fetched-once
+pattern as `UserContext`. Unlike the others, it also owns behavior:
+`refresh()` re-fetches `/api/auth/me`, and `connect(connectorId)` drives the
+whole OAuth popup flow (open popup, retry `/link/complete` until consent is
+registered, refresh). A blank popup opens during the click, with its opener
+removed and a no-referrer policy applied before navigating to consent. This
+retains a handle for close detection without exposing the original page to the
+consent page. Closing the popup triggers a final completion check; if consent
+is still pending, the attempt ends normally and the Connect button is enabled
+again. Retries otherwise stop after five minutes and are canceled when the
+provider unmounts. This is the one context that's more "controller" than "shared
+value."
+
+Listed connectors are only shown (Connect Apps page, sidebar count and total)
+when the backend returned an `interaction_uri` for them or they are already
+connected — see `getVisibleConnectorIds` in `_context/visibleConnectors.ts`.
+
+Consumed by `Sidebar` (connect button, connected-app count).
+
+## Provider shape
+
+Every context follows the same shape: `createContext<T | null>(null)`, a
+`Provider` that's a plain `FC`, and a paired `use*()` hook that calls
+`useContext` and throws if the value is `null`:
+
+```ts
+export function useThread() {
+  const ctx = useContext(ThreadContext);
+  if (!ctx) throw new Error('useThread must be used within a ThreadProvider');
+  return ctx;
+}
+```
+
+There's no shared `createContextHook` utility — each file hand-rolls this
+same few lines. `UserContext` is the outlier: it types its context as
+`MeResponse['user'] | null` directly (no wrapper value object) and its hook
+just returns `useContext(UserContext)` with no throw, since `null` (no user)
+and "no provider" aren't meaningfully different for its one consumer.
+
+## Where the providers mount
+
+All four are mounted in one place, `DashboardLayout`
+(`src/app/(dashboard)/_components/DashboardLayout.tsx`), nested around the
+`Sidebar` + page content:
+
+```tsx
+<UserProvider user={user}>
+  <PendingTitleProvider>
+    <ThreadProvider>
+      <ConnectorsProvider
+        initialConnectors={connectors}
+        initialInteractionUris={interactionUris}
+      >
+        {/* Sidebar + children */}
+      </ConnectorsProvider>
+    </ThreadProvider>
+  </PendingTitleProvider>
+</UserProvider>
+```
+
+`DashboardLayout` itself is rendered by `(dashboard)/layout.tsx`, a server
+component that does the `getMe()` fetch and redirects to `/login` if the
+user isn't authenticated. So the state's lifetime is exactly the dashboard
+session: it resets on a full reload (server refetches `getMe()`), and it
+never exists on `/login`.
+
+One thing to note: `Sidebar` gets `user` passed to it as a direct prop from
+`DashboardLayout`, even though `UserProvider` already wraps it and
+`useUser()` is available. It's the one place a value goes through props
+instead of context despite a context existing for it — not a pattern to
+copy, just how it is today.
+
+## When to add a Context vs. keep state local
+
+Local `useState` (optionally wrapped in a custom hook like
+`useServiceNowTickets`) is for state owned and consumed by one component
+subtree — `LoginForm`'s `isLoggingIn`, `Sidebar`'s modal-open booleans,
+`Landing`'s `submittedPrompt`. None of that needs to survive a re-render of
+an unrelated part of the tree.
+
+Context is for state that multiple, otherwise-unrelated components under
+the dashboard need to read or write — `pendingMessages` is written by
+`Landing` and read by `Chat`; `pendingTitleThreadId` is written by `Landing`
+and read by `Sidebar`. If you find yourself passing a value down through a
+component that doesn't itself use it just to reach one that does, or a
+second unrelated component needs the same piece of state, that's the
+signal to lift it into a Context under `_context/` rather than keep
+threading props — but if only one component tree needs it, keep it local.

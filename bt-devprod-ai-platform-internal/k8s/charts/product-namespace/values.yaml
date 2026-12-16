@@ -1,0 +1,77 @@
+---
+# =============================================================================
+# product-namespace — chart values
+# =============================================================================
+# This chart is consumed by per-env ArgoCD Applications using a multi-source
+# Helm setup that injects products.yaml as a values file (see
+# k8s/overlays/tooling/manages-{dev,uat}/product-namespace-app.yaml). At
+# render time:
+#   - .Values.products  comes from products.yaml (loaded via $values/products.yaml)
+#   - .Values.env       comes from the Application's valuesObject (dev|uat|prod)
+#
+# Templates iterate over each product entry and emit Namespace + LimitRange +
+# ResourceQuota for the current env.
+#
+# Defaults below are placeholders for `helm template` smoke tests; real
+# rendering loads products from products.yaml.
+# =============================================================================
+
+# Environment (dev | uat | prod). MUST be set per-Application via valuesObject.
+# Drives which quotas block is selected from each product's products.yaml entry.
+env: ""
+
+# Products list — comes from products.yaml at render time. Schema mirrors
+# products.yaml exactly (each entry has slug, namespace, quotas, etc.).
+products: []
+
+# Per-product `grafana-cloud-prometheus-auth` ExternalSecret toggle.
+# When enabled, emits one ExternalSecret per product namespace, syncing
+# from AWS SM key `ai-platform-internal-{env}/grafana-cloud-token` into a
+# `grafana-cloud-prometheus-auth` Secret with a Basic-auth header that
+# Argo Rollouts AnalysisTemplates and KEDA ScaledObjects use to query
+# Grafana Cloud Managed Prometheus.
+#
+# Default disabled — flip to true ONLY after SRE has populated the AWS
+# SM secret per docs/sre-asks/observability-sm-secrets.md. Enabling
+# without the SM secret in place leaves the ExternalSecret in
+# SecretSyncedError → ArgoCD reports the chart's Application as Degraded.
+#
+# Today no consumer references this secret (rollout.analysis is disabled
+# during bootstrap; KEDA isn't wired) — safe to keep disabled.
+grafanaCloudPrometheusAuth:
+  enabled: false
+
+# Default LimitRange — applied to every product namespace. These are container-
+# level safety nets, not per-pod sizing. Same defaults across envs since pod
+# sizing should match service load characteristics, not env (per-env scaling
+# is enforced via ResourceQuota instead).
+limitRange:
+  default:
+    cpu: "500m"
+    memory: "512Mi"
+  defaultRequest:
+    cpu: "100m"
+    memory: "128Mi"
+  max:
+    cpu: "8000m"
+    memory: "16Gi"
+
+# Common labels added to every emitted resource (per-product labels merged on
+# top via the helpers).
+commonLabels:
+  app.kubernetes.io/part-of: ai-platform-internal
+  owner: tdi-architecture
+
+# Namespace-wide NetworkPolicy config for kubelet probes.
+# nodeCIDRs = Karpenter/EKS node subnet CIDRs (not the whole VPC /22).
+# Per-env Applications override via valuesObject:
+#   dev:  172.27.141.0/24, 172.27.142.0/24, 172.27.143.0/24
+#   uat:  172.27.149.0/24, 172.27.150.0/24, 172.27.151.0/24
+#   prod: 172.27.153.0/24, 172.27.154.0/24, 172.27.155.0/24
+# Default /16 is for local `helm template` smoke tests only.
+# kubeletProbePort: Istio rewrites app HTTP probes to the sidecar status
+# port (15020); kubelet hits that from the node IP.
+networkPolicy:
+  nodeCIDRs:
+    - "172.27.0.0/16"
+  kubeletProbePort: 15020

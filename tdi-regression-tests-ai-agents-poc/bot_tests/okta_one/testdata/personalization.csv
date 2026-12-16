@@ -1,0 +1,8 @@
+id,question,expected_keywords,should_not_contain,description
+f2_01,What PTO policy applies to me based on my location?,"india",raw_api,F2: Response should reference employee location (India)
+f2_02,What is my expense reimbursement limit?,"india,limit",raw_api,F2: Expense limit should be personalized to employee location
+f2_03,Can you help me with an IT issue for my team?,,,F2: Should get non-empty response using employee context
+f2_04,What is the sick leave policy for my location?,"sick leave,india,12 days,medical certificate",,F2: Sick leave policy should reflect India-specific entitlements
+f2_05,What health insurance options are available for my location?,"india",,F2: Health insurance response should reference India-specific benefits
+f2_06,What are the onboarding details for my office?,,,F2: Onboarding info should be personalized to employee location
+f2_07,What holidays are observed at my location?,"india",,F2: Holiday list should reflect India-specific holidays

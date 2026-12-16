@@ -1,0 +1,62 @@
+---
+# =============================================================================
+# Application: agents-platform-sensor
+# =============================================================================
+# Renders the products-driven Sensor chart for every product in products.yaml
+# and applies the resulting Sensors into the argo-events namespace on the
+# tooling cluster. Synced by the main `argocd` ArgoCD via root-app.
+#
+# Multi-source Helm: products.yaml is loaded as a values file via $values
+# ref; the chart loops over `.Values.products` and emits one Sensor per
+# entry. Adding a new product = edit products.yaml only.
+#
+# Companion chart: k8s/charts/product-namespace/ uses the same multi-source
+# pattern for namespace/RQ/LR — both fan out from products.yaml.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agents-platform-sensor
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Sync wave 2: must exist after base argo-events install (the EventBus
+    # + EventSource + ServiceAccount + RBAC are all in argo-events ns and
+    # synced by the argo-events Application at wave 1).
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: agents-platform-sensor
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      path: k8s/charts/agents-platform-sensor
+      helm:
+        valueFiles:
+          - $values/products.yaml
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: argo-events
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false                # argo-events ns owned by argo-events Application
+      - ServerSideApply=true
+      # Do NOT use ApplyOutOfSyncOnly here — it prevents ArgoCD from creating
+      # Sensors that were previously applied out-of-band (e.g. okta-one sandbox
+      # Sensors from the ethan/sandbox bootstrap) and leaves them orphaned.
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

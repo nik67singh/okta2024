@@ -1,0 +1,64 @@
+name: 'Publish Okta One report to S3/CloudFront'
+description: >
+  Upload a single HTML report file to S3 and return its CloudFront signed URL. Non-blocking:
+  a missing file or a failed upload yields an empty `report_url` output rather than failing
+  the job (callers gate their links on a non-empty URL). Covers the `--file`+`--category`
+  upload mode.
+
+inputs:
+  file:
+    description: 'Path to the HTML report to upload (e.g. reports/okta_one_ui_report.html)'
+    required: true
+  category:
+    description: 'S3 category path (e.g. okta-one/ui, okta-one/accessibility)'
+    required: true
+  bucket:
+    description: 'S3 bucket'
+    required: false
+    default: 'tdi-ai-test-report-sample'
+  cloudfront-secret-name:
+    description: 'Secrets Manager name holding the CloudFront signing config'
+    required: false
+    default: 'Test_Automation_Cloudfront'
+  region:
+    description: 'AWS region'
+    required: false
+    default: 'us-west-2'
+  output-json:
+    description: 'Where upload_report_to_s3 writes its result JSON'
+    required: false
+    default: 'reports/upload_result.json'
+
+outputs:
+  report_url:
+    description: 'CloudFront signed URL (empty if the file was missing or the upload failed)'
+    value: ${{ steps.publish.outputs.report_url }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Upload report and read CloudFront URL
+      id: publish
+      shell: bash
+      run: |
+        REPORT_URL=""
+        if [ -f "${{ inputs.file }}" ]; then
+          python3 -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --file "${{ inputs.file }}" \
+            --bucket "${{ inputs.bucket }}" \
+            --category "${{ inputs.category }}" \
+            --cloudfront-secret-name "${{ inputs.cloudfront-secret-name }}" \
+            --region "${{ inputs.region }}" \
+            --output-json "${{ inputs.output-json }}" \
+            || echo "⚠️  S3 upload failed for ${{ inputs.file }} (non-blocking)"
+          REPORT_URL="$(python3 -c "
+        import json, pathlib
+        p = pathlib.Path('${{ inputs.output-json }}')
+        data = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+        print(data.get('cloudfront_signed_url') or data.get('signed_url', ''))
+        " 2>/dev/null)"
+          [ -n "$REPORT_URL" ] && echo "✅ CloudFront URL (${{ inputs.file }}): ${REPORT_URL}"
+        else
+          echo "⚠️  ${{ inputs.file }} not found — nothing to publish"
+        fi
+        echo "report_url=${REPORT_URL}" >> "$GITHUB_OUTPUT"

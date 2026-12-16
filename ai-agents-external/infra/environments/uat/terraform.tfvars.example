@@ -1,0 +1,35 @@
+# =============================================================================
+# UAT - terraform.tfvars.example
+# Copy non-sensitive values into terraform.tfvars.
+# Pass sensitive values via -var flags or TF_VAR_* env vars — never commit them.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Sensitive vars — pass via -var or TF_VAR_*, never commit values
+# -----------------------------------------------------------------------------
+
+# salesforce_service_account_secret = "..." # stack jsonencodes into {"salesforce_service_account_secret":"<value>"}
+# langgraph_api_credentials_json    = '{"LANGSMITH_API_KEY":"...","LANGSMITH_TENANT_ID":"..."}'
+
+# OpenAI API key — written to ai-agents-external-{env}/app-config as OPENAI_API_KEY.
+# Required for services that call OpenAI directly (e.g. backend with CHAT_LLM/INTENT_LLM).
+# openai_api_key = "sk-svcacct-..."
+
+# -----------------------------------------------------------------------------
+# Secret creation flags
+# -----------------------------------------------------------------------------
+
+# create_langgraph_api_secret  = true
+
+# -----------------------------------------------------------------------------
+# Infra toggles
+# -----------------------------------------------------------------------------
+
+# create_knowledge_base  = true
+
+# langgraph_db_instance_class           = "db.t4g.micro"
+# langgraph_db_allocated_storage_gb     = 20
+# langgraph_db_reader_instance_count    = 1   # 0 = writer-only; increment for additional readers
+# langgraph_db_tooling_node_subnet_cidrs = ["100.64.64.0/18", "100.64.128.0/18", "100.64.192.0/18"]
+# langgraph_cache_node_type             = "cache.t4g.micro"
+# langgraph_cache_num_nodes             = 1

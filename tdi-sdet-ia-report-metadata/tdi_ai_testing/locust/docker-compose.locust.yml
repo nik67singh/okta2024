@@ -1,0 +1,64 @@
+---
+# Locust distributed load test — master + N workers
+#
+# Usage (from repo root):
+#   AGENT_NAME=<AGENT_NAME> python tdi_ai_testing/locust/docker_compose.py up
+# Use Python wrapper to use config values
+#
+#   # Web UI at http://localhost:<WEB_UI_PORT>/<AGENT_SLUG>/
+
+version: "3.8"
+
+x-locust-common: &locust-common
+  build:
+    context: ${BUILD_CONTEXT:-.}
+    dockerfile: ${LOCUST_DOCKERFILE}
+    additional_contexts:
+      tdi_ai_testing_src: ${TDI_AI_TESTING_SRC}
+    args:
+      AGENT_NAME: ${AGENT_NAME:-external_cs}
+      QUERIES_SOURCE: ${QUERIES_SOURCE:-testdata/load_queries.json}
+  volumes:
+    - .:/mnt/locust:ro
+    - ../../reports:/reports
+    - ../../config/.env:/pkgs/config/.env:ro
+    - ~/.aws:/home/locust/.aws:ro
+  environment:
+    AGENT_NAME: ${AGENT_NAME:-external_cs}
+    LOCUST_HOST: ${LOCUST_HOST:-https://ai-agents.dev.agents.okta.com/api}
+    LOCUST_CONFIG_PATH: /mnt/load_profile.yml
+    QUERIES_PATH: /mnt/load_queries.json
+    QUERY_METHODS_PATH: /query_methods.py
+
+services:
+  master:
+    <<: *locust-common
+    ports:
+      - "${WEB_UI_PORT:-8089}:${WEB_UI_PORT:-8089}"
+      - "${WORKER_COMMUNICATION_PORT:-5557}:5557"
+    command: >
+      -f /mnt/locust/locustfile.py
+      --master
+      --host ${LOCUST_HOST:-https://ai-agents.dev.agents.okta.com/api}
+      --web-port ${WEB_UI_PORT:-8089}
+      --web-base-path /${AGENT_SLUG:-external-cs}
+      --csv /reports/locust_results
+      --csv-full-history
+      --html /reports/locust_report.html
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:${WEB_UI_PORT:-8089}/${AGENT_SLUG:-external-cs}/')"]
+      interval: ${HEALTHCHECK_INTERVAL:-10}s
+      timeout: ${HEALTHCHECK_TIMEOUT:-5}s
+      retries: ${HEALTHCHECK_RETRIES:-3}
+
+  worker:
+    <<: *locust-common
+    command: >
+      -f /mnt/locust/locustfile.py
+      --worker
+      --master-host master
+    depends_on:
+      master:
+        condition: service_healthy
+    deploy:
+      replicas: ${WORKER_REPLICAS:-4}

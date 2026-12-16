@@ -1,0 +1,109 @@
+name: CI-Prod
+
+on:
+  push:
+    branches: [ "master" ]
+
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: bt-arc-runner-set
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Welcome
+        run: echo Hello, running the job!
+
+      - name: Install tree
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install tree
+
+      - name: Show folder structure
+        run: tree -L 2
+
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq wget unzip zip
+          wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+          unzip -qq awscliv2.zip
+          sudo ./aws/install
+          sudo apt-get install npm -y -qq
+          sudo apt-get install nodejs -y -qq
+          
+      - name: Install terraform
+        run: |
+          sudo apt-get install -y gnupg software-properties-common
+          wget -O- https://apt.releases.hashicorp.com/gpg | gpg --dearmor | sudo tee /usr/share/keyrings/hashicorp-archive-keyring.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq wget terraform
+
+      - name: Write to AWS_CONFIG_FILE
+        run: mkdir ~/.aws/ && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+
+      - name: Test Identity
+        run: |
+          aws sts get-caller-identity
+          aws sts get-caller-identity --profile okta-bt-bt-genai-infra-prod
+
+      - name: Set up Docker
+        uses: docker/setup-buildx-action@v2
+      
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v1
+        env:
+          AWS_PROFILE: okta-bt-bt-genai-infra-prod
+      
+      - name: Install Langgraph
+        run: |
+          sudo apt-get install python3-pip -y -qq
+          pip install langgraph-cli
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: zip Doc Chat Lambda
+        run: |
+          cp  -r AI-lambdas/commons/ AI-lambdas/doc_chat/commons
+          cd AI-lambdas/doc_chat && zip -r ../../infra/modules/lambda_function/docchat_lambda.zip ./* && cd ../../
+
+      - name: zip Feedback Lambda
+        run: |
+          cp -r AI-lambdas/commons/db AI-lambdas/feedback/db
+          cd AI-lambdas/feedback && zip -r ../../infra/modules/lambda_function/feedback_lambda.zip ./* && cd ../../
+
+      - name: zip prompt Lambda
+        run: |
+          cp -r AI-lambdas/commons/* AI-lambdas/prompt_llm/
+          cd AI-lambdas/prompt_llm && zip -r ../../infra/modules/lambda_function/prompt_lambda.zip ./* && cd ../../
+
+      - name: zip Auth Lambda
+        run: |
+          cd auth0-auth
+          npm install --save node_module
+          zip -r ../infra/modules/lambda_function/auth_lambda.zip ./* && cd ../
+
+      - name: push Langgraph react-agent to ECR
+        run: |
+          cd langgraph_agent/react_agent
+          langgraph build -t 058264164573.dkr.ecr.us-west-2.amazonaws.com/okta_react_agent --platform linux/amd64
+          docker push 058264164573.dkr.ecr.us-west-2.amazonaws.com/okta_react_agent
+
+      - name: create Langchain layer
+        run: |
+          docker build --platform linux/amd64 -t lambda-layer-image lambda_layer_creation
+          docker create --name lambda-layer-container lambda-layer-image
+          docker cp lambda-layer-container:/lambda-layer.zip infra/modules/lambda_function/lambda_layer.zip
+
+      - name: Show folder structure
+        run: tree -L 3
+
+      - name: Run Terraform Script
+        run: |
+          cd infra/genai-infra-prod
+          terraform init
+          terraform refresh
+          terraform plan
+          terraform apply -auto-approve

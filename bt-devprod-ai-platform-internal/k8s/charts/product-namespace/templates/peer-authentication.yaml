@@ -1,0 +1,41 @@
+{{- /*
+Namespace-wide Istio PeerAuthentication — one per product.
+
+Loops .Values.products and emits the platform's standard `default` PA
+into each product's namespace, enforcing STRICT mTLS for all pods in
+the namespace.
+
+Service charts (ai-agent, next-app, ...) keep their per-service
+`<svc>-metrics-permissive` PA which has a podSelector — that one is
+service-specific and doesn't conflict across services.
+
+Sync wave -1: same as NetworkPolicies. Both namespace-wide guard
+resources land before any pods are scheduled (service charts default
+to wave 0+).
+*/ -}}
+{{- include "product-namespace.validateEnv" . -}}
+{{- range $product := .Values.products }}
+{{- $namespace := include "product-namespace.namespace" $product }}
+{{- /* No right-chomp on the $labels line below: the trailing newline must
+       survive into the loop body so the `---` document separator at iteration
+       boundaries lands on its own line. With `-}}` here, `mode: STRICT` from
+       the previous iteration concatenates onto `---`, producing
+       `mode: STRICT---` which YAML parsers read as a string value, NOT a
+       separator — silently merging this iteration's resource into the next
+       (last-wins on metadata.namespace), losing one product's PeerAuthentication
+       per iteration boundary. Same fix applied in network-policy.yaml. */}}
+{{- $labels := include "product-namespace.productLabels" (dict "Values" $.Values "product" $product) }}
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  mtls:
+    mode: STRICT
+{{- end }}

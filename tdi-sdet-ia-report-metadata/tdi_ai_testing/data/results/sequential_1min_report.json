@@ -1,0 +1,150 @@
+{
+  "schema_version": "1.0",
+  "source": "performance",
+  "test_type": "sequential",
+  "test_name": "Sequential Load Test (1 min)",
+  "generated_at_utc": "2026-05-11T12:33:56Z",
+  "config": {
+    "Agent": "external_cs",
+    "Endpoint": "https://ai-agents.dev.agents.okta.com/api",
+    "Assistant ID": "react_agent"
+  },
+  "summary": {
+    "duration_seconds": 60.73,
+    "total_requests": 17,
+    "successful": 15,
+    "failed": 2,
+    "success_rate": 88.24,
+    "throughput_rps": 0.28
+  },
+  "latency_seconds": {
+    "min": 2.347,
+    "avg": 3.617,
+    "median": 3.319,
+    "p95": 8.138,
+    "p99": 8.138,
+    "max": 8.138,
+    "stdev": 1.333
+  },
+  "requests": [
+    {
+      "query_id": 1,
+      "query": "How to request new Okta Service Account For Test Automation User?",
+      "success": true,
+      "latency_seconds": 2.795,
+      "response": "Thanks for reaching out. I\u2019m sorry, I don\u2019t have enough information to answer that.\n\nThe provided Okta documentation only says that for automated testing you can temporarily disable CAPTCHA during test runs, use a separate test environment without CAPTCHA enabled, and submit an idea for a feature request if you want a bypass for automated testing. It also notes that a dedicated service account can be used for Access Gateway API key creation, and that Okta recommends using a dedicated service acc"
+    },
+    {
+      "query_id": 2,
+      "query": "What are the security best practices for authentication?",
+      "success": false,
+      "latency_seconds": 3.275,
+      "error": "Rate limit reached: Thanks for reaching out. Here are the security best practices explicitly listed for authentication-related setups:\n\n1. Secure credential storage: Never store raw passwords on the client side. Use secu"
+    },
+    {
+      "query_id": 3,
+      "query": "How does OAuth 2.0 work?",
+      "success": true,
+      "latency_seconds": 3.931,
+      "response": "Thanks for asking. OAuth 2.0 is an authorization protocol that grants access to a set of resources, such as remote APIs or user data.\n\nIn a typical flow, an authorization server returns an authorization code to the client, and that code is exchanged for an access token. The Workflows API Connector supports OAuth 2.0 only, and it currently supports the Authorization Code and Client Credentials grant types only.\n\nIf you\u2019re using Okta Workflows with OAuth 2.0 Authorization Code, the connector uses "
+    },
+    {
+      "query_id": 4,
+      "query": "What is MFA and how to enable it?",
+      "success": true,
+      "latency_seconds": 3.445,
+      "response": "Thanks for reaching out. MFA, or multifactor authentication, is an assurance method that requires users to provide two or more verification factors to gain access to a resource. It helps determine that the person signing in is who they claim to be.\n\nIn Okta Identity Engine, MFA can use:\n1. Something they know, like a password or PIN.\n2. Something they have, like a smartphone or hardware token.\n3. Something they are, like a fingerprint or facial recognition.\n\nOkta uses policies, rules, and authen"
+    },
+    {
+      "query_id": 5,
+      "query": "How to configure SSO for my application?",
+      "success": true,
+      "latency_seconds": 3.477,
+      "response": "Thanks for reaching out. The available guidance says the setup experience can vary by application, and Okta requires a unique SAML configuration document for each SAML application with an associated integration in the OIN.\n\nIf your app supports SAML, the Okta App Integration Wizard only supports SAML 2.0 for federated Single Sign-On. If your application supports WS-Fed, create a WS-Fed Template App instead.\n\nIf you are configuring an Express Configuration-enabled app for OIDC, the steps are:\n1. "
+    },
+    {
+      "query_id": 6,
+      "query": "What are Okta policies and how to create them?",
+      "success": true,
+      "latency_seconds": 8.138,
+      "response": "Thanks for reaching out. Okta policies are a set of rules and conditions that help you manage users, such as restricting access to members of a certain group or requiring extra authentication factors to access a sensitive app.\n\nPolicies are evaluated when a request is processed to determine if it should be accepted. They are centralized and decoupled from your apps, which helps simplify app design, development, and maintenance, and makes it easier to manage how Okta handles different types of us"
+    },
+    {
+      "query_id": 7,
+      "query": "How to troubleshoot login issues?",
+      "success": true,
+      "latency_seconds": 2.942,
+      "response": "Thanks for reaching out. Here are the basic troubleshooting steps available in the knowledge base for login issues:\n\n1. Verify that the username and password are correct.\n2. If you copied the credentials, try entering them manually, since copying may capture invalid characters.\n3. If the user is locked out, it may be due to too many failed login attempts or not satisfying the MFA requirements.\n\nIf the issue is on macOS with Okta Verify, you can also use Okta Verify on the macOS menu bar and sele"
+    },
+    {
+      "query_id": 8,
+      "query": "What is SAML and how does it work with Okta?",
+      "success": true,
+      "latency_seconds": 2.347,
+      "response": "Thanks for your question \u2014 here\u2019s the basic idea.\n\nSAML (Security Assertion Markup Language) is an XML-based protocol used for Single Sign-On (SSO) and for exchanging authentication and authorization data between apps.\n\nWith Okta, SAML app integrations can work in either role depending on your use case:\n1. Okta can act as the identity provider (IdP).\n2. Okta can act as the service provider (SP).\n\nIn the SAML workflow, the primary benefit is that it helps reduce the attack surface for organizatio"
+    },
+    {
+      "query_id": 9,
+      "query": "How to integrate Okta with AWS?",
+      "success": true,
+      "latency_seconds": 2.868,
+      "response": "Thanks for reaching out. When you integrate your Amazon Web Services (AWS) instance with Okta, users can authenticate to one or more AWS accounts and gain access to specific IAM roles using single sign-on (SSO) with SAML.\n\nAn Okta admin can:\n1. Import roles from one or more AWS accounts into Okta.\n2. Assign those accounts to users.\n3. Set the duration of the authenticated user sessions in Okta.\n\nIf you are working with multiple AWS accounts, connecting multiple AWS accounts using the API isn\u2019t s"
+    },
+    {
+      "query_id": 10,
+      "query": "What are Okta groups and how to manage them?",
+      "success": true,
+      "latency_seconds": 3.272,
+      "response": "Thanks for reaching out \u2014 I\u2019m happy to help.\n\nOkta groups are used to organize users, and group data typically resides in the directory. Okta lets you use groups in multiple connected systems, and you can also limit the scope of app sign-in roles to a group.\n\nA few ways groups are used in Okta include:\n1. Managing access and policies, since policies can restrict access based on user and group membership.\n2. Implementing MFA for specific populations, such as remote, temporary, or contract employe"
+    },
+    {
+      "query_id": 11,
+      "query": "How to request new Okta Service Account For Test Automation User?",
+      "success": true,
+      "latency_seconds": 3.286,
+      "response": "Thanks for reaching out. For automated testing, Okta does not provide a method to bypass CAPTCHA, including reCAPTCHA and hCaptcha.\n\nIf you need to support test automation, you can use one of these workarounds:\n1. Temporarily disable CAPTCHA during test runs.\n2. Configure a separate test environment without CAPTCHA enabled.\n\nPlease test any changes in a preview environment before applying them to production.\n\nIf you want to request a feature for CAPTCHA bypass during automated testing, submit an"
+    },
+    {
+      "query_id": 12,
+      "query": "What are the security best practices for authentication?",
+      "success": false,
+      "latency_seconds": 3.179,
+      "error": "Rate limit reached: Thanks for reaching out. Based on the available Okta documentation, these are the security best practices called out for authentication and direct authentication:\n\n1. Never store raw passwords on the "
+    },
+    {
+      "query_id": 13,
+      "query": "How does OAuth 2.0 work?",
+      "success": true,
+      "latency_seconds": 3.029,
+      "response": "Thanks for asking. OAuth 2.0 is an authorization protocol that grants access to a set of resources, such as remote APIs or user data.\n\nIn simple terms, an authorization server can return an authorization code to the client, and that code is exchanged for an access token. OAuth 2.0 is used for authorization scenarios, such as granting access to your API or getting access to user data in other systems.\n\nFor Okta Workflows API Connector, the connector supports OAuth 2.0 only. The documented grant t"
+    },
+    {
+      "query_id": 14,
+      "query": "What is MFA and how to enable it?",
+      "success": true,
+      "latency_seconds": 3.319,
+      "response": "Thanks for asking \u2014 here\u2019s a simple overview.\n\nMFA, or multifactor authentication, is an assurance method that requires users to provide two or more verification factors to gain access to a resource. In Okta, those factors can be:\n1. Something they know, like a password or PIN\n2. Something they have, like a smartphone or hardware token\n3. Something they are, like a fingerprint or facial recognition\n\nIn Okta, sign-in is controlled through a combination of policies, rules, and authenticators. Admi"
+    },
+    {
+      "query_id": 15,
+      "query": "How to configure SSO for my application?",
+      "success": true,
+      "latency_seconds": 4.183,
+      "response": "Thanks for reaching out. The available guidance says that the setup experience for Single Sign-On in Okta depends on the specific application, and Okta requires a unique SAML configuration document for each SAML application that has an integration in the OIN.\n\nIf your application uses SAML, Okta\u2019s App Integration Wizard only supports SAML 2.0 for federated Single Sign-On. If your application supports WS-Fed, you should create a WS-Fed Template App instead.\n\nIf you are configuring an app that sup"
+    },
+    {
+      "query_id": 16,
+      "query": "What are Okta policies and how to create them?",
+      "success": true,
+      "latency_seconds": 3.684,
+      "response": "Thanks for asking. Okta policies are a set of rules and conditions that help you manage users, such as restricting access to members of a certain group or requiring extra authentication factors to access a sensitive app.\n\nPolicies are centralized and decoupled from your apps, which simplifies app design, development, and maintenance, and makes it easier to manage how Okta handles different types of user requests in different situations. Okta policies are evaluated when a request is processed to "
+    },
+    {
+      "query_id": 17,
+      "query": "How to troubleshoot login issues?",
+      "success": true,
+      "latency_seconds": 3.539,
+      "response": "Thanks for reaching out \u2014 I can help with the information available here.\n\nFor common Okta login failures, start by checking whether the credentials were entered correctly. If the username or password is wrong, try entering them manually instead of copying and pasting, since copied values may include invalid characters.\n\nIf the user is locked out, it means the allowed number of failed login attempts was exceeded or the MFA requirements were not satisfied. In that case, review the failed login at"
+    }
+  ]
+}

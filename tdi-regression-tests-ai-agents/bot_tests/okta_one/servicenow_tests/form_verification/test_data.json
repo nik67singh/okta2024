@@ -1,0 +1,1591 @@
+[
+  {
+    "test_id": "fv_perf_technical_difficulty",
+    "category": "Performance Reviews, Check-Ins, & Feedback Inquiry",
+    "form_name": "Technical Difficulty",
+    "prompt": "I keep getting Okta Alignment Review tasks assigned to me that are impossible to interact with, and I receive a Workday system error when trying to view my team's Methods and Targets.",
+    "expected_keywords": [
+      "Okta Alignment Review",
+      "Workday system error",
+      "Methods and Targets"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e44-5f36-7380-bf6d-4e7cceeaa3c8",
+    "last_run_at": "2026-07-26T17:25:21"
+  },
+  {
+    "test_id": "fv_perf_feedback_rescind",
+    "category": "Performance Reviews, Check-Ins, & Feedback Inquiry",
+    "form_name": "Feedback",
+    "prompt": "I accidentally submitted peer feedback about the wrong individual; can you please rescind the feedback I provided for my colleague so I can submit a new evaluation?",
+    "expected_keywords": [
+      "peer feedback",
+      "rescind",
+      "wrong individual"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e05-07b3-7031-845a-e73a4d0fd67d",
+    "last_run_at": "2026-07-26T16:14:11"
+  },
+  {
+    "test_id": "fv_perf_ack_task_send_back",
+    "category": "Performance Reviews, Check-Ins, & Feedback Inquiry",
+    "form_name": "Acknowledgement Task Send Back",
+    "prompt": "Is it possible to have my Okta Alignment Review acknowledgement task sent back to me because I accidentally clicked submit before adding my final comments?",
+    "expected_keywords": [
+      "acknowledgement task",
+      "Okta Alignment Review",
+      "final comments"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e06-f2a9-78e2-966a-53862af5235f",
+    "last_run_at": "2026-07-26T16:16:17"
+  },
+  {
+    "test_id": "fv_perf_oars_timeline",
+    "category": "Performance Reviews, Check-Ins, & Feedback Inquiry",
+    "form_name": "OARs Timeline Inquiry",
+    "prompt": "When is the exact deadline for employees to officially acknowledge and sign their H2 Okta Alignment Reviews in the Workday portal?",
+    "expected_keywords": [
+      "deadline",
+      "H2 Okta Alignment Reviews",
+      "Workday portal"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e08-dc9d-7942-b136-d16be4ba3e14",
+    "last_run_at": "2026-07-26T16:18:42"
+  },
+  {
+    "test_id": "fv_okta_university_trainings_workshops",
+    "category": "Okta University Inquiry",
+    "form_name": "Trainings & Workshops",
+    "prompt": "Could you please send the calendar invites with the Zoom details for the upcoming Behavioral Interview Training cohort to the enrolled participants?",
+    "expected_keywords": [
+      "calendar invites",
+      "Behavioral Interview Training",
+      "cohort"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e48-1d86-7dc1-aadd-69de4d84e03d",
+    "last_run_at": "2026-07-26T17:27:28",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_okta_university_connect_to_lead",
+    "category": "Okta University Inquiry",
+    "form_name": "Connect to Lead",
+    "prompt": "What are the prerequisites and steps for enrolling a newly promoted manager into the Connect to Lead management training program?",
+    "expected_keywords": [
+      "Connect to Lead",
+      "newly promoted manager",
+      "training program"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e0e-c305-7820-a48a-6e2311d5a11b",
+    "last_run_at": "2026-07-26T16:24:48",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_okta_university_elevate_leadership",
+    "category": "Okta University Inquiry",
+    "form_name": "Elevate Leadership Experience",
+    "prompt": "How can I nominate a senior director on my team to participate in the upcoming Elevate Leadership Experience cohort?",
+    "expected_keywords": [
+      "nominate",
+      "Elevate Leadership Experience",
+      "senior director"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e10-b1d5-7642-ade8-0cdc0e77b87d",
+    "last_run_at": "2026-07-26T16:27:18",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_okta_voice_survey_access",
+    "category": "Okta Voice Inquiry",
+    "form_name": "Survey Access Request",
+    "prompt": "I received an email about the Okta Voice survey, but the link tells me I do not have permission; how do I request access to participate?",
+    "expected_keywords": [
+      "Okta Voice survey",
+      "permission",
+      "request access"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa75e-dc91-7a72-8f18-c7fdf53f8533",
+    "last_run_at": "2026-07-28T11:49:20"
+  },
+  {
+    "test_id": "fv_okta_voice_results_reports",
+    "category": "Okta Voice Inquiry",
+    "form_name": "Survey Results & Reports Inquiry",
+    "prompt": "Where can department leaders view the aggregated employee feedback reports and results from the recent Okta Voice engagement survey?",
+    "expected_keywords": [
+      "aggregated",
+      "Okta Voice",
+      "engagement survey"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e4d-bd96-7ab2-a8d6-968b9e6e3985",
+    "last_run_at": "2026-07-26T17:34:19"
+  },
+  {
+    "test_id": "fv_okta_voice_survey_retake",
+    "category": "Okta Voice Inquiry",
+    "form_name": "Survey Retake Request",
+    "prompt": "I accidentally submitted incomplete answers on the Okta Voice survey; is there a way to request a retake to fix my responses?",
+    "expected_keywords": [
+      "incomplete answers",
+      "Okta Voice survey",
+      "retake"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa761-3113-7ff3-ae8f-66089f890448",
+    "last_run_at": "2026-07-28T11:51:25"
+  },
+  {
+    "test_id": "fv_okta_voice_submission_confirmation",
+    "category": "Okta Voice Inquiry",
+    "form_name": "Survey Submission Confirmation",
+    "prompt": "How can I verify that my confidential responses for the Okta Voice survey were successfully submitted and recorded in the system?",
+    "expected_keywords": [
+      "confidential responses",
+      "Okta Voice survey",
+      "submitted"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa763-1b19-7351-b038-440b0af9da37",
+    "last_run_at": "2026-07-28T11:55:28"
+  },
+  {
+    "test_id": "fv_oktappreciate_one_time_point",
+    "category": "Oktappreciate One Time Point Request",
+    "form_name": "",
+    "prompt": "I need to recognize a list of employees for a project; how do I submit the bulk upload spreadsheet for a one-time Oktappreciate point request?",
+    "expected_keywords": [
+      "bulk upload spreadsheet",
+      "one-time",
+      "Oktappreciate point"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019fa766-d2e0-7671-9467-a91f216e13ce",
+    "last_run_at": "2026-07-28T11:57:44",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_oktappreciate_recurring_point",
+    "category": "Oktappreciate Recurring Point Request",
+    "form_name": "",
+    "prompt": "I would like to set up a recurring individual account bank of points so I can distribute purchased Oktappreciate points to my team members monthly.",
+    "expected_keywords": [
+      "recurring",
+      "account bank of points",
+      "Oktappreciate"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e06-ed5f-7e30-9393-bbae329c79d3",
+    "last_run_at": "2026-07-26T16:16:16",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_employee_recognition_oktappreciate_points",
+    "category": "Employee Recognition Inquiry",
+    "form_name": "Oktappreciate Points",
+    "prompt": "When will the Oktappreciate recognition points that were approved last Friday officially post to my employee account balance?",
+    "expected_keywords": [
+      "Oktappreciate",
+      "approved",
+      "account balance"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e08-d8d5-7fe2-ba79-8455350a3225",
+    "last_run_at": "2026-07-26T16:18:23"
+  },
+  {
+    "test_id": "fv_employee_recognition_prize_gift",
+    "category": "Employee Recognition Inquiry",
+    "form_name": "Prize / Gift Request",
+    "prompt": "What is the process for redeeming my accumulated Oktappreciate points for a physical prize or a partner gift card?",
+    "expected_keywords": [
+      "redeeming",
+      "Oktappreciate points",
+      "gift card"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e87-4447-7d33-8aa1-f6e26cb893d0",
+    "last_run_at": "2026-07-26T18:36:28"
+  },
+  {
+    "test_id": "fv_employee_recognition_oktaversary",
+    "category": "Employee Recognition Inquiry",
+    "form_name": "Oktaversary / Service Anniversary",
+    "prompt": "I have not yet received the notification or the allotted points for my upcoming five-year Oktaversary service anniversary.",
+    "expected_keywords": [
+      "Oktaversary",
+      "service anniversary",
+      "five-year"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e0e-5f22-7362-8b98-e8fd829097a1",
+    "last_run_at": "2026-07-26T16:24:22"
+  },
+  {
+    "test_id": "fv_recruiting_coord_interview_schedule",
+    "category": "Recruiting Coordination",
+    "form_name": "Interview Schedule Request",
+    "prompt": "Can the recruiting coordination team help schedule an onsite interview for our Senior Director candidate with the General Manager at the London Farringdon office on November 12th?",
+    "expected_keywords": [
+      "onsite interview",
+      "Senior Director candidate",
+      "London Farringdon"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ead-7612-7cc3-8604-f893170a51cb",
+    "last_run_at": "2026-07-26T19:19:09"
+  },
+  {
+    "test_id": "fv_recruiting_coord_general_inquiry",
+    "category": "Recruiting Coordination",
+    "form_name": "General RC Inquiry",
+    "prompt": "Can the recruiting coordination team help schedule an interview for our Senior Director candidate with the General Manager at the London Farringdon office on November 12th?",
+    "expected_keywords": [
+      "schedule an interview",
+      "Senior Director candidate",
+      "London Farringdon"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9edb-fef3-7952-b9a4-7a3bd7e754f7",
+    "last_run_at": "2026-07-26T20:12:53"
+  },
+  {
+    "test_id": "fv_recruiting_coord_change_interview_1",
+    "category": "Recruiting Coordination",
+    "form_name": "Change Scheduled Interview",
+    "prompt": "The hiring manager has a sudden calendar conflict; how do I request to move the candidate's scheduled interview time to 12:30 PM Pacific Time today?",
+    "expected_keywords": [
+      "calendar conflict",
+      "move",
+      "scheduled interview"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eb2-1d97-7250-ad17-f22bd5ba6c24",
+    "last_run_at": "2026-07-26T19:25:17"
+  },
+  {
+    "test_id": "fv_referral_bonus_amount_timeline",
+    "category": "Recruiting & Employee Referral Inquiry",
+    "form_name": "Referral Bonus Amount & Payout Timeline",
+    "prompt": "Could you please process the domestic Employee Referral Program (ERP) payment and confirm the exact referral bonus amount and timeline for when it will hit my paycheck?",
+    "expected_keywords": [
+      "Employee Referral Program",
+      "referral bonus amount",
+      "payout timeline"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e47-57e6-7b70-a22b-f23590b19f9d",
+    "last_run_at": "2026-07-26T17:26:37",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_retirement_pension",
+    "category": "Retirement & Pension Inquiry",
+    "form_name": "Pension",
+    "prompt": "Why are the employer and employee pension plan contributions on my current payslip lower than my elected percentage?",
+    "expected_keywords": [
+      "pension plan contributions",
+      "payslip",
+      "elected percentage"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e06-9723-7ae0-9798-eb6b4d7f3197",
+    "last_run_at": "2026-07-26T16:15:54"
+  },
+  {
+    "test_id": "fv_retirement_superannuation",
+    "category": "Retirement & Pension Inquiry",
+    "form_name": "Retirement",
+    "prompt": "How do I change the percentage of my base salary that I salary sacrifice into my superannuation retirement fund?",
+    "expected_keywords": [
+      "salary sacrifice",
+      "superannuation",
+      "retirement fund"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e08-873c-7431-84ee-87e761903add",
+    "last_run_at": "2026-07-26T16:18:00"
+  },
+  {
+    "test_id": "fv_time_pay_bonus_pay",
+    "category": "Time & Pay Inquiry",
+    "form_name": "Bonus Pay",
+    "prompt": "When will my annual corporate bonus be paid out and will it be included in my regular salary deposit?",
+    "expected_keywords": [
+      "annual corporate bonus",
+      "paid out",
+      "salary deposit"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa768-dd9a-7d13-9dc1-44f8177dbae7",
+    "last_run_at": "2026-07-28T12:00:08"
+  },
+  {
+    "test_id": "fv_time_pay_discrepancy",
+    "category": "Time & Pay Inquiry",
+    "form_name": "Pay Discrepancy",
+    "prompt": "Why was my monthly salary lower than expected and missing the overtime pay I submitted?",
+    "expected_keywords": [
+      "monthly salary",
+      "lower than expected",
+      "overtime pay"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa76b-17ac-7103-9f37-1bbd51f08817",
+    "last_run_at": "2026-07-28T12:02:16"
+  },
+  {
+    "test_id": "fv_direct_deposit_payslip_access",
+    "category": "Direct Deposit & Payslip Inquiry",
+    "form_name": "Payslip Access",
+    "prompt": "Where can I view my monthly payslip and download a PDF copy for my personal financial records?",
+    "expected_keywords": [
+      "monthly payslip",
+      "download",
+      "PDF copy"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e11-c963-7aa0-9424-b97b9997cb16",
+    "last_run_at": "2026-07-26T16:28:07",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_commissions_attainment",
+    "category": "Commissions Inquiry",
+    "form_name": "Attainment",
+    "prompt": "Why is the quota attainment percentage for my recently closed deals not reflecting correctly in my commission payout?",
+    "expected_keywords": [
+      "quota attainment",
+      "closed deals",
+      "commission payout"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e13-b54c-7e60-aefc-6828499b0ba4",
+    "last_run_at": "2026-07-26T16:30:13"
+  },
+  {
+    "test_id": "fv_commissions_earnings",
+    "category": "Commissions Inquiry",
+    "form_name": "Earnings",
+    "prompt": "Can you provide a breakdown of the closed opportunities to show how my commission earnings were calculated for the last quarter?",
+    "expected_keywords": [
+      "closed opportunities",
+      "commission earnings",
+      "last quarter"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e15-a172-7661-9e76-e25ffc450d13",
+    "last_run_at": "2026-07-26T16:32:18"
+  },
+  {
+    "test_id": "fv_commissions_payment",
+    "category": "Commissions Inquiry",
+    "form_name": "Payment",
+    "prompt": "When will I receive the commission payment for the deals I successfully closed in the previous month?",
+    "expected_keywords": [
+      "commission payment",
+      "deals",
+      "previous month"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e17-8a85-76a2-b4ee-a028d41f31ac",
+    "last_run_at": "2026-07-26T16:34:24"
+  },
+  {
+    "test_id": "fv_commissions_plan_doc",
+    "category": "Commissions Inquiry",
+    "form_name": "Plan Doc",
+    "prompt": "Who do I contact to correct an error regarding my commission rate in my new compensation plan document before I sign it?",
+    "expected_keywords": [
+      "commission rate",
+      "compensation plan document",
+      "sign"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9e19-7527-70e0-8b02-9795c77bae74",
+    "last_run_at": "2026-07-26T16:36:29"
+  },
+  {
+    "test_id": "fv_commissions_spiff",
+    "category": "Commissions Inquiry",
+    "form_name": "SPIFF",
+    "prompt": "Will the earnings from the Q1 SPIFF be included in my upcoming monthly commission payout statement?",
+    "expected_keywords": [
+      "Q1 SPIFF",
+      "monthly commission payout",
+      "statement"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee3-f41a-7503-8bdb-cfa41af62536",
+    "last_run_at": "2026-07-26T20:17:41"
+  },
+  {
+    "test_id": "fv_commissions_xactly",
+    "category": "Commissions Inquiry",
+    "form_name": "Xactly",
+    "prompt": "Why is a recently closed opportunity missing entirely from my Xactly incentive statement?",
+    "expected_keywords": [
+      "closed opportunity",
+      "missing",
+      "Xactly incentive statement"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee5-e144-74a1-a4bb-12c10703d819",
+    "last_run_at": "2026-07-26T20:21:14"
+  },
+  {
+    "test_id": "fv_hr_report_workday",
+    "category": "HR Report Request",
+    "form_name": "Workday",
+    "prompt": "Hello team, could you please help me pull a Master Staffing Report from Workday containing the active headcount for the Enterprise Sales cost center?",
+    "expected_keywords": [
+      "Master Staffing Report",
+      "Workday",
+      "active headcount"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee9-21c4-7092-bbd2-f2942ece1a09",
+    "last_run_at": "2026-07-26T20:26:15",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_hr_report_servicenow",
+    "category": "HR Report Request",
+    "form_name": "ServiceNow",
+    "prompt": "Can you provide a ServiceNow report that captures the last six months of data for all Submit Resignation catalog form submissions?",
+    "expected_keywords": [
+      "ServiceNow report",
+      "Submit Resignation",
+      "six months"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eed-ba81-76b1-aaae-7f6181b42a90",
+    "last_run_at": "2026-07-26T20:28:23",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_hr_report_greenhouse",
+    "category": "HR Report Request",
+    "form_name": "Greenhouse",
+    "prompt": "Can someone generate a report from Greenhouse showing the offer letter compensation details and non-recoverable draw amounts for all recent hires in Spain?",
+    "expected_keywords": [
+      "Greenhouse",
+      "offer letter compensation",
+      "non-recoverable draw"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eef-ac72-74e0-b809-1f9afa67e4e1",
+    "last_run_at": "2026-07-26T20:30:45",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_benefits_enrollment_termination",
+    "category": "Benefits Enrollment & Changes Inquiry",
+    "form_name": "Benefits termination",
+    "prompt": "My last day of employment is next Friday, and I need to know the exact date my current medical benefits termination will take effect.",
+    "expected_keywords": [
+      "last day of employment",
+      "medical benefits termination"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef1-d909-7b13-b054-0ff276787344",
+    "last_run_at": "2026-07-26T20:32:52",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_benefits_enrollment_change_modify",
+    "category": "Benefits Enrollment & Changes Inquiry",
+    "form_name": "Change or modify benefits",
+    "prompt": "I recently had a qualifying life event and need to add my newborn child to my existing family healthcare plan.",
+    "expected_keywords": [
+      "qualifying life event",
+      "newborn child",
+      "healthcare plan"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef3-c7bc-78c1-bf8c-7d374195db92",
+    "last_run_at": "2026-07-26T20:35:15",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_medical_pharmacy",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "Medical / Pharmacy",
+    "prompt": "My local pharmacy told me that my Express Scripts prescription was denied; how can I verify my current Blue Shield medical network status?",
+    "expected_keywords": [
+      "Express Scripts",
+      "prescription denied",
+      "Blue Shield"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef5-f719-7530-a413-09d7a75435f7",
+    "last_run_at": "2026-07-26T20:37:50",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_dental",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "Dental",
+    "prompt": "Can you please provide my MetLife dental insurance group number so I can give it to my orthodontist for a treatment estimate?",
+    "expected_keywords": [
+      "MetLife dental",
+      "group number",
+      "orthodontist"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef8-6681-7192-806e-a4e62f089846",
+    "last_run_at": "2026-07-26T20:40:01",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_vision",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "Vision",
+    "prompt": "I need to order new glasses, but I cannot find my VSP vision insurance member ID to register for my online account.",
+    "expected_keywords": [
+      "VSP vision insurance",
+      "member ID",
+      "online account"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9efa-5d46-78a0-9f11-3d826266af7f",
+    "last_run_at": "2026-07-26T20:42:08",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_modern_health",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "Modern Health (mental health EAP)",
+    "prompt": "Are psychological consultations for my eligible dependents covered under the Modern Health employee assistance program?",
+    "expected_keywords": [
+      "Modern Health",
+      "psychological consultations",
+      "eligible dependents"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee4-2f4a-77d2-9d08-58ce044f081d",
+    "last_run_at": "2026-07-26T20:18:12",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_rethinkcare",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "RethinkCare",
+    "prompt": "I would like to access the RethinkCare platform for parental support resources; how do I set up my employee account?",
+    "expected_keywords": [
+      "RethinkCare",
+      "parental support resources",
+      "employee account"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee6-5c06-7d80-b002-3d1bc9e06740",
+    "last_run_at": "2026-07-26T20:20:17",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_family_support",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "Family Support",
+    "prompt": "What family support resources are available to assist with finding backup childcare providers for my toddler?",
+    "expected_keywords": [
+      "family support resources",
+      "backup childcare",
+      "toddler"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee8-43c5-7492-a07a-ae1599348603",
+    "last_run_at": "2026-07-26T20:22:22",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_oktawell",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "OktaWell",
+    "prompt": "Are purchases for home fitness equipment eligible for quarterly reimbursement through the OktaWell wellbeing program?",
+    "expected_keywords": [
+      "home fitness equipment",
+      "quarterly reimbursement",
+      "OktaWell"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eea-2f1f-7773-800d-7f1bb85ac888",
+    "last_run_at": "2026-07-26T20:24:51",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_healthcare_medical_exam",
+    "category": "Healthcare & Wellbeing Inquiry",
+    "form_name": "Medical Exam",
+    "prompt": "Does our current HMO plan cover the cost of a comprehensive annual executive medical check-up?",
+    "expected_keywords": [
+      "HMO plan",
+      "annual executive medical check-up"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eec-811c-7cf0-8d07-e0d761d53f6f",
+    "last_run_at": "2026-07-26T20:27:14",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_general_benefits_personal_data_correction",
+    "category": "General Benefits Inquiry",
+    "form_name": "Personal Data Correction",
+    "prompt": "My legal last name was recently changed due to marriage, how do I correct my personal data across my benefit profiles?",
+    "expected_keywords": [
+      "legal last name",
+      "correct my personal data",
+      "benefit profiles"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eee-a244-78c1-b774-469732a39230",
+    "last_run_at": "2026-07-26T20:29:39"
+  },
+  {
+    "test_id": "fv_general_benefits_medical_travel_exception",
+    "category": "General Benefits Inquiry",
+    "form_name": "Medical Travel Exception",
+    "prompt": "I need to request a medical travel exception for an out-of-state procedure that is not available locally.",
+    "expected_keywords": [
+      "medical travel exception",
+      "out-of-state procedure"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef0-d79e-77f0-a9ac-aa6cef41ac88",
+    "last_run_at": "2026-07-26T20:31:46"
+  },
+  {
+    "test_id": "fv_general_benefits_program_inquiry",
+    "category": "General Benefits Inquiry",
+    "form_name": "General Benefit Program Inquiry",
+    "prompt": "Where can I find a comprehensive summary document explaining all the company-sponsored benefit programs available to me?",
+    "expected_keywords": [
+      "summary document",
+      "company-sponsored benefit programs"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef2-c474-7820-846f-35cc0aebc886",
+    "last_run_at": "2026-07-26T20:33:52"
+  },
+  {
+    "test_id": "fv_financial_benefits_commuter_transit",
+    "category": "Financial Benefits Inquiry",
+    "form_name": "Commuter & Transit Benefits",
+    "prompt": "I am trying to update my monthly WEX transit benefit contribution, but the update elections link is missing.",
+    "expected_keywords": [
+      "WEX transit benefit",
+      "update elections link"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef4-b4eb-7d40-a276-926367411755",
+    "last_run_at": "2026-07-26T20:35:57",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_financial_benefits_pretax_accounts",
+    "category": "Financial Benefits Inquiry",
+    "form_name": "Pre-tax Accounts (HSA/FSA)",
+    "prompt": "When will the remaining unused balance from my limited Flexible Spending Account carry over into the new plan year?",
+    "expected_keywords": [
+      "Flexible Spending Account",
+      "carry over",
+      "new plan year"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f8b-8271-7eb2-8d1e-6fd3fb9e4e1f",
+    "last_run_at": "2026-07-26T23:21:07",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_financial_benefits_learnlux",
+    "category": "Financial Benefits Inquiry",
+    "form_name": "LearnLux",
+    "prompt": "How do I schedule a one-on-one consultation with a LearnLux certified financial planner to discuss my retirement strategy?",
+    "expected_keywords": [
+      "LearnLux",
+      "certified financial planner",
+      "retirement strategy"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee4-6236-7fe2-ae05-0edda0869b07",
+    "last_run_at": "2026-07-26T20:19:02",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_financial_benefits_life_insurance",
+    "category": "Financial Benefits Inquiry",
+    "form_name": "Life Insurance and/or income replacement",
+    "prompt": "Where can I find the company code required to log into the Lincoln Financial portal to update my life insurance beneficiaries?",
+    "expected_keywords": [
+      "Lincoln Financial portal",
+      "life insurance beneficiaries"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee7-1f02-7e92-97fb-5b41f6bbcf50",
+    "last_run_at": "2026-07-26T20:21:10",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_financial_benefits_etrade",
+    "category": "Financial Benefits Inquiry",
+    "form_name": "E-trade",
+    "prompt": "I joined the company this week and the E-Trade portal freezes when I try to create my equity account.",
+    "expected_keywords": [
+      "E-Trade portal",
+      "equity account"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ee9-155a-78e3-99b8-296ba92619cd",
+    "last_run_at": "2026-07-26T20:23:16",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_financial_benefits_401k",
+    "category": "Financial Benefits Inquiry",
+    "form_name": "Retirement Accounts - Pension & 401(k)",
+    "prompt": "I am not seeing the employer match contribution applied to my Fidelity 401k retirement account for the last pay period.",
+    "expected_keywords": [
+      "employer match",
+      "Fidelity 401k",
+      "last pay period"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eea-fbba-7020-a1b1-9d60d9375f11",
+    "last_run_at": "2026-07-26T20:25:22",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_time_away_pto",
+    "category": "Time Away Inquiry",
+    "form_name": "Paid Time Off (PTO)",
+    "prompt": "I will be chaperoning my child's school field trip this Thursday, should the absence be logged as PTO or VTO?",
+    "expected_keywords": [
+      "school field trip",
+      "PTO",
+      "VTO"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eec-ed7d-7632-81bc-f8f4d256f0e3",
+    "last_run_at": "2026-07-26T20:27:29"
+  },
+  {
+    "test_id": "fv_time_away_other",
+    "category": "Time Away Inquiry",
+    "form_name": "Other Time Off",
+    "prompt": "I received a summons for jury duty next week; what specific time off category do I select in Workday?",
+    "expected_keywords": [
+      "jury duty",
+      "time off category",
+      "Workday"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9eee-dd29-7ce3-901d-7b5629914e3a",
+    "last_run_at": "2026-07-26T20:30:26"
+  },
+  {
+    "test_id": "fv_accommodation_requesting",
+    "category": "Accommodation Requests",
+    "form_name": "Requesting accommodation",
+    "prompt": "I have a medical condition affecting my ability to comply with the in-office policy and I am requesting a reasonable accommodation under the ADA.",
+    "expected_keywords": [
+      "medical condition",
+      "in-office policy",
+      "ADA"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef1-a1ea-7c32-91d5-a4dd1ba37d2b",
+    "last_run_at": "2026-07-26T20:32:38",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_at_work",
+    "category": "Accommodation Requests",
+    "form_name": "At-Work Accommodation",
+    "prompt": "I need an at-work accommodation for up to two thirty-minute breaks per day as needed to recover from panic attacks; how is this arranged?",
+    "expected_keywords": [
+      "at-work accommodation",
+      "thirty-minute breaks",
+      "panic attacks"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef3-99e2-7d03-a33b-7bfc2016e0b0",
+    "last_run_at": "2026-07-26T20:34:47",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_modify_existing",
+    "category": "Accommodation Requests",
+    "form_name": "Modify an existing accommodation",
+    "prompt": "My healthcare provider recommends extending my currently approved work from home accommodation until next year; how do I modify my existing accommodation dates?",
+    "expected_keywords": [
+      "extending",
+      "work from home accommodation",
+      "modify"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef5-8a5d-7a80-9cee-f3acb528edf1",
+    "last_run_at": "2026-07-26T20:37:13",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_general_question",
+    "category": "Accommodation Requests",
+    "form_name": "General question related to accommodation",
+    "prompt": "Does the company have any policy or benefit that supports an employee's request for a role adjustment due to medical conditions?",
+    "expected_keywords": [
+      "role adjustment",
+      "medical conditions",
+      "policy"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9ef7-cb9f-7a90-8028-57e6711b357a",
+    "last_run_at": "2026-07-26T20:39:27",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_question_about_request",
+    "category": "Accommodation Requests",
+    "form_name": "Question about request",
+    "prompt": "I gave my Larkin representative all of the requested medical forms several weeks ago; how can I check the status of my pending accommodation request?",
+    "expected_keywords": [
+      "Larkin representative",
+      "medical forms",
+      "pending accommodation request"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9efe-7c0c-7383-9500-4a46342bba28",
+    "last_run_at": "2026-07-26T20:46:58",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_other_leave_type",
+    "category": "Accommodation Requests",
+    "form_name": "Other Leave type",
+    "prompt": "I need a continuous leave of absence as an accommodation to process grief and manage childcare after a family loss; how do I apply for this other leave type?",
+    "expected_keywords": [
+      "continuous leave of absence",
+      "grief",
+      "family loss"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f00-af85-7e83-8499-6b2680a0eb46",
+    "last_run_at": "2026-07-26T20:49:19",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_rto",
+    "category": "Accommodation Requests",
+    "form_name": "RTO",
+    "prompt": "I am seeking an exception to the RTO policy because my current medications make commuting to the office highly challenging.",
+    "expected_keywords": [
+      "RTO policy",
+      "exception",
+      "medications"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f02-d974-7be3-99ec-f39bff4f0201",
+    "last_run_at": "2026-07-26T20:51:25",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_leaves_of_absence",
+    "category": "Accommodation Requests",
+    "form_name": "Leaves of Absence",
+    "prompt": "My health care provider stated I cannot continue to work right now and advises a continuous leave of absence; where do I submit my medical certificate for this absence?",
+    "expected_keywords": [
+      "continuous leave of absence",
+      "medical certificate"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f04-c04f-7da3-98c6-295ac1c0504e",
+    "last_run_at": "2026-07-26T20:53:33",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_medical_sick_leave",
+    "category": "Accommodation Requests",
+    "form_name": "Medical/Sick leave",
+    "prompt": "I have been diagnosed with an ankle sprain and instructed to take complete rest; how do I request a temporary work from home medical leave arrangement for three weeks?",
+    "expected_keywords": [
+      "ankle sprain",
+      "work from home medical leave",
+      "three weeks"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f06-b611-73b3-9f8b-08cac57dce04",
+    "last_run_at": "2026-07-26T20:55:55",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_vision",
+    "category": "Accommodation Requests",
+    "form_name": "Vision",
+    "prompt": "I am experiencing reduced vision and require an accommodation for a dim screen and reduced computer use; how do I submit documentation from my eye specialist?",
+    "expected_keywords": [
+      "reduced vision",
+      "dim screen",
+      "eye specialist"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f08-e2c7-74a1-a767-e9f49984f5b8",
+    "last_run_at": "2026-07-26T20:58:07",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_modify_existing_2",
+    "category": "Accommodation Requests",
+    "form_name": "Modify Existing Cccommodation",
+    "prompt": "I need to file an extension for my ongoing continuous leave because earlier estimates of my return to work date have been inaccurate; how do I modify this existing accommodation?",
+    "expected_keywords": [
+      "extension",
+      "continuous leave",
+      "return to work date"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f8d-d15a-7340-accb-56eba525cc05",
+    "last_run_at": "2026-07-26T23:23:12",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_accommodation_requesting_travel",
+    "category": "Accommodation Requests",
+    "form_name": "Requesting Accommodation",
+    "prompt": "My doctor advises upgrading my flight seat to a flat-laying position for business travel; how do I submit this specific travel accommodation request?",
+    "expected_keywords": [
+      "flight seat",
+      "flat-laying position",
+      "travel accommodation"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f0c-1266-78a0-8b59-cfebef59a8b0",
+    "last_run_at": "2026-07-26T21:01:29",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_compensation_assessment",
+    "category": "Compensation Inquiry",
+    "form_name": "Compensation Assessment",
+    "prompt": "Can the compensation team perform a formal salary assessment for an employee who is transferring internally to a new job family?",
+    "expected_keywords": [
+      "salary assessment",
+      "internal transfer",
+      "job family"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f0d-fa37-7562-8247-d81a8cc536e3",
+    "last_run_at": "2026-07-26T21:03:33"
+  },
+  {
+    "test_id": "fv_compensation_general_inquiry",
+    "category": "Compensation Inquiry",
+    "form_name": "General Comp Inquiry",
+    "prompt": "Is there an internal tool or chart that explains how base salary bands are normalized across different global regions?",
+    "expected_keywords": [
+      "base salary bands",
+      "normalized",
+      "global regions"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f0f-dda8-7b90-83b6-45b8feb536a7",
+    "last_run_at": "2026-07-26T21:05:55"
+  },
+  {
+    "test_id": "fv_compensation_stock_equity",
+    "category": "Compensation Inquiry",
+    "form_name": "Stock/Equity",
+    "prompt": "Where can I view the vesting schedule and total amount of Restricted Stock Units that were allotted to me upon hire?",
+    "expected_keywords": [
+      "vesting schedule",
+      "Restricted Stock Units"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9efe-a6d5-71f1-a248-6113d5cc3a06",
+    "last_run_at": "2026-07-26T20:47:22"
+  },
+  {
+    "test_id": "fv_compensation_annual_rewards_planning",
+    "category": "Compensation Inquiry",
+    "form_name": "Annual Rewards Planning",
+    "prompt": "What are the specific performance metrics and timelines used during the Annual Rewards Planning cycle for merit increases?",
+    "expected_keywords": [
+      "Annual Rewards Planning",
+      "performance metrics",
+      "merit increases"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f01-0fc8-7b61-bd33-1060b7a3e78c",
+    "last_run_at": "2026-07-26T20:49:27"
+  },
+  {
+    "test_id": "fv_compensation_pay_transparency",
+    "category": "Compensation Inquiry",
+    "form_name": "Pay Transparency",
+    "prompt": "Where can I find the legally required pay transparency salary ranges for the open requisitions in my department?",
+    "expected_keywords": [
+      "pay transparency",
+      "salary ranges",
+      "open requisitions"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f03-0538-7c50-b590-d1a2c2a7560c",
+    "last_run_at": "2026-07-26T20:51:54"
+  },
+  {
+    "test_id": "fv_contractor_general_inquiry",
+    "category": "Contractor Inquiry",
+    "form_name": "General Contractor Inquiry",
+    "prompt": "In planning the courier pickup dates for the Reclaim Asset form, will the courier bring a box to package the contractor laptop being returned?",
+    "expected_keywords": [
+      "courier pickup",
+      "Reclaim Asset form",
+      "contractor laptop"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa76d-05aa-7a02-a2db-ce9cb73c3f26",
+    "last_run_at": "2026-07-28T12:04:21"
+  },
+  {
+    "test_id": "fv_contractor_convert",
+    "category": "Contractor Inquiry",
+    "form_name": "Convert a Contractor",
+    "prompt": "We have a contractor conversion hire with no break in service who just cleared their HireRight background check. How do I terminate their Magnit profile to activate the FTE profile?",
+    "expected_keywords": [
+      "contractor conversion",
+      "HireRight background check",
+      "Magnit profile"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019fa75f-1c28-7703-9011-ad6aae3474e5",
+    "last_run_at": "2026-07-28T11:50:01"
+  },
+  {
+    "test_id": "fv_contractor_extend_engagement",
+    "category": "Contractor Inquiry",
+    "form_name": "Extend a Contractors Engagement",
+    "prompt": "I need to extend three contractors to the end of June, but the Magnit platform throws an error saying the assignment length exceeds the initial 12-month limit. How do I proceed?",
+    "expected_keywords": [
+      "extend three contractors",
+      "Magnit platform",
+      "12-month limit"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019fa761-d0dc-7241-ab23-1ddc368da417",
+    "last_run_at": "2026-07-28T11:54:44"
+  },
+  {
+    "test_id": "fv_contractor_data_change_email",
+    "category": "Contractor Data Change",
+    "form_name": "Email Address",
+    "prompt": "How do I update the personal email address on file for a contingent worker who needs to receive their YubiKey setup instructions?",
+    "expected_keywords": [
+      "personal email address",
+      "contingent worker",
+      "YubiKey"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa766-212a-7040-87fb-1e9377b64a7b",
+    "last_run_at": "2026-07-28T11:57:22"
+  },
+  {
+    "test_id": "fv_contractor_data_change_end_date",
+    "category": "Contractor Data Change",
+    "form_name": "End Date",
+    "prompt": "Please change the assignment end date for my worker in Magnit to July 31st.",
+    "expected_keywords": [
+      "assignment end date",
+      "Magnit",
+      "July 31st"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa768-892f-7d01-afc6-6e530c42540d",
+    "last_run_at": "2026-07-28T12:02:48"
+  },
+  {
+    "test_id": "fv_contractor_data_change_shipping_address",
+    "category": "Contractor Data Change",
+    "form_name": "Shipping Address",
+    "prompt": "How do I amend an invalid street line shipping address for a contractor so their YubiKey can be provisioned by the BT Onboarding Team?",
+    "expected_keywords": [
+      "shipping address",
+      "YubiKey",
+      "BT Onboarding Team"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa76d-84a3-77b1-88e9-306ccd70c545",
+    "last_run_at": "2026-07-28T12:05:36"
+  },
+  {
+    "test_id": "fv_contractor_data_change_start_date",
+    "category": "Contractor Data Change",
+    "form_name": "Start Date",
+    "prompt": "My contractor already received his laptop. Can we pull his start date forward to this Monday so he can join the off-cycle onboarding session?",
+    "expected_keywords": [
+      "start date forward",
+      "off-cycle onboarding"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019fa770-16b5-7501-aacc-387dd9cc9b9a",
+    "last_run_at": "2026-07-28T12:08:45"
+  },
+  {
+    "test_id": "fv_contractor_data_change_vendor_name",
+    "category": "Contractor Data Change",
+    "form_name": "Vendor Name",
+    "prompt": "I am setting up a new vendor worker in Magnit, but High Tech Passport is missing as a supplier option. How can I get that agency added?",
+    "expected_keywords": [
+      "vendor worker",
+      "Magnit",
+      "High Tech Passport"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa772-f717-7143-97ed-641b1943473b",
+    "last_run_at": "2026-07-28T12:11:22"
+  },
+  {
+    "test_id": "fv_new_contractor_request",
+    "category": "New Contractor Request",
+    "form_name": "",
+    "prompt": "How do I submit a new staff sourcing request to hire a supplier-sourced contractor through CGS?",
+    "expected_keywords": [
+      "staff sourcing request",
+      "supplier-sourced contractor",
+      "CGS"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f8a-ba26-79c1-90ce-235c45ff85f8",
+    "last_run_at": "2026-07-26T23:19:49"
+  },
+  {
+    "test_id": "fv_new_contractor_request_work_location",
+    "category": "New Contractor Request",
+    "form_name": "Work Location",
+    "prompt": "What is the process to route a Statement of Work Addendum for a new contractor through a Scout request for final signature execution?",
+    "expected_keywords": [
+      "Statement of Work Addendum",
+      "Scout request",
+      "signature execution"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa75f-3b5a-7b91-ae4b-8b8fa0a7a7c6",
+    "last_run_at": "2026-07-28T11:49:35"
+  },
+  {
+    "test_id": "fv_employment_verification_auth0_voe",
+    "category": "Employment Verification Letter Request",
+    "form_name": "Auth0 VOE",
+    "prompt": "I need a standard employment verification letter specifically formatted to show my Auth0 tenure.",
+    "expected_keywords": [
+      "employment verification letter",
+      "Auth0 tenure"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f07-2b4b-7ab1-b1c7-e2f1f8fbdd28",
+    "last_run_at": "2026-07-26T20:56:24",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_employment_verification_letter",
+    "category": "Employment Verification Letter Request",
+    "form_name": "Employment Verification Letter",
+    "prompt": "Could you please send me an employment verification letter with my compensation information included for a mortgage application?",
+    "expected_keywords": [
+      "employment verification letter",
+      "compensation information",
+      "mortgage application"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f09-50ea-7d50-ae1e-ce575b9b3271",
+    "last_run_at": "2026-07-26T20:58:51",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_employment_verification_visa_stamp",
+    "category": "Employment Verification Letter Request",
+    "form_name": "Visa Stamp, Current Employee, Former Employee, etc",
+    "prompt": "I will be travelling internationally to India for my H1B stamping and need my employment verification letter generated.",
+    "expected_keywords": [
+      "H1B stamping",
+      "employment verification letter",
+      "India"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f0b-8de4-7c62-9f26-d052982b44e3",
+    "last_run_at": "2026-07-26T21:01:20",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_abtc",
+    "category": "Travel Support Letter Request",
+    "form_name": "ABTC Support Letter (APJ)",
+    "prompt": "How do I request an ABTC Support Letter for my upcoming business travel within the APJ region?",
+    "expected_keywords": [
+      "ABTC Support Letter",
+      "business travel",
+      "APJ region"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f0d-d8f2-7461-9e11-d509d596e173",
+    "last_run_at": "2026-07-26T21:03:25",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_business_visa_cover",
+    "category": "Travel Support Letter Request",
+    "form_name": "Business Visa Cover Letter",
+    "prompt": "Could you provide a Business Visa Cover Letter for my upcoming customer meeting in the United Kingdom?",
+    "expected_keywords": [
+      "Business Visa Cover Letter",
+      "customer meeting",
+      "United Kingdom"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f0f-bf2e-7d02-bb15-e9ef82c1eae2",
+    "last_run_at": "2026-07-26T21:05:37",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_business_travel_insurance",
+    "category": "Travel Support Letter Request",
+    "form_name": "Business Travel Insurance",
+    "prompt": "I will be traveling to the US from India. Could you please assist me with obtaining travel insurance for my trip?",
+    "expected_keywords": [
+      "travel insurance",
+      "US",
+      "India"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f11-d313-7c23-a441-50bbe18394f1",
+    "last_run_at": "2026-07-26T21:07:45",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_invitation_business_visa",
+    "category": "Travel Support Letter Request",
+    "form_name": "Invitation and Business Visa Cover Letters",
+    "prompt": "Can the Travel Team provide both an invitation and a business visa cover letter for my team offsite in Paris?",
+    "expected_keywords": [
+      "invitation",
+      "business visa cover letter",
+      "team offsite",
+      "Paris"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f13-b56a-79c0-8168-87b21a2a4aff",
+    "last_run_at": "2026-07-26T21:09:51",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_invitation",
+    "category": "Travel Support Letter Request",
+    "form_name": "Invitation letter",
+    "prompt": "How do I request a formal invitation letter required by the CIBT portal for my Schengen visa application?",
+    "expected_keywords": [
+      "invitation letter",
+      "CIBT portal",
+      "Schengen visa"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f91-17f7-7971-bbb4-0c505479d58c",
+    "last_run_at": "2026-07-26T23:26:46",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_noc",
+    "category": "Travel Support Letter Request",
+    "form_name": "No Objection Certification Letter",
+    "prompt": "I require a No Objection Certification Letter from the company to process my international business visa.",
+    "expected_keywords": [
+      "No Objection Certification Letter",
+      "international business visa"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f5c-3870-7700-a8c4-d03dfbbc8348",
+    "last_run_at": "2026-07-26T22:30:16",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_singapore_v39a",
+    "category": "Travel Support Letter Request",
+    "form_name": "Invitation, Business Visa Cover Letters and V39A Form (Singapore only)",
+    "prompt": "How do I request an Invitation, Business Visa Cover Letter, and the V39A Form required for Singapore travel?",
+    "expected_keywords": [
+      "V39A Form",
+      "Singapore travel",
+      "Business Visa Cover Letter"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f5f-4c5c-70d1-a669-064311ece13d",
+    "last_run_at": "2026-07-26T22:32:53",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_travel_letter_visa_docs_intl",
+    "category": "Travel Support Letter Request",
+    "form_name": "Visa documents required for Intl Travel",
+    "prompt": "What are the necessary visa documents required for international travel to attend the EMEA Extended Leadership Offsite?",
+    "expected_keywords": [
+      "visa documents",
+      "international travel",
+      "EMEA Extended Leadership Offsite"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f61-a56c-7eb2-9bef-343b5507ca96",
+    "last_run_at": "2026-07-26T22:35:33",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_badge_access_request",
+    "category": "Badge Request",
+    "form_name": "Access Request",
+    "prompt": "Please add my badge credentials so I can access the NYC MDF server room.",
+    "expected_keywords": [
+      "badge credentials",
+      "NYC MDF server room"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa761-6ba5-7810-8fce-522ef9a6cded",
+    "last_run_at": "2026-07-28T11:52:31",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_immigration_badge_inquiry",
+    "category": "Immigration Inquiry",
+    "form_name": "Badge Inquiry / General Questions",
+    "prompt": "My legacy badge still works fine for the turnstiles. Do I actually need to come to the lobby to replace it?",
+    "expected_keywords": [
+      "legacy badge",
+      "turnstiles",
+      "lobby"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa764-1990-7193-9ef4-2430db7f86d0",
+    "last_run_at": "2026-07-28T11:54:36",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_badge_request_temporary",
+    "category": "Badge Request",
+    "form_name": "Badge Request",
+    "prompt": "I am a Toronto employee visiting the SF office this week, but I forgot my badge. Is there a temporary badge I can get at the front desk?",
+    "expected_keywords": [
+      "temporary badge",
+      "front desk",
+      "SF office"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa766-04fa-7691-b8a2-26bc6c7e8928",
+    "last_run_at": "2026-07-28T11:56:42",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_workplace_building_facilities",
+    "category": "Workplace Request",
+    "form_name": "Building & Facilities",
+    "prompt": "The air conditioning in the office is not working well and turns off by itself, who do I contact to get this ventilation issue fixed?",
+    "expected_keywords": [
+      "air conditioning",
+      "ventilation issue"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa767-f034-7fb0-a0cc-e66f5eb0cf8f",
+    "last_run_at": "2026-07-28T11:58:48",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_workplace_ergonomics",
+    "category": "Workplace Request",
+    "form_name": "Ergonomics",
+    "prompt": "I completed my ergonomic self-assessment report through PBergo and want to know how to get approval to purchase the recommended trackball mouse and keyboard.",
+    "expected_keywords": [
+      "ergonomic self-assessment",
+      "PBergo",
+      "trackball mouse"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f71-4400-7502-8871-a15212244359",
+    "last_run_at": "2026-07-26T22:52:55",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_workplace_in_person_orientation",
+    "category": "Workplace Request",
+    "form_name": "In-Person Orientation",
+    "prompt": "My start date is on Monday, but the instructions say in-person onboarding takes place on Tuesday, so do I need to travel to the Chicago office on Monday or Tuesday?",
+    "expected_keywords": [
+      "in-person onboarding",
+      "Chicago office",
+      "start date"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f74-0f8b-7152-ba74-c7838a2fc95b",
+    "last_run_at": "2026-07-26T22:55:40",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_workplace_shipping_receiving",
+    "category": "Workplace Request",
+    "form_name": "Shipping & Receiving",
+    "prompt": "I need a FedEx shipping label created so I can send a two-pound box of bank forms overnight to the Citibank office in India.",
+    "expected_keywords": [
+      "FedEx shipping label",
+      "bank forms",
+      "Citibank office"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa769-daa2-7793-b40f-ae037d8d7cc0",
+    "last_run_at": "2026-07-28T12:00:55",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_people_compliance_case_status",
+    "category": "People Compliance Inquiry",
+    "form_name": "Case Status Update",
+    "prompt": "Could I please get a status update on my pending HireRight background check and education verification?",
+    "expected_keywords": [
+      "HireRight background check",
+      "education verification",
+      "status update"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f63-4b33-7712-a6fb-c93d71052239",
+    "last_run_at": "2026-07-26T22:36:45",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_people_compliance_federal_access",
+    "category": "People Compliance Inquiry",
+    "form_name": "Federal Employee Access Verifications",
+    "prompt": "I need the federal validation process to be kicked off for my role so I can get authorized access to the FedRAMP Tableau and Salesforce Tenant.",
+    "expected_keywords": [
+      "federal validation process",
+      "FedRAMP",
+      "Salesforce Tenant"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa76b-d7b3-71b0-84e8-296f47085c32",
+    "last_run_at": "2026-07-28T12:03:03",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_people_compliance_i9_reverification",
+    "category": "People Compliance Inquiry",
+    "form_name": "I-9 Reverification (USA)",
+    "prompt": "I am looking at my onboarding tasks in the People Portal to submit my employment authorization documents, but the I-9 task is completely missing from my dashboard.",
+    "expected_keywords": [
+      "I-9 task",
+      "employment authorization documents",
+      "onboarding tasks"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f67-1f0b-71d3-b3ed-27a0b26e975d",
+    "last_run_at": "2026-07-26T22:40:57",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_people_compliance_policy_updates",
+    "category": "People Compliance Inquiry",
+    "form_name": "Policy updates",
+    "prompt": "Where do I submit the screenshot confirming that the state compliance poster has been electronically posted on the employee notice board for ten consecutive business days?",
+    "expected_keywords": [
+      "state compliance poster",
+      "employee notice board",
+      "ten consecutive business days"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f69-0b8d-7112-91f8-bc27cf7ff73b",
+    "last_run_at": "2026-07-26T22:43:02",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_right_to_work_reverification_global",
+    "category": "",
+    "form_name": "Right to Work Check Reverification (Global)",
+    "prompt": "I am scheduled for a Zoom meeting to complete my Right to Work verification for the Dublin office, what acceptable authorization documents do I need to present on camera?",
+    "expected_keywords": [
+      "Right to Work verification",
+      "Dublin office",
+      "authorization documents"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f6a-fc23-78f0-8a6c-5786a7316b1e",
+    "last_run_at": "2026-07-26T22:45:10"
+  },
+  {
+    "test_id": "fv_general_inquiry_employee_file",
+    "category": "General Inquiry",
+    "form_name": "Employee File Request",
+    "prompt": "I am writing to request a complete electronic copy of my personnel file, including all performance reviews and employment agreements I previously signed.",
+    "expected_keywords": [
+      "personnel file",
+      "performance reviews",
+      "employment agreements"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f89-88e3-75a2-afae-e53abc932c63",
+    "last_run_at": "2026-07-26T23:20:50"
+  },
+  {
+    "test_id": "fv_general_inquiry_compliance_records",
+    "category": "General Inquiry",
+    "form_name": "Compliance & Records",
+    "prompt": "Could you please provide the official company guidelines regarding part-time external work restrictions and taking on advisory side hustles?",
+    "expected_keywords": [
+      "part-time external work",
+      "advisory side hustles",
+      "company guidelines"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f6e-d062-7ae2-a6e4-21f3e73307bf",
+    "last_run_at": "2026-07-26T22:50:37"
+  },
+  {
+    "test_id": "fv_one_time_payment_employee",
+    "category": "One Time Payment For Employee Request",
+    "form_name": "",
+    "prompt": "I need to submit an on-call payment of $300 USD for an employee supporting the weekend commercial rotation. How do I enter a one-time payment?",
+    "expected_keywords": [
+      "on-call payment",
+      "one-time payment",
+      "weekend commercial rotation"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa257-c9dd-7a10-ac84-f27456bd91d8",
+    "last_run_at": "2026-07-27T12:23:31",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_immigration_counsel_requests",
+    "category": "Immigration Inquiry",
+    "form_name": "Immigration Counsel Requests",
+    "prompt": "I am reaching out to request H1B visa sponsorship because my manager is supportive, but I need to know the process for contacting the immigration lawyer.",
+    "expected_keywords": [
+      "H1B visa sponsorship",
+      "immigration lawyer"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f8e-af22-79f3-9943-baf71fce3ba1",
+    "last_run_at": "2026-07-26T23:26:12",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "fv_immigration_assessment_intl_transfer",
+    "category": "Immigration Inquiry",
+    "form_name": "Immigration Assessment (International Transfers)",
+    "prompt": "What passport bio pages and resumes are required to initiate an immigration assessment for a permanent international transfer to the UK?",
+    "expected_keywords": [
+      "immigration assessment",
+      "international transfer",
+      "passport bio pages"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019f9f59-a384-7d72-b746-010fda946367",
+    "last_run_at": "2026-07-26T22:26:48",
+    "out_of_scope": true
+  }
+]

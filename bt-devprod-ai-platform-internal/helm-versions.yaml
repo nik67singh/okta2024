@@ -1,0 +1,150 @@
+# =============================================================================
+# HELM CHART VERSIONS - bt-devprod-ai-platform-internal
+# =============================================================================
+# Central source of truth for all add-on Helm chart versions on the internal
+# AI agent platform (sister to litellm-infra-external).
+#
+# Append entries as new charts are introduced. The version field is the
+# authoritative pin; helm upgrade --install commands and ArgoCD Applications
+# both source from here.
+# =============================================================================
+
+charts:
+  argo-cd:
+    version: "10.10.1"
+    chart: argo-cd
+    repository: https://argoproj.github.io/argo-helm
+    namespaces: [argocd, argocd-dev, argocd-uat, argocd-prod]
+    description: GitOps controller — main + sub-instances per workload env (tooling cluster)
+    upgrade_note: app v3.5.4 bundles Helm 4; ECR OCI is HTTPS so do not set insecureOCIForceHttp; main instance rolls via helm upgrade of argocd-main values; sub-instances via Application targetRevision
+    # Upgrade checklist (lessons from litellm-infra-external 9.7→10.1):
+    # 1. networkPolicy.create false (already in values)
+    # 2. createSecret true + helm.sh/resource-policy keep on argocd-secret
+    # 3. PostSync hook (sub-instances) / Helm post-upgrade hook (main) merges OIDC after upgrade
+    # 4. OCI repo-creds url WITHOUT oci:// prefix; ApplicationSet repoURL = .../helm + chart field
+    # 5. Pre-upgrade: kubectl annotate secret argocd-secret -n <ns> helm.sh/resource-policy=keep
+    # 6. Roll dev → uat → prod; verify Okta login + OCI apps after each
+    # 7. Main argocd (helm/tofu): post-upgrade hook in argocd-main/values.yaml auto-merges OIDC
+
+  argo-workflows:
+    version: "2.0.11"
+    chart: argo-workflows
+    repository: https://argoproj.github.io/argo-helm
+    namespace: argo-workflows
+    description: Workflow engine for CI/CD pipelines (tooling cluster)
+    upgrade_note: chart 2.0.0+ uses quay.io/argoproj/argo-workflows-crdinstaller for full CRDs (tag = appVersion); do not pin crds.upgradeJob.image to kubectl; keep upgradeJob platform nodeSelector/tolerations
+
+  argo-events:
+    version: "2.4.27"
+    chart: argo-events
+    repository: https://argoproj.github.io/argo-helm
+    namespace: argo-events
+    description: Event-driven workflow triggers (tooling cluster)
+
+  argo-rollouts:
+    version: "2.43.6"
+    chart: argo-rollouts
+    repository: https://argoproj.github.io/argo-helm
+    namespace: argo-rollouts
+    description: Progressive delivery controller (dev/UAT workload clusters; deferred until BTDSO-164050 + sub-instances exist)
+
+  argocd-image-updater:
+    version: "1.3.1"
+    chart: argocd-image-updater
+    repository: https://argoproj.github.io/argo-helm
+    namespaces: [argocd-dev, argocd-uat]   # one install per sub-instance, watches that sub-instance's Apps
+    description: Automatic image-tag update detector for ArgoCD (BTDSO-164064)
+
+  openfga:
+    version: "0.3.9"
+    chart: openfga
+    repository: https://openfga.github.io/helm-charts
+    namespace: openfga
+    description: Self-hosted OpenFGA (fine-grained authorization). One install per workload cluster (dev/uat/prod), backing the okta-one-studio product's permissions service. Backing store starts as `memory` (loses tuples on pod restart — fine for dev exploratory deploy); upgrade to a Postgres backend on the okta-one Aurora cluster once Studio's tuple usage stabilizes.
+
+  k8s-monitoring:
+    version: "3.8.4"
+    chart: k8s-monitoring
+    repository: https://grafana.github.io/helm-charts
+    namespace: monitoring
+    description: |
+      Grafana Alloy (metrics + receiver + singleton; alloy-logs disabled).
+      Pushes metrics to Grafana Cloud Prod for ALL clusters
+      (tooling/dev/uat/prod). Logs route through splunk-otel-collector —
+      not Loki. ArgoCD-managed via grafana-monitoring Application (tooling via
+      helm-addons root; workload clusters via manages-{env}).
+      See docs/observability/install-runbook.md.
+
+  splunk-otel-collector:
+    version: "0.153.1"
+    chart: splunk-otel-collector
+    repository: https://signalfx.github.io/splunk-otel-collector-chart
+    namespace: monitoring
+    description: |
+      Splunk OpenTelemetry Collector (DaemonSet, logs only — metrics +
+      traces routed through Grafana). Ships container/node/event logs to
+      BT-Splunk Cloud HEC. Per-env indexes: okta-one-{tooling,dev,uat,prod}.
+      Installed manually via helm CLI from
+      bto-eks-observability/<env>/<acct>/<cluster>/splunk-values.yaml.
+      See docs/observability/install-runbook.md.
+
+  langsmith:
+    version: "0.16.13"
+    chart: langsmith
+    repository: https://langchain-ai.github.io/helm/
+    namespace: langchain
+    description: LangSmith self-hosted observability platform (workload clusters; Aurora PG + ElastiCache Valkey + S3 backed; OIDC via Okta).
+    # DPE-564: k8s/overlays/tooling/manages-dev/langsmith-app.yaml is on chart
+    # 0.16.13 (app 0.16.47). This pin stays 0.15.13 so uat/prod Applications
+    # do not roll until those files are bumped. 0.16 values keys in
+    # langsmith-values.yaml (backfillCheck, smithdb/engine/sandboxes
+    # explicit false) are ignored by 0.15.13. Leave e2eTest at chart default
+    # (enabled) — ArgoCD maps the Helm post-upgrade hook to PostSync.
+    # 0.16.x: image consolidation (playground/host-backend/platform-backend →
+    # langsmith-backend), backfill-check pre-upgrade Job, agent-bootstrap key
+    # removed (internal never had it). Keep Insights/Polly/Fleet/SmithDB/Engine/
+    # Sandboxes off. See docs/tickets/langsmith-0.16-upgrade.md and DPE-611.
+    #
+    # DPE-636 (2026-09-03): pin moved 0.15.13 → 0.16.13 now that all three
+    # internal envs are on it — dev via DPE-564, uat and prod via DPE-636. The
+    # DPE-564 note above described the dev-only interim state; it is kept for
+    # history. Superseding it on one point: this entry never gated whether an
+    # env rolls. No ArgoCD Application reads helm-versions.yaml — each
+    # manages-<env>/langsmith-app.yaml hardcodes its own
+    # spec.sources[0].targetRevision, and this file is consumed only by
+    # scripts/check-versions.sh for upstream drift reporting. So bumping an env
+    # means editing that env's Application; this pin follows once they agree.
+    # Do not move to 0.17.0-rc.*. Downgrade is not supported — 0.16 runs
+    # one-way PG + ClickHouse migrations. SmithDB enablement is DPE-605 onward.
+    # NOTE: the sister `langsmith-observability` chart (Loki/Tempo/Grafana/Mimir) is intentionally NOT installed on this platform.
+    # That chart is deprecated upstream and would duplicate what Grafana Cloud already provides via k8s-monitoring/Alloy
+    # (hosted Loki + Tempo + Mimir). LangSmith's app traces/runs land in Aurora PG + ClickHouse + S3 directly — no Loki needed.
+    # SRE provisioned `langsmith-observability-{loki,tempo}` Pod Identity Associations + matching IAM roles per BTI-1545; those
+    # sit unused on this platform. Safe to leave; SRE can prune later if desired.
+
+# =============================================================================
+# LOCAL OCI CHARTS — published from k8s/charts/ to the tooling ECR
+# (414348678967.dkr.ecr.us-west-2.amazonaws.com/helm/<chart>) by
+# scripts/publish-helm-charts.sh. Their authoritative version is the `version:`
+# field in each chart's Chart.yaml; the pins below are a convenience reference
+# for cross-repo consumers that depend on them via OCI.
+# =============================================================================
+localOciCharts:
+  # Shared AWS AppConfig Agent sidecar LIBRARY chart (DPE-437 / DPE-447).
+  # ai-agent + next-app consume it via a file:// dependency (vendored at
+  # package time). Cross-repo consumers — rag-platform (DPE-456) and
+  # mcp-service (DPE-458) — depend on it via OCI once SRE creates the
+  # helm/appconfig-agent ECR repo (see docs/sre-asks/).
+  appconfig-agent:
+    version: "1.0.2"
+    type: library
+    repository: oci://414348678967.dkr.ecr.us-west-2.amazonaws.com/helm
+  # ai-agent / next-app / migration-job versions live in their Chart.yaml.
+  # Listed here for discoverability only.
+  #   ai-agent      1.0.5  (1.0.5: refresher CPU limit stays 200m; 1.0.4: pgbouncer CPU limit 500m; 1.0.3: PREFETCH_LIST; 1.0.2: AppConfig agent tag 2.x; 1.0.1: serviceAccountName — DPE-629)
+  #   next-app      1.0.2  (1.0.2: PREFETCH_LIST; 1.0.1: AppConfig agent tag 2.x)
+  #   migration-job 1.0.0
+  #   mcp-server    1.0.3
+  # These are NOT in lockstep. The services AppSets resolve each Application's
+  # targetRevision from `_CHART_VERSIONS` in appset-plugin/main.py, which must
+  # be updated in the same PR as any Chart.yaml version bump.

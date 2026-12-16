@@ -1,0 +1,59 @@
+---
+# =============================================================================
+# Application: manages-prod-app
+# =============================================================================
+# Prod counterpart to manages-{dev,uat}-app.yaml. Bridges from main `argocd`
+# ArgoCD on tooling cluster into argocd-prod sub-instance namespace by
+# syncing k8s/overlays/tooling/manages-prod/. See manages-dev-app.yaml for
+# full context.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: manages-prod-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: manages-prod-app
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: prod
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/tooling/manages-prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd-prod
+  # ciRef storage moved out of the AppSet input.parameters and into the
+  # `products-ci-refs` ConfigMap in the `appset-plugin` namespace. See
+  # manages-uat-app.yaml for the design rationale. Image Updater
+  # helm-parameter write-backs need ignoreDifferences here (same block as
+  # manages-dev-app); prefer helm.values for GitOps-owned settings.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jsonPointers:
+        - /metadata/finalizers
+        - /spec/source/helm/parameters
+        - /spec/source/kustomize/images
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

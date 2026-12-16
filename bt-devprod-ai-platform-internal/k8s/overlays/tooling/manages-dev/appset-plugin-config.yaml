@@ -1,0 +1,99 @@
+---
+# =============================================================================
+# appset-plugin registration — argocd-dev sub-instance
+# =============================================================================
+# Wires the appset-plugin Service (deployed under BTDSO-164070, lives in the
+# `appset-plugin` namespace on the tooling cluster) into the argocd-dev
+# sub-instance's ApplicationSet controller.
+#
+# Two resources:
+#   1. ExternalSecret — pulls the plugin's HMAC bearer token from
+#      Secrets Manager (path `ai-platform-internal-tooling/appset-plugin/credentials`,
+#      key `plugin_token`) into a K8s Secret named `appset-plugin-token` in
+#      this namespace. The Secret carries the label
+#      `app.kubernetes.io/part-of: argocd` REQUIRED by the ApplicationSet
+#      controller's token lookup — without it the controller silently
+#      rejects the token reference.
+#
+#      **The SM path is pending SRE creation** (BTI-1545 follow-up). Until
+#      then this ExternalSecret sits in `SecretSyncedError`. AppSet plugin
+#      generator calls fail-closed during this window.
+#   2. ConfigMap — points the AppSet plugin generator at the plugin's
+#      Service URL + tells it to read the bearer token from
+#      `appset-plugin-token`. The `input.parameters` block sets a default
+#      `ciRef` for plugin invocations that don't override it (the per-AppSet
+#      `input.parameters` always wins over these defaults).
+#
+# The same SM path is also used by the appset-plugin pod itself (in the
+# `appset-plugin` namespace ExternalSecret) — same `plugin_token` value
+# verifies HMAC on both sides of the call.
+#
+# Companion file: ../manages-uat/appset-plugin-config.yaml — same shape,
+# scoped to argocd-uat.
+# =============================================================================
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: appset-plugin-token
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: appset-plugin-token
+    creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          # REQUIRED by ApplicationSet controller's token resolution.
+          app.kubernetes.io/part-of: argocd
+      data:
+        token: "{{ .plugin_token }}"
+  data:
+    - secretKey: plugin_token
+      remoteRef:
+        key: ai-platform-internal-tooling/appset-plugin/credentials
+        property: plugin_token
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: appset-plugin
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+data:
+  # Plugin Service URL on the tooling cluster (in-cluster DNS — same
+  # cluster as this sub-instance, different namespace).
+  baseUrl: "http://appset-plugin.appset-plugin.svc.cluster.local:8080"
+  # Token reference: `$<secret-name>:<key>`. The secret must live in this
+  # namespace AND carry `app.kubernetes.io/part-of: argocd` (set above).
+  token: "$appset-plugin-token:token"
+  # Plugin defaults — merged with each AppSet's `input.parameters`. AppSet
+  # values always take precedence. In env mode (services-appset's plugin
+  # generator), the plugin reads each product's `primaryBranch:` from
+  # products.yaml directly, so this `ciRef: main` default is a fallback for
+  # product-mode requests where neither the AppSet nor products.yaml
+  # specifies a branch.
+  input.parameters: |
+    ciRef: "main"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: appset-plugin-migrations
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+data:
+  baseUrl: "http://appset-plugin.appset-plugin.svc.cluster.local:8080/migrations"
+  token: "$appset-plugin-token:token"
+  input.parameters: |
+    ciRef: "main"

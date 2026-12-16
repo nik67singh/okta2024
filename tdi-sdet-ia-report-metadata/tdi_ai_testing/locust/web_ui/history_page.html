@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Run History</title>
+  <link rel="stylesheet" href="/assets/base.css">
+  <script src="/assets/dialog.js"></script>
+  <style>
+    body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 2rem; }
+    h1 { text-align: center; margin-bottom: .5rem; font-size: 1.6rem; color: #fff; }
+    .subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; font-size: 0.9rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .empty { padding: 2rem; }
+    .delete-run-btn { padding: .1rem .3rem; font-size: .75rem; }
+  </style>
+</head>
+<body>
+  <h1>Run History</h1>
+  <p class="subtitle">Past test runs. Click a run to view detailed results.</p>
+  <table>
+    <thead>
+      <tr><th>Run ID</th><th>Mode</th><th>Timestamp (UTC)</th><th>Host</th><th>Total Sent</th><th>OK</th><th>Fails</th><th>Stages</th><th></th><th></th></tr>
+    </thead>
+    <tbody id="tbody">
+      <tr><td colspan="10" class="empty-state empty">Loading...</td></tr>
+    </tbody>
+  </table>
+
+  <div class="nav">
+    <a href="/">Home</a>
+    <a href="/tests">Run Tests</a>
+    <a href="/stats">Live Stats</a>
+    <a href="/logs">Logs</a>
+  </div>
+  <script>
+    async function load() {
+      const tbody = document.getElementById('tbody');
+      try {
+        const resp = await fetch('/api/history');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const runs = await resp.json();
+        if (!runs.length) {
+          tbody.innerHTML = '<tr><td colspan="10" class="empty-state empty">No runs yet. Start a test from /tests.</td></tr>';
+          return;
+        }
+        const esc = (s) => String(s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+        tbody.innerHTML = runs.map(r => {
+          const modeLabel = (r.mode || 'rps').toUpperCase();
+          const modeStyle = r.mode === 'stress' ? 'color:var(--stress);' : 'color:var(--rps);';
+          const rid = encodeURIComponent(String(r.run_id || ''));
+          return `
+          <tr>
+            <td><a href="/history/${rid}">${esc(r.run_id)}</a></td>
+             <td style="${modeStyle}font-weight:600;font-size:.78rem;">${esc(modeLabel)}</td>
+             <td>${esc(r.timestamp)}</td>
+             <td>${esc(r.host)}</td>
+             <td>${esc(r.total_sent)}</td>
+             <td>${esc(r.total_ok)}</td>
+             <td>${esc(r.total_failures)}</td>
+             <td>${esc(r.stages_count)}</td>
+             <td><a href="/history/${rid}">View →</a></td>
+             <td><button type="button" class="add-row-btn danger-btn delete-run-btn" data-run-id="${esc(r.run_id)}">Delete</button></td>
+          </tr>`;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="10" class="empty-state empty" style="color:var(--danger);">Failed to load history: ' + e.message + '</td></tr>';
+      }
+    }
+    load();
+
+    // Delegated on the (static) tbody element itself, not the individual buttons, since
+    // load() tears down and recreates every row — including any buttons — on each call.
+    document.getElementById('tbody').addEventListener('click', async function(e) {
+      const btn = e.target.closest('.delete-run-btn');
+      if (!btn) return;
+      const runId = btn.dataset.runId;
+      const ok = await confirmDialog('Delete run ' + runId + '? This removes it from history and S3, and cannot be undone.');
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        const resp = await fetch('/api/history/' + encodeURIComponent(runId), { method: 'DELETE' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        load();
+      } catch (err) {
+        alert('Failed to delete run: ' + err.message);
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

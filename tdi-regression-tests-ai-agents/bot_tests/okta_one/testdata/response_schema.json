@@ -1,0 +1,230 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OktaOne API response",
+  "type": "object",
+  "required": ["final_answer", "messages", "ui", "_thread_id"],
+  "properties": {
+    "final_answer": {
+      "type": "string"
+    },
+    "guardrail_status": {
+      "type": ["string", "null"]
+    },
+    "_thread_id": {
+      "type": "string"
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": [
+        {
+          "title": "human message",
+          "type": "object",
+          "required": [
+            "type", "content", "name", "id", 
+            "additional_kwargs", "response_metadata"
+          ],
+          "properties": {
+            "type":              { "type": "string", "const": "human" },
+            "content":           { "type": "string", "minLength": 1 },
+            "name":              { "type": ["string", "null"] },
+            "id":                { "type": "string", "minLength": 1 },
+            "additional_kwargs": { "type": "object" },
+            "response_metadata": { "type": "object" }
+          }
+        },
+        {
+          "title": "ai message",
+          "type": "object",
+          "required": [
+            "type", "content", "name", "id", "additional_kwargs",
+            "response_metadata", "tool_calls", "invalid_tool_calls",
+            "usage_metadata"
+          ],
+          "properties": {
+            "type":              { "type": "string", "const": "ai" },
+            "content":           { "type": "string", "minLength": 1 },
+            "name":              { "type": ["string", "null"] },
+            "id":                { "type": "string", "minLength": 1 },
+            "additional_kwargs": { "type": "object" },
+            "response_metadata": {
+              "type": "object",
+              "required": ["status_trail", "sources", "skills"],
+              "properties": {
+                "status_trail": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["node", "text"],
+                    "properties": {
+                      "node": { "type": "string", "minLength": 1 },
+                      "text": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                },
+                "sources": { 
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["uri", "title"],
+                    "properties": {
+                      "uri":   { "type": "string", "minLength": 1 },
+                      "title": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                },
+                "skills": { 
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["skill_name", "domain"],
+                    "properties": {
+                      "skill_name":   { "type": "string", "minLength": 1 },
+                      "domain":       { "type": "string", "minLength": 1 }
+                    }
+                  }
+                }
+              }
+            },
+            "tool_calls": {
+              "type": ["array", "null"],
+              "items": {
+                "type": "object",
+                "required": ["name", "args", "id"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "args": { "type": "object" },
+                  "id":   { "type": "string" }
+                }
+              }
+            },
+            "invalid_tool_calls": { 
+              "type": ["array", "null"],
+              "items": {
+                "type": "object",
+                "required": ["type", "name", "args", "id", "error"],
+                "properties": {
+                  "type":  { "type": "string" },
+                  "name":  { "type": "string" },
+                  "args":  { "type": "object" },
+                  "id":    { "type": "string" },
+                  "error": { "type": "string" }
+                }
+              }
+            },
+            "usage_metadata": { "type": ["object", "null"] }
+          }
+        }
+      ]
+    },
+    "ui": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["type", "id", "name", "props", "metadata"],
+        "properties": {
+          "type": { "type": "string", "const": "ui" },
+          "id":   { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "props": {
+            "type": "object",
+            "required": ["steps"],
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["node", "text"],
+                  "properties": {
+                    "node": { "type": "string", "minLength": 1 },
+                    "text": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
+            }
+          },
+          "metadata": { 
+            "type": "object",
+            "required": ["merge", "run_id", "tags", "name"],
+            "properties": {
+              "merge":  { "type": "boolean" },
+              "run_id": { "type": ["string", "null"] },
+              "tags":   { "type": ["array", "null"] },
+              "name":   { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "kendra_context": {
+      "type": ["object", "null"],
+      "properties": {
+        "context_text": { "type": "string", "minLength": 1 },
+        "source_docs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["title", "uri", "confidence", "excerpt"],
+            "properties": {
+              "title":      { "type": "string", "minLength": 1 },
+              "uri":        { "type": "string", "minLength": 1 },
+              "confidence": { "type": "string", "minLength": 1 },
+              "excerpt":    { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "__interrupt__": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["value", "id"],
+        "properties": {
+          "value": {
+            "type": "object",
+            "required": ["type", "tool_call_id"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1 },
+              "tool_call_id": { "type": "string", "minLength": 1 },
+              "question": { "type": "string", "minLength": 1 },
+              "tool_name": { "type": "string", "minLength": 1 },
+              "tool_args": { 
+                "type": "object",
+                "required": ["params"],
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "short_description": { "type": "string", "minLength": 1 },
+                      "description": { "type": "string", "minLength": 1 },
+                      "category": { "type": "string", "minLength": 1 },
+                      "subcategory": { "type": "string" },
+                      "contact_type": { "type": "string" },
+                      "urgency": { "type": "string" },
+                      "impact": { "type": "string" }
+                    }
+                  }
+                }
+              },
+              "decisions": { 
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["approve", "edit", "reject", "respond"]
+                }
+              },
+              "reason":  { "type": "string", "minLength": 1 },
+              "prompt":  { "type": "string", "minLength": 1 },
+              "title":   { "type": "string", "minLength": 1 },
+              "summary": { "type": "string", "minLength": 1 }
+            }
+          },
+          "id": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

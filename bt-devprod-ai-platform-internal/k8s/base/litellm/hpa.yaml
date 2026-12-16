@@ -1,0 +1,60 @@
+---
+# Prod-shaped floor. Dest-dev overlay patches min/max only (DPE-642: do not
+# copy HPA min 20 onto the rehearsal cluster). Memory is ContainerResource
+# on the litellm container so Istio/pgbouncer RSS does not inflate the
+# percentage of request (genai switched off pod-level memory for the same
+# reason). Utilization 80% follows the overlay's litellm memory request —
+# dest-dev 2Gi and prod 9Gi share this target without a hardcoded Mi.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: litellm
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: autoscaler
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: litellm
+  minReplicas: 20
+  maxReplicas: 60
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+    - type: ContainerResource
+      containerResource:
+        container: litellm
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 900
+      policies:
+        - type: Percent
+          value: 25
+          periodSeconds: 300
+        - type: Pods
+          value: 2
+          periodSeconds: 300
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Percent
+          value: 75
+          periodSeconds: 60
+        - type: Pods
+          value: 4
+          periodSeconds: 60
+      selectPolicy: Max

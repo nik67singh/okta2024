@@ -1,0 +1,44 @@
+*.pyc
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.vscode/
+dist/
+dist_external_cs/
+build/
+refactor/
+.venv/
+
+# Certificates (generated locally — never commit)
+scripts/prisma_certificates.pem
+
+# Environment files
+config/.env
+config/.env.*
+!config/.env.example
+
+# Reports (generated at runtime — don't commit)
+reports
+reports/*.html
+reports/*.json
+reports/*.md
+testing/data/results/
+testing/reports/
+
+# OS
+.DS_Store
+Thumbs.db
+/reports/
+evaluation_config__qa-accuracy.json
+
+# Claude Code
+tests_framework/data/results
+
+# Terraform
+infra/terraform/.terraform/
+.terraform/
+terraform-provider-aws_v5.100.0_x5
+test_run.log
+LICENSE.txt
+*.tfstate
+.terraform.lock.hcl

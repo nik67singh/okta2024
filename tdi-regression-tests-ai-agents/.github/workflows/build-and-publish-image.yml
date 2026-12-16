@@ -1,0 +1,329 @@
+name: Build & Publish Docker Image to ECR
+
+# Builds a per-suite Docker image (linux/arm64, matching ArgoCD/EKS node
+# architecture at this org) and pushes it to ECR for ArgoCD — or any other
+# scheduler — to run. Pick the bot_tests suite (okta_one, external_cs, …) at
+# dispatch time; each suite publishes to its own ECR image under the shared
+# namespace, e.g. tdi-regression-tests-ai-agents/okta_one.
+#
+# Manual trigger only — wire this into your release process however your
+# team prefers (tag push, merge to main, etc.) once you're past onboarding.
+#
+# Required GitHub Secrets (Settings → Secrets → Actions, on THIS repo)
+# ──────────────────────────────────────────────────────────────────────
+#  aws_config_data     — ~/.aws/config content for the okta-bt-ia-devprod-cicd profile.
+#
+# Published image path
+# ──────────────────────────────────────────────────────────────────────
+# For bot_suite=okta_one this run pushes to (registry / namespace / suite : tag):
+#   020125249763.dkr.ecr.us-west-2.amazonaws.com/tdi-regression-tests-ai-agents/okta_one:latest
+#   020125249763.dkr.ecr.us-west-2.amazonaws.com/tdi-regression-tests-ai-agents/okta_one:<git-short-sha>
+# Swap the last path segment for other suites (…/external_cs:latest, etc.).
+# The short-sha tag is immutable-in-practice — prefer it for pinning; `latest`
+# floats to the newest build of that suite.
+#
+# Test the published image locally (from AWS, after this workflow runs)
+# ──────────────────────────────────────────────────────────────────────
+# The image is linux/arm64, so on an amd64 laptop add `--platform linux/arm64`
+# (Docker Desktop emulates via QEMU). Steps:
+#   1. Auth Docker to ECR (uses your local AWS profile):
+#        aws ecr get-login-password --region us-west-2 --profile <your-profile> \
+#          | docker login --username AWS --password-stdin \
+#            020125249763.dkr.ecr.us-west-2.amazonaws.com
+#   2. Pull the suite image you want to test:
+#        docker pull 020125249763.dkr.ecr.us-west-2.amazonaws.com/tdi-regression-tests-ai-agents/okta_one:latest
+#   3. Run the SAME default entrypoint ArgoCD's post-sync hook runs (no args →
+#      bot_tests/<suite>/run_argo_pipeline_tests.py; exits non-zero on failure
+#      so a promotion can gate on it). Mount reports out and AWS creds in:
+#        docker run --rm \
+#          -e TEST_ENV=uat \
+#          -v "$(pwd)/reports:/app/reports" \
+#          -v "$HOME/.aws:/root/.aws:ro" \
+#          020125249763.dkr.ecr.us-west-2.amazonaws.com/tdi-regression-tests-ai-agents/okta_one:latest
+#      Ad-hoc pytest instead of the gate: append a path, e.g.
+#        …/okta_one:latest bot_tests/okta_one/smoke/ -v -s
+#      Different runner without rebuilding: add `-e RUN_SCRIPT=<path.py>`.
+#
+# ArgoCD parity: the post-sync/deployment hook pulls this exact image+tag and
+# runs it with no args, so a green local `docker run …` (above) reproduces what
+# the hook will do at deploy time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bot_suite:
+        description: 'Which bot_tests suite to build an image for'
+        required: true
+        default: 'okta_one'
+        type: choice
+        options:
+          - okta_one
+          - external_cs
+          - okta_one_udp
+          - okta_one_studio
+      image_tag:
+        description: 'Image tag to apply (e.g. latest, v1.2.3, staging)'
+        required: false
+        default: 'latest'
+        type: string
+
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  # One ECR namespace for the repo, one child image per bot_tests suite, e.g.
+  #   tdi-regression-tests-ai-agents/okta_one
+  #   tdi-regression-tests-ai-agents/external_cs
+  # The namespace prefix is CONFIGURE-ME (rename to your team's repo); the suite
+  # segment comes from the bot_suite input. (env: vars can't reference each
+  # other, so the prefix is spelled out inline rather than composed from a var.)
+  BOT_SUITE: ${{ github.event.inputs.bot_suite }}
+  ECR_REPOSITORY: tdi-regression-tests-ai-agents/${{ github.event.inputs.bot_suite }}
+  ECR_REGISTRY: 020125249763.dkr.ecr.us-west-2.amazonaws.com
+  IMAGE_TAG: ${{ github.event.inputs.image_tag || 'latest' }}
+  SLACK_CHANNEL_ID: C0AAVB1PG03   # CONFIGURE-ME: your team's Slack channel ID. Default #tdi-devprod-cicd-alerts (C0AAVB1PG03)
+
+
+permissions:
+  id-token: write
+  contents: read
+
+
+jobs:
+  build-verify-push:
+    name: Build & Push to ECR
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # Fail fast if the chosen suite isn't actually in this repo — otherwise we
+      # would publish an image whose entrypoint points at a missing runner
+      # script. (external_cs, for instance, is a valid option but only lands
+      # here once its suite is migrated in.)
+      - name: Validate bot suite exists
+        run: |
+          if [ "${BOT_SUITE}" = "okta_one_studio" ]; then
+            test -f studio-playwright/Dockerfile
+            test -f studio-playwright/package-lock.json
+            echo "✅ Standalone Studio TypeScript project is present"
+            exit 0
+          fi
+          if [ ! -d "bot_tests/${BOT_SUITE}" ]; then
+            echo "❌ bot_tests/${BOT_SUITE}/ not found in this repo."
+            echo "   Available suites: $(ls -d bot_tests/*/ | xargs -n1 basename | grep -v '^common$' | paste -sd', ' -)"
+            exit 1
+          fi
+          if [ ! -f "bot_tests/${BOT_SUITE}/run_argo_pipeline_tests.py" ]; then
+            echo "❌ bot_tests/${BOT_SUITE}/run_argo_pipeline_tests.py not found —"
+            echo "   the image entrypoint's default (ArgoCD gate) would break."
+            exit 1
+          fi
+          echo "✅ Suite '${BOT_SUITE}' present with a runner script"
+
+      - name: Set image metadata
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short_sha=${SHORT_SHA}" >> $GITHUB_OUTPUT
+          echo "Bot suite: ${BOT_SUITE}"
+          echo "ECR repository: ${ECR_REPOSITORY}"
+          echo "Image tag: ${IMAGE_TAG}"
+
+      # Installed early so Slack failure notification works even if build/push fails
+      - name: Set up Python
+        if: env.BOT_SUITE != 'okta_one_studio'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # JFrog CLI authenticates to the internal Artifactory PyPI index via GitHub
+      # OIDC (same pattern as tdi-sdet-ia's locust-deploy.yml). Needs id-token: write.
+      - name: Set up JFrog CLI
+        if: env.BOT_SUITE != 'okta_one_studio'
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: https://artifactory.atko.biz
+        with:
+          oidc-provider-name: github-atko-bt
+          oidc-audience: https://artifactory.atko.biz
+          disable-auto-build-publish: true
+
+      # requirements.txt resolves tdi-ai-testing from Artifactory, which covers
+      # the slack_notify tool used by the notification steps below.
+      - name: Install dependencies (for slack_notify)
+        if: env.BOT_SUITE != 'okta_one_studio'
+        run: |
+          jf pipc --repo-resolve=python
+          jf pip install -r requirements.txt
+
+      # The `docker build` runs in an isolated context — the runner's JFrog auth
+      # (jf pipc above) does NOT reach pip inside the build. So we derive the
+      # authenticated Artifactory PyPI index URL here (token embedded via OIDC)
+      # and hand it to the build as a BuildKit secret. A secret mount is exposed
+      # only to the RUN step that needs it and is NEVER written to an image
+      # layer, so the token does not ship in the published ECR image.
+      - name: Prepare JFrog PyPI index secret for the build
+        if: env.BOT_SUITE != 'okta_one_studio'
+        run: |
+          # `jf config export` emits the active server config (incl. the OIDC
+          # access token) as base64-encoded JSON. Pull the token + URL out of it.
+          CONF_JSON="$(jf config export | base64 -d)"
+          JF_URL="$(echo "$CONF_JSON"   | python3 -c 'import sys,json;print(json.load(sys.stdin)["url"].rstrip("/"))')"
+          JF_TOKEN="$(echo "$CONF_JSON" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')"
+          # The pip index username can't be a literal like "token" — a JFrog
+          # access token authenticates as the identity in its own JWT `sub`
+          # claim, and the username pip sends must be that subject's last path
+          # segment (this is what `jf` does internally). Using the wrong
+          # username yields a 401 even with a valid token. Decode the JWT
+          # payload (middle segment, base64url) and take sub's final component.
+          JF_USER="$(JF_TOKEN="$JF_TOKEN" python3 -c 'import base64,json,os; p=os.environ["JF_TOKEN"].split(".")[1]; p+="="*(-len(p)%4); print(json.loads(base64.urlsafe_b64decode(p)).get("sub","").rsplit("/",1)[-1])')"
+          if [ -z "$JF_USER" ]; then
+            echo "❌ Could not derive username from access token 'sub' claim"; exit 1
+          fi
+          # Credentials in the userinfo; resolves the same 'python' repo jf pipc
+          # uses. pip reads this via PIP_EXTRA_INDEX_URL in-build.
+          INDEX_URL="https://${JF_USER}:${JF_TOKEN}@${JF_URL#https://}/artifactory/api/pypi/python/simple"
+          # Write to a file (not $GITHUB_ENV/echo) so it never lands in logs.
+          printf '%s' "$INDEX_URL" > /tmp/jfrog_pip_index.url
+          echo "✅ JFrog index secret prepared for user '${JF_USER}' (token redacted)"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # IMAGE_TAG/ECR_REPOSITORY/BOT_SUITE are referenced as plain shell vars
+      # ($VAR), not as ${{ env.VAR }} — a raw ${{ }} expression in a run: block
+      # is spliced into the script as text before the shell ever sees it, so a
+      # crafted image_tag input (a workflow_dispatch value, fully attacker-
+      # controlled) could inject shell syntax and execute on the runner.
+      # Referencing the already-exported env var as "$VAR" is safe: its
+      # value is data to the shell, never re-parsed as source. (bot_suite is a
+      # constrained `choice` input, but we treat it the same way for safety.)
+      - name: Build Docker image
+        env:
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          BUILD_ARGS=(--platform linux/arm64)
+          if [ "${BOT_SUITE}" = "okta_one_studio" ]; then
+            BUILD_ARGS+=(--file studio-playwright/Dockerfile)
+          else
+            BUILD_ARGS+=(--build-arg "BOT_SUITE=${BOT_SUITE}")
+            BUILD_ARGS+=(--secret id=jfrog_pip_index,src=/tmp/jfrog_pip_index.url)
+          fi
+          docker buildx build \
+            "${BUILD_ARGS[@]}" \
+            --cache-from type=gha \
+            --cache-to   type=gha,mode=max \
+            --load \
+            -t "${ECR_REPOSITORY}:${IMAGE_TAG}" \
+            -t "${ECR_REPOSITORY}:${SHORT_SHA}" \
+            .
+          echo "✅ Docker build complete for suite '${BOT_SUITE}'"
+
+      - name: Scrub JFrog index secret
+        if: always()
+        run: rm -f /tmp/jfrog_pip_index.url
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "✅ AWS CLI already installed"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+          fi
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      # ECR does not auto-create repositories on push — a push to a missing repo
+      # fails with "repository does not exist". Create it on first run so a new
+      # team/repo works out of the box. Idempotent: describe first, only create
+      # if absent. Image tags are mutable (MUTABLE) and scan-on-push is enabled.
+      - name: Ensure ECR repository exists
+        run: |
+          if aws ecr describe-repositories \
+              --repository-names "${ECR_REPOSITORY}" \
+              --region "${AWS_REGION}" \
+              --profile "${AWS_PROFILE}" >/dev/null 2>&1; then
+            echo "✅ ECR repository '${ECR_REPOSITORY}' already exists"
+          else
+            echo "ℹ️  ECR repository '${ECR_REPOSITORY}' not found — creating it"
+            aws ecr create-repository \
+              --repository-name "${ECR_REPOSITORY}" \
+              --region "${AWS_REGION}" \
+              --profile "${AWS_PROFILE}" \
+              --image-tag-mutability MUTABLE \
+              --image-scanning-configuration scanOnPush=true
+            echo "✅ Created ECR repository '${ECR_REPOSITORY}'"
+          fi
+
+      - name: Authenticate to ECR
+        run: |
+          aws ecr get-login-password \
+            --region "${AWS_REGION}" \
+            --profile "${AWS_PROFILE}" \
+          | docker login \
+            --username AWS \
+            --password-stdin \
+            "${ECR_REGISTRY}"
+
+      - name: Tag and push images
+        env:
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          FULL_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}"
+
+          docker tag "${ECR_REPOSITORY}:${IMAGE_TAG}" "${FULL_IMAGE}:${IMAGE_TAG}"
+          docker tag "${ECR_REPOSITORY}:${IMAGE_TAG}" "${FULL_IMAGE}:${SHORT_SHA}"
+
+          docker push "${FULL_IMAGE}:${IMAGE_TAG}"
+          docker push "${FULL_IMAGE}:${SHORT_SHA}"
+
+          echo "✅ Pushed ${FULL_IMAGE}:${IMAGE_TAG} and :${SHORT_SHA}"
+
+      - name: GitHub Step Summary
+        env:
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          {
+            echo "## ECR Image Published"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Bot suite | \`${BOT_SUITE}\` |"
+            echo "| Image URI | \`${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}\` |"
+            echo "| Tags applied | \`${IMAGE_TAG}\`, \`${SHORT_SHA}\` |"
+            echo "| Git SHA | \`${GITHUB_SHA}\` |"
+            echo "| Branch | \`${GITHUB_REF_NAME}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Slack — success notification
+        if: ${{ success() && env.SLACK_CHANNEL_ID != '' && env.BOT_SUITE != 'okta_one_studio' }}
+        run: |
+          FULL_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message ":greentick: ECR image published: ${FULL_IMAGE}:${IMAGE_TAG} | ${RUN_URL}" \
+            || true
+        continue-on-error: true
+
+      - name: Slack — failure notification
+        if: ${{ failure() && env.SLACK_CHANNEL_ID != '' && env.BOT_SUITE != 'okta_one_studio' }}
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message ":error: ECR image push failed for ${ECR_REPOSITORY}:${IMAGE_TAG} | ${RUN_URL}" \
+            || true
+        continue-on-error: true

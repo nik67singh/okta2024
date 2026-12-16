@@ -1,0 +1,26 @@
+apiVersion: v2
+name: ai-agent
+description: Generic LangGraph/AI agent deployment (namespace, deployment, service, HPA, ExternalSecret, Istio). Consumed by app repos via wrapper chart or Terraform helm_release.
+type: application
+# Version history:
+#   1.0.5 — keep postgres-proxy-refresher CPU limit at 200m (1.0.4 over-bumped it)
+#   1.0.4 — pgbouncer sidecar CPU limit 200m → 500m (CPUThrottlingHigh)
+#   1.0.3 — appconfig-agent PREFETCH_LIST (was PRELOAD_CONFIGURATIONS)
+#   1.0.2 — AppConfig Agent image tag 2.0 → 2.x (2.0 missing on ECR Public)
+#   1.0.1 — serviceAccountName (DPE-629)
+# Bump rather than republish: helm ECR is immutable; AppSets read versions from
+# `_CHART_VERSIONS` in appset-plugin/main.py.
+version: 1.0.5
+appVersion: "1.0.0"
+keywords:
+  - ai-agent
+  - langgraph
+maintainers: []
+# Shared AppConfig Agent sidecar library (DPE-447). Vendored at package time
+# via `helm dependency build` (see scripts/publish-helm-charts.sh). Rendered
+# only when appconfig.enabled=true.
+dependencies:
+  - name: appconfig-agent
+    version: "1.0.2"
+    repository: "file://../appconfig-agent"
+    condition: appconfig.enabled

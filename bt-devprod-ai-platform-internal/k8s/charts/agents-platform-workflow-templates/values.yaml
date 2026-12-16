@@ -1,0 +1,226 @@
+---
+# =============================================================================
+# agents-platform-workflow-templates — chart values
+# =============================================================================
+# All image registries, image refs, and platform-repo coordinates the three
+# ClusterWorkflowTemplates depend on. Templates reference these values
+# instead of inlining strings — registry/account rotation, version bumps,
+# and the eventual main-branch cutover all become single-line values edits.
+# =============================================================================
+
+# PR-check ServiceAccount (I-000278). SA + RBAC land now; sensors and CWTs
+# still use argo-workflows-sa until SRE attaches
+# ai-platform-internal-argo-workflows-pr-tooling. Then set PR workflow
+# serviceAccountName to this value (do not change global CD SA).
+prServiceAccount: argo-workflows-pr-sa
+
+# argo-ci helper image. Used by every shell-based template step. Built and
+# published by the platform repo's own pipeline (out of scope for this chart).
+# Tooling-account ECR.
+argoCi:
+  # v1-<N>: adds the docker-shim binary at /usr/bin/docker (real CLI moved to
+  # /usr/local/bin/docker-real). Lets product `make ci` Makefiles call plain
+  # `docker build` and have it transparently routed through kaniko — no
+  # daemon required. Mirrors external's argo-ci shim setup.
+  image: 414348678967.dkr.ecr.us-west-2.amazonaws.com/argo-ci:v1-2
+
+# kaniko build executor — invoked from inside argo-ci via /usr/local/bin/kaniko
+# (baked into the argo-ci image). The standalone gcr.io/kaniko-project image
+# is no longer used directly; this entry remains for documentation.
+kaniko:
+  embeddedBinaryPath: /usr/local/bin/kaniko
+
+# Workload-account ECR registry endpoints. The setup template selects between
+# them based on the workflow's git ref.
+ecrRegistry:
+  # Dev + uat workload account (814562774165). Internal platform shares this
+  # account between dev + uat per CLAUDE.md.
+  nonprod: 814562774165.dkr.ecr.us-west-2.amazonaws.com
+  # Prod workload account (334360387253).
+  prod: 334360387253.dkr.ecr.us-west-2.amazonaws.com
+  # Tooling-account ECR — kaniko build cache lives here. Shared across products
+  # to maximise layer reuse during builds.
+  cache: 414348678967.dkr.ecr.us-west-2.amazonaws.com
+
+# Platform repo (versions.yaml lives here). The bump-platform-versions step
+# direct-commits a per-service tag bump back to this repo on the configured
+# branch.
+platformRepo:
+  # owner/name format used to construct the GitHub clone URL.
+  ownerRepo: atko-bt/bt-devprod-ai-platform-internal
+  # Branch to write versions.yaml bumps to. During the bootstrap phase
+  # (BTDSO-164048 epic) this is `feature/okta-one-bootstrap` per the repo's
+  # ArgoCD branch convention. Switch to `main` on bootstrap-branch merge —
+  # one values edit + chart re-publish.
+  branch: feature/okta-one-bootstrap
+
+# Common labels applied to every template.
+commonLabels:
+  app.kubernetes.io/part-of: ai-platform-internal
+  owner: tdi-devprod
+
+# Webhook target_url base — points at the Argo Workflows UI for click-through
+# from GitHub commit/PR checks. Hostname gated on SRE's ingress (BTI-1545
+# Asks 7+8). Until that lands, the link 404s but the status check itself
+# still works.
+workflowsUiBase: https://workflows.atko.ai
+
+# S3 artifacts bucket (logs, reports). Provisioned by SRE for tooling.
+# Used in Slack failure messages to point operators at the workflow's logs.
+artifactsBucket: ai-platform-internal-argo-artifacts-tooling
+
+# Slack notifications. Webhook routing is products-driven via
+# products.yaml `slack.webhookSlug` (defaults to product slug). The
+# slack-notify template's secretKeyRef.name resolves to
+# `<webhookSecretNamePrefix>-<slack-webhook-slug>` at workflow runtime.
+# Message text still uses workflow.parameters.product so shared-webhook
+# products get distinct deploy lines in the same channel.
+#
+# The materialized K8s Secrets are owned by the agents-platform-pipeline-secrets
+# chart (one ExternalSecret per unique webhook owner). That chart syncs each
+# owner's webhook URL from
+# `ai-platform-internal-tooling/slack/deploy-webhook-<webhookSlug>` in Secrets
+# Manager (SRE-provisioned per docs/sre-asks/argo-workflows-slack-deploy-webhook.md).
+#
+# The slack-notify template marks the secretKeyRef as `optional: true` plus a
+# runtime guard, so a product whose SM secret hasn't been created yet (or
+# which is opted out via products.yaml's `<entry>.slack.enabled: false`)
+# silently skips the Slack post — no pipeline failures.
+slack:
+  webhookSecretNamePrefix: argo-workflows-slack-deploy-webhook
+  webhookSecretKey: url
+
+# Postsync regression test runner — okta-one SDET suite (DPE-334 / DPE-665).
+# Mirrors external's agents-pipeline-deploy.yaml postsync-regression-test
+# (EKS Pod Identity, no DinD): the suite image runs directly as the step
+# container under the sdet-test-runner ServiceAccount, then assumes the SDET
+# account role for Secrets Manager / S3 access.
+postsync:
+  # SDET publishes to 020125249763.dkr.ecr.us-west-2.amazonaws.com/
+  # tdi-regression-tests-ai-agents/okta_one:latest. Runtime pull stays in
+  # tooling ECR (414348678967) — SDET's registry has no cross-account pull
+  # policy, so kubelet on the tooling cluster cannot pull 020125249763
+  # directly. Mirror via versions.yaml + scripts/sync-images.sh
+  # (`make sync-images-tooling ONLY=tdi-regression-tests-okta-one`).
+  image: 414348678967.dkr.ecr.us-west-2.amazonaws.com/tdi-regression-tests-ai-agents/okta_one:latest
+  # Per-env environment-variable name fed to the test runner.
+  envVarName: TEST_ENV
+  # SDET account role the sdet-test-runner Pod Identity role assumes for
+  # Secrets Manager (Okta_One_{DEV,UAT}_Credentials) + S3 report access.
+  # Created 2026-06-29 (mirrors ai-platform-external-sdet-test); see
+  # DPE-334 for the trust-policy follow-up once the tooling-side Pod
+  # Identity role (ai-platform-internal-sdet-test-runner) is provisioned.
+  testRoleArn: arn:aws:iam::020125249763:role/ai-platform-internal-sdet-test
+  # Secrets Manager secret name pattern, per Vi Dao (DPE-334 comment): differs
+  # from external's `External_CS_${TEST_ENV}_Credentials` — okta-one's secrets
+  # are named Okta_One_DEV_Credentials / Okta_One_UAT_Credentials.
+  secretNamePrefix: Okta_One
+  # Entry point inside the okta_one suite image, per DPE-334 / DPE-665.
+  entrypoint: bot_tests/okta_one/run_argo_pipeline_tests.py
+
+# ArgoCD sub-instance namespace pattern. wait-for-{sync,migrations,rollout}
+# templates derive ArgoCD ns from env via this prefix.
+argocd:
+  subInstanceNamespacePrefix: argocd-
+
+# Tooling-cluster scheduling — every step targets the platform NodePool
+# the tooling cluster runs ArgoCD/Workflows/Events on (see CLAUDE.md +
+# k8s/base/karpenter from SRE).
+scheduling:
+  nodeSelector:
+    workload-type: ci
+  tolerations:
+    - key: ci
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+
+# Volume backing for the workspace PVC. EFS is required for ReadWriteMany —
+# the same workspace mounts onto multiple parallel pods (build/push fan-out).
+workspaceVolume:
+  storageClass: efs-sc
+  storageRequest: 5Gi
+
+# npm-build-frontend cache PVC. Persistent across runs to avoid full
+# `npm ci` on every push.
+npmCachePvcName: npm-cache
+
+# Model cache artifacts — platform-level config for the deploy pipeline's
+# stage-model-caches step.
+#
+# This block ONLY owns where bundles live (which bucket, which region).
+# WHICH bundles a service needs (s3 keys, target directories) is per-product,
+# declared in each `cicd/ci.yaml` under `services[].modelCaches: { ... }`.
+# Adding a new langgraph product onboarded with different model deps =
+# add a `modelCaches:` block to its ci.yaml; no platform edit needed.
+#
+# The argo-workflows-sa Pod Identity role needs s3:GetObject on this bucket.
+# Tracked under: docs/sre-asks/argo-workflows-model-cache-s3-read.md
+# Until granted, the staging step fails with AccessDenied — expected.
+modelCaches:
+  # Tooling-account bucket. Provisioned manually 2026-06-08 (see SRE ask
+  # doc) and seeded with the two zips copied from
+  # tdi-ai-engineering-artifacts (the AI engineering team's bucket the
+  # GH Actions stopgap reads from). Once SRE imports it into Terraform,
+  # the manual provisioning becomes managed via tofu.
+  bucket: ai-platform-internal-artifacts
+  region: us-west-2
+
+# Path prefixes that must NEVER trigger a product code build/deploy or PR CI.
+# The push-router and pr-router drop any changed file under these prefixes
+# before deciding which products a push/PR touched.
+#   - config/feature-flags/ — AppConfig flag-config namespace (DPE-448); flag
+#     changes are promoted by the appconfig-flag-* workflow, not the code
+#     deploy pipeline, so a flag-only change must not rebuild/redeploy a
+#     product's image.
+#   - .github/ — stopgap GitHub Actions / repo automation. Not a product
+#     deploy surface. On shared repos (okta-one + okta-one-studio), a Studio
+#     PR that also touches `.github/workflows/*` must not fan out an empty
+#     root okta-one CD/CI run (root product_touched = any file outside
+#     siblingPaths).
+# Purely subtractive: real product code never lives under these prefixes, so
+# this can only remove over-fires, never suppress a legitimate deploy.
+deployIgnorePaths:
+  - config/feature-flags/
+  - .github/
+
+# AWS AppConfig feature-flag promotion (DPE-448). The appconfig-flag-promotion
+# ClusterWorkflowTemplate validates flag JSON from a product repo and
+# publishes + deploys it into AppConfig; appconfig-flag-router fans out per
+# changed (product, env). Env is derived from the changed file path
+# (config/feature-flags/<product>/<env>.json) — NOT the git ref.
+appconfig:
+  region: us-west-2
+  # Per-account AppConfig operator role the argo-workflows-sa Pod Identity role
+  # (ai-platform-internal-argo-workflows-tooling, tooling 414348678967) assumes
+  # cross-account to call AppConfig in the workload accounts. AppConfig lives in
+  # the workload accounts; the workflow role is in tooling → sts:AssumeRole.
+  # dev+uat share the nonprod account (814562774165); prod is 334360387253.
+  # Role names are SRE-owned (BTI-1770) — update here if SRE chooses different
+  # names. Until the roles exist, the assume-role step fails (expected; gated on
+  # the BTI-1770 CI-role grant).
+  operatorRoleArn:
+    nonprod: "arn:aws:iam::814562774165:role/platform-pipeline-appconfig-operator-nonprod"
+    prod: "arn:aws:iam::334360387253:role/platform-pipeline-appconfig-operator-prod"
+  # sts:ExternalId required by the operator-role trust policy (BTI-1770). Same
+  # string for nonprod + prod unless SRE splits them. Update if SRE assigns a
+  # different value (storybook precedent: okta-one-storybook-pipeline).
+  operatorRoleExternalId: platform-pipeline-appconfig-operator
+  # AppConfig deployment strategy per env (AWS-managed predefined strategies).
+  # All envs use AllAtOnce (instant) to start: feature flags are default-safe
+  # and revert in seconds, and a canary strategy ALONE only staggers rollout
+  # timing — it does NOT gate on health. To get a gradual rollout WITH
+  # automatic rollback later, switch uat/prod to a canary/linear strategy AND
+  # attach a CloudWatch alarm as an AppConfig Environment Monitor (SRE ask:
+  # AppConfig auto-rollback watches CloudWatch alarms only, not Prometheus/
+  # Grafana). Until then, AllAtOnce is the honest default.
+  deploymentStrategy:
+    dev: AppConfig.AllAtOnce
+    uat: AppConfig.AllAtOnce
+    prod: AppConfig.AllAtOnce
+  # get-deployment poll settings (seconds). AllAtOnce completes in seconds; the
+  # generous timeout is headroom that also covers a future switch to a ~20m
+  # canary strategy without needing a values change here.
+  poll:
+    intervalSeconds: 20
+    timeoutSeconds: 2400

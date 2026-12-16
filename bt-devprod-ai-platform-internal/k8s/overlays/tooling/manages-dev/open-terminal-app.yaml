@@ -1,0 +1,63 @@
+---
+# =============================================================================
+# Application: open-terminal (argocd-dev) — DPE-649 addon
+# =============================================================================
+# Tool server for OpenWebUI terminals/notebooks. Shares OPEN_TERMINAL_API_KEY
+# with the OpenWebUI terminal-bootstrap Job.
+#
+# Automated sync is on (prune + selfHeal), same as dest-dev LiteLLM. Prod uses
+# the same Application shape; auto-sync there waits on cutover.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: open-terminal
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/name: open-terminal
+    app.kubernetes.io/component: kustomize-addon
+    app.kubernetes.io/part-of: litellm-addon
+    environment: dev
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/dev/open-terminal
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: litellm
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+    # ESO admission webhook injects defaults onto spec.data[*].remoteRef;
+    # same block as dest-dev litellm-app.
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.data[].remoteRef.conversionStrategy
+        - .spec.data[].remoteRef.decodingStrategy
+        - .spec.data[].remoteRef.metadataPolicy
+        - .spec.data[].remoteRef.nullBytePolicy
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

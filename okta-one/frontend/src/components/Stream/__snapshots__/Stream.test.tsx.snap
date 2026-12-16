@@ -1,0 +1,27 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Stream should match snapshot with empty text 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-12twhuo"
+  >
+    <div
+      data-testid="markdown"
+    />
+  </div>
+</DocumentFragment>
+`;
+
+exports[`Stream should match snapshot with text 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-2h13zr"
+  >
+    <div
+      data-testid="markdown"
+    >
+      Hello, world!
+    </div>
+  </div>
+</DocumentFragment>
+`;

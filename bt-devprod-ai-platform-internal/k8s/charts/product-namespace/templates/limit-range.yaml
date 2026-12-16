@@ -1,0 +1,34 @@
+{{- /*
+LimitRange — one per product namespace. Default container resource
+requests/limits for pods that don't explicitly set their own. Catches
+misconfigured pods that would otherwise schedule unbounded.
+
+Defaults are env-agnostic (set in chart values.yaml). Per-env scaling caps
+live in ResourceQuota instead. Sync wave -2 (after namespace, before
+service-level resources).
+*/ -}}
+{{- range $product := .Values.products }}
+{{- $namespace := include "product-namespace.namespace" $product }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ $namespace }}-defaults
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "product-namespace.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: {{ $.Values.limitRange.default.cpu | quote }}
+        memory: {{ $.Values.limitRange.default.memory | quote }}
+      defaultRequest:
+        cpu: {{ $.Values.limitRange.defaultRequest.cpu | quote }}
+        memory: {{ $.Values.limitRange.defaultRequest.memory | quote }}
+      max:
+        cpu: {{ $.Values.limitRange.max.cpu | quote }}
+        memory: {{ $.Values.limitRange.max.memory | quote }}
+{{- end }}

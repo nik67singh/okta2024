@@ -1,0 +1,8 @@
+# The axe runner image (Dockerfile.axe-runner): the scan and the queue, no Reflex.
+# Pins match requirements.txt where they overlap.
+boto3==1.35.49
+httpx==0.28.1
+SQLAlchemy==2.0.54
+psycopg[binary]==3.2.13
+playwright==1.64.0
+axe-playwright-python==0.1.7

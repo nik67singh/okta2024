@@ -1,0 +1,13 @@
+{{- if .Values.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "mcp-server.namespace" . }}
+  labels:
+    {{- include "mcp-server.labels" . | nindent 4 }}
+    istio-injection: enabled
+    # Cross-namespace NetworkPolicies select platform-agent namespaces via this label.
+    agents-platform: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: '-3'
+{{- end }}

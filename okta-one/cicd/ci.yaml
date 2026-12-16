@@ -1,0 +1,881 @@
+# =============================================================================
+# CI/CD Service Manifest — okta-one
+# =============================================================================
+# This file is the contract between okta-one and the bt-devprod-ai-platform-internal
+# CI/CD pipeline. Add a service here — the pipeline and platform pick it up
+# automatically.
+#
+# Adding a new service:
+#   1. Add an entry under `services` with the required fields below.
+#   2. Create the Dockerfile at <path>/Dockerfile.
+#   3. Make sure the platform's products.yaml entry for okta-one points at
+#      this repo (it does — `repo: atko-bt/okta-one` with slug `okta-one`).
+#   4. Make sure the SRE-side ECR repo `okta-one/<service>` and cache
+#      `okta-one/<service>-cache` exist (BTI-1545 Ask 2).
+#
+# Service types:
+#   service          — Docker image built, pushed to ECR, deployed via ArgoCD
+#                      + Argo Rollouts. The default for everything in this
+#                      repo, including the LangGraph agent (it self-hosts
+#                      the LangGraph runtime in-cluster).
+#   job              — Docker image built, pushed; run as a one-shot job (e.g.
+#                      DB migrations).
+#   frontend         — DEPRECATED legacy "frontend deployed elsewhere" type
+#                      from the external repo (where frontend was an SPA on
+#                      S3+CloudFront). okta-one's Next.js frontend is a normal
+#                      `service` running in K8s — use type=service +
+#                      helmChart=next-app instead.
+#
+# Inferred from `name` (no need to specify):
+#   ECR path     okta-one/<name>            (e.g. "api"  → "okta-one/api")
+#   ArgoCD app   okta-one-<name>            (e.g. "api"  → "okta-one-api")
+#   path         <name>                     (omit when source dir matches name)
+#
+# Required fields (all types):
+#   name        Service identifier. Drives ECR path, ArgoCD app name, K8s
+#               labels. kebab-case, lowercase.
+#   type        service | job
+#
+# Optional fields (service only):
+#   path        Source directory (relative to repo root). Defaults to `name`.
+#               Only specify when the directory name differs from the service
+#               name (e.g. agent → backend/agent).
+#   target      Dockerfile build stage for multi-stage builds (e.g. "base").
+#   context     Kaniko build context. "repo" (default) or "dir".
+#                 repo: context = repo root; Dockerfile = <path>/Dockerfile.
+#                       Use when the Dockerfile COPYs files from outside its
+#                       own directory (e.g. shared `libs/`).
+#                 dir:  context = <path>/; Dockerfile = Dockerfile.
+#                       Use when the Dockerfile expects to be built from
+#                       inside its own directory (e.g. frontend's
+#                       `COPY . .` against npm workspaces' frontend/).
+#               Default `repo` works for api + agent (both COPY libs/...).
+#               Pipeline auto-flips to `dir` only when a dep_file (e.g.
+#               pyproject.toml) is unique to the service dir; the heuristic
+#               is conservative — when in doubt, set explicitly.
+#   buildContextPath  Optional kaniko build-context override for sub-product
+#               monorepos (products.yaml `path:` != repo root). Path relative
+#               to the product root (e.g. `Studio/`). `"."` sets context to
+#               that root while `path` stays nested for change detection
+#               (e.g. web at `apps/web` but Dockerfile COPYs `yarn.lock`
+#               from the workspace root). NOT equivalent to `context: repo`
+#               (okta-one repo root) or `context: dir` (service dir).
+#               Implemented in bt-devprod-ai-platform-internal
+#               agents-pipeline-deploy.yaml / agents-pipeline-pr.yaml setup.
+#   secretsEnvFromSm  When true, the platform chart ExternalSecret bulk-loads
+#               every JSON key from AWS_SECRET_NAME into pod env via envFrom
+#               (appset-plugin → ai-agent / next-app). Default false — okta-one
+#               api/agent read SM at boot themselves; sub-products like Studio
+#               use os.getenv/process.env and need this instead.
+#   serverCommand  Main-container command when `connections: [db]` is set.
+#               The chart's wait-for-pgbouncer wrapper execs this, replacing
+#               the Dockerfile CMD. Required for db-only services whose image
+#               is not the LangGraph runtime default.
+#   helmChart   Helm chart name. Defaults to "ai-agent". Available:
+#                 ai-agent     — generic FastAPI / Python services + the
+#                                self-hosted LangGraph runtime
+#                 next-app     — Next.js apps (BTDSO-164054)
+#   port        Container port. Defaults to 8000.
+#   ingress     true = expose publicly at <subdomain>.<envDomain>.
+#               envDomain by env: dev.atko.ai, uat.atko.ai, atko.ai (apex).
+#               Omit for internal-only mesh services.
+#   subdomain   Hostname prefix for the public ingress. Defaults to the
+#               product's primary publicSubdomain from products.yaml. Only
+#               override when the public URL should differ from the product's
+#               default hostname.
+#   env         Static environment variables — values identical across all
+#               environments. CI/CD automatically injects standard vars
+#               (AWS_REGION, etc.).
+#   envOverrides Per-environment env var overrides merged on top of env.
+#               Keyed by environment name (dev, uat, prod). Each map merges
+#               on top of env. Use for values that differ per environment
+#               (e.g. resource IDs created by Terraform, env-specific URLs).
+#               May also nest a `buildArgs:` map (per-env build-time args
+#               applied on top of the top-level `buildArgs`).
+#   buildArgs   Build-time args threaded through `kaniko --build-arg KEY=VALUE`
+#               on the deploy pipeline's build + push runs. Supported by
+#               agents-pipeline-deploy.yaml (Pass 22 in the platform repo)
+#               and agents-pipeline-pr.yaml. Required for Next.js
+#               `NEXT_PUBLIC_*` values and any other build-time-baked vars.
+#               Per-env override goes under `envOverrides.<env>.buildArgs`.
+#               The matching `ARG NAME` declaration MUST exist in the
+#               service's Dockerfile (in the build stage) for kaniko's flag
+#               to take effect.
+#   artifactoryNpm  When true (YAML bool only), platform CI writes a scoped
+#               .npmrc into the build context before `npm ci` so the image
+#               can pull `@okta-tdi-eng/*` from Artifactory. Omit on
+#               Python/Go images. Dockerfile must COPY .npmrc before npm ci
+#               and rm it after so a token is not in a layer.
+#   connections Managed platform resources this service needs. CI/CD wires
+#               them automatically. Supported values:
+#                 db          Aurora Serverless via PgBouncer (DATABASE_URL).
+#                 langgraph   LangGraph persistence — RDS for the
+#                             checkpoint store (DATABASE_URI via RDS
+#                             IAM-token init container) + Redis for
+#                             streaming + optional pgbouncer sidecar.
+#               Both also force resourceProfile=heavy and enable Istio
+#               peerAuthentication on the rendered mesh service. Same
+#               wiring as external's `backend` service in
+#               ai-agents-external/cicd/ci.yaml.
+#   modelCaches Vendor model bundles to pre-populate kaniko's build context
+#               BEFORE this service's docker build runs. Used by services
+#               whose Dockerfile bakes model files into the runtime image
+#               (e.g. fastembed sentence-transformer, spaCy NLP model)
+#               since the cache directories are gitignored and not present
+#               in a fresh checkout. Only services with `connections:
+#               [langgraph]` are eligible — non-langgraph services skip
+#               this step. Map keyed by cache name; each entry is:
+#                 s3Key   Object key relative to the platform's model-
+#                         cache S3 bucket (set platform-side in
+#                         agents-platform-workflow-templates/values.yaml's
+#                         `modelCaches.bucket`). Required.
+#                 dir     Target directory under the service's path
+#                         (e.g. `backend/agent/<dir>/`). Defaults to
+#                         `<key>_cache` matching the conventional
+#                         Dockerfile layout (`fastembed` →
+#                         `fastembed_cache/`). Only override when the
+#                         Dockerfile expects a non-conventional name.
+#               Bumping a model version: push the new bundle to S3 first,
+#               then update the s3Key here — next deploy picks it up. The
+#               platform repo and SRE don't need to be in the loop after
+#               the initial bucket grant. See platform's
+#               docs/sre-asks/argo-workflows-model-cache-s3-read.md and
+#               agents-pipeline-deploy.yaml's `stage-model-caches` step.
+#   compute     Service-level compute settings. Controls HPA replica counts
+#               and optional Karpenter instance-family nodeSelector.
+#               All fields optional; unspecified fall back to platform
+#               defaults (set by products.yaml `nodePool` field).
+#                 minReplicas   HPA minimum replicas (default: 1)
+#                 maxReplicas   HPA maximum replicas (default: 10)
+#                 instance      karpenter.k8s.aws/instance-family
+#                               nodeSelector (e.g. "m7g"). Omit to let the
+#                               NodePool's allowed families apply.
+#                 overrides     Per-environment overrides. Unspecified
+#                               fields inherit top-level.
+#                 minQueueReplicas / maxQueueReplicas
+#                               Dedicated LangGraph queue-worker tier (DPE-629).
+#                               Both default to 0 = disabled, which is zero
+#                               behaviour change; maxQueueReplicas defaults to
+#                               minQueueReplicas when omitted. Base value or
+#                               per-env `overrides`, same as minReplicas.
+#                               Requires `langgraph` in `connections`.
+#
+#                               KEEP THESE UNDER `overrides.<env>`, NOT AT THE
+#                               `compute` BASE. A base value applies to EVERY
+#                               env that doesn't override it, so putting it
+#                               there switches uat and prod onto a queue tier
+#                               in the same deploy — and because the handover
+#                               is atomic (see below), those envs stop
+#                               executing runs inline at the same moment. Each
+#                               env needs its floor sized against its own
+#                               N_JOBS_PER_WORKER and DB connection budget
+#                               before it is enabled.
+#
+#                               Setting minQueueReplicas > 0 for an env makes
+#                               the platform's appset-plugin synthesize a
+#                               companion `<product>-<service>-queue` ArgoCD
+#                               Application automatically. Nothing else is
+#                               declared here: no second service entry, no
+#                               second Dockerfile, no second ECR repo. It runs
+#                               the SAME image with the same DB, Redis, Secrets
+#                               Manager and IAM wiring, differing only in the
+#                               command (the base image's queue entrypoint) and
+#                               its own replica range.
+#
+#                               In the same deploy, this service's own
+#                               N_JOBS_PER_WORKER is forced to "0" for that env
+#                               so it stops claiming runs and serves HTTP only.
+#                               THE HANDOVER IS ATOMIC — there is no state where
+#                               both tiers execute runs. Size the queue floor to
+#                               REPLACE this service's run capacity, not to
+#                               supplement it: replicas × N_JOBS_PER_WORKER is
+#                               the tier's concurrent-run capacity, and a floor
+#                               that is too low is an immediate throughput cut
+#                               on cutover, not a graceful degradation.
+#   rollout     Per-service Argo Rollouts canary steps. Omit to use
+#               platform defaults:
+#                 dev:  setWeight:100, instant promotion
+#                 uat:  25% → 2h pause → 50% → 2h pause
+#                 prod: 10% → 24h → 25% → 24h → 50% → 24h
+#               Optional fields:
+#                 steps       Base canary steps applied to all envs (unless
+#                             overridden).
+#                 overrides   Per-environment step overrides.
+#
+# =============================================================================
+
+# Note: `Studio/` is intentionally NOT listed below. It's the upstream
+# LangChain "Open Agent Platform" turbo monorepo (its own apps/web +
+# apps/api with separate Postgres/Kendra/OpenFGA dependencies) — a
+# parallel exploratory product, not part of okta-one's launch surface.
+# If/when Studio is brought onto the platform pipeline, it will most
+# likely be a separate `products.yaml` slug with its own `cicd/ci.yaml`,
+# not additional services bolted onto okta-one.
+
+# Start PR image builds as soon as setup finishes, alongside `make ci`.
+# after-ci (omit the key) waits until tests succeed. A failing test still
+# fails the check. An image build that has already started is not cancelled.
+imageValidate: parallel
+
+services:
+  # ---------------------------------------------------------------------------
+  # api — FastAPI backend (Python 3.12)
+  # ---------------------------------------------------------------------------
+  # Reachable two ways:
+  #   1. Public hostname `api.one.<env>.atko.ai` — direct access for Swagger
+  #      (/docs), OpenAPI (/openapi.json), and programmatic clients hitting
+  #      /api/v1/*. Driven by `ingress: true` + `subdomain: api.one` +
+  #      `ingressPassthrough: true` below.
+  #   2. In-cluster from the Next.js frontend at one.<env>.atko.ai — in
+  #      production via Next.js route handlers under frontend/src/app/api/*
+  #      that fetch this backend server-side over API_INTERNAL_URL (browser
+  #      traffic never reaches the cluster network); in dev via
+  #      frontend/next.config.ts rewrites for /api/v1/* (the rewrites block
+  #      is gated on `isDev` and returns [] in production, so prod
+  #      exclusively uses the route-handler path).
+  - name: api
+    type: service
+    helmChart: ai-agent
+    port: 8000
+    # ingressPassthrough: true tells the platform's ai-agent chart to use
+    # its catch-all VirtualService mode (no /api/ prefix match, no rewrite)
+    # — every path on api.one.<env>.atko.ai forwards to the FastAPI pod
+    # unchanged. Without this flag the chart's default frontend-proxy mode
+    # (legacy) would 404 anything not under /api/.
+    ingress: true
+    subdomain: api.one
+    ingressPassthrough: true
+    #
+    # Secret loading: the api boots from a single AWS Secrets Manager
+    # entry pointed at by the AWS_SECRET_NAME env var (set per env below).
+    # `api/src/app/core/secrets.py` reads it on first
+    # `get_settings()` call and injects each JSON key into os.environ
+    # BEFORE pydantic-settings constructs Settings. The shape of that
+    # secret (which keys it contains, which Pydantic field each one feeds)
+    # is owned by the api — the platform doesn't need to know. The secret must
+    # contain independent SESSION_SECRET (cookie signing) and TOKEN_SECRET
+    # (a Fernet key for token encryption) values.
+    #
+    # The platform's job: ensure AWS_SECRET_NAME points at a real
+    # Secrets Manager path AND the api's pod has IAM permission to
+    # `secretsmanager:GetSecretValue` on that ARN (Pod Identity
+    # Association on the rendered ServiceAccount).
+    #
+    # Env vars set here:
+    #   - LOG_LEVEL, ENVIRONMENT, DEBUG, CORS_ORIGINS, FRONTEND_URL,
+    #     OKTA_REDIRECT_URI, OKTA_REDIRECT_CLI_URI, LANGGRAPH_API_URL — non-secret runtime config
+    #     that varies per env.
+    #   - AWS_SECRET_NAME — the SM pointer; everything sensitive lives
+    #     inside the value at that path, fetched at startup.
+    #
+    # LANGSMITH_ENDPOINT / LANGSMITH_AUTH_ENDPOINT / LANGSMITH_PROJECT are
+    # platform-injected via the ai-agent Helm chart's `langsmithEndpoint`,
+    # `langsmithAuthEndpoint`, and `langsmithProject` values — set by each
+    # env's services-appset.yaml in bt-devprod-ai-platform-internal. Do
+    # NOT set them here.
+    env:
+      LOG_LEVEL: INFO
+    envOverrides:
+      # Settings.environment is `Literal["development","staging","production"]`
+      # — the api crashes at startup with a Pydantic ValidationError if
+      # ENVIRONMENT is set to anything else. Use the literal values, not
+      # dev/uat/prod.
+      #
+      # CORS_ORIGINS uses pydantic-settings JSON-array parsing — a JSON
+      # string of an array. validate_required_for_auth() blocks "*" with
+      # credentials and any non-HTTPS origin in non-dev.
+      # COOKIE_DOMAIN: parent domain the session cookie is scoped to. Set to
+      # `one.<env>.atko.ai` so the cookie issued at the frontend host
+      # (`one.<env>.atko.ai`) also reaches the api at `api.one.<env>.atko.ai`
+      # (sibling subdomain — without this, the browser doesn't send the
+      # cookie cross-host and the api re-initiates OAuth even for an
+      # authenticated user). Read by api/src/app/core/config.py's
+      # `cookie_domain` Setting and passed to `response.set_cookie(domain=...)`
+      # in api/src/app/services/session.py.
+      dev:
+        ENVIRONMENT: development
+        DEBUG: "true"
+        CORS_ORIGINS: '["https://one.dev.atko.ai","https://api.one.dev.atko.ai"]'
+        FRONTEND_URL: "https://one.dev.atko.ai"
+        OKTA_REDIRECT_URI: "https://one.dev.atko.ai/api/auth/callback"
+        OKTA_REDIRECT_CLI_URI: "http://localhost:8765/api/auth/callback"
+        COOKIE_DOMAIN: "one.dev.atko.ai"
+        LANGGRAPH_API_URL: "http://okta-one-agent.okta-one.svc.cluster.local:8000"
+        AWS_SECRET_NAME: "ai-platform-internal/dev/okta-one/api"
+        # OKTA_AGENT_PRIVATE_JWK must be added to the API Secrets Manager JSON.
+        AGENT_DELEGATION_ENABLED: "true"
+        OKTA_AGENT_CLIENT_ID: "wlp12xditxkf8GWIi1d8"
+        OKTA_AGENT_REDIRECT_URI: "https://one.dev.atko.ai/api/auth/callback"
+        OKTA_AGENT_CUSTOM_AS_ISSUER: "https://ooo-ai.oktapreview.com/oauth2/aus12tezmukuENKJC1d8"
+        OKTA_AGENT_CATEGORIES: '{"IT Support":{"resource":"https://ooo-ai.oktapreview.com/oktaone/itsupport","scope":"oktaone.itsupport.access"},"People":{"resource":"https://ooo-ai.oktapreview.com/oktaone/people","scope":"oktaone.people.access"},"General Info":{"resource":"https://ooo-ai.oktapreview.com/oktaone/general-info","scope":"oktaone.generalinfo.access"},"Finance":{"resource":"https://ooo-ai.oktapreview.com/oktaone/finance","scope":"oktaone.finance.access"},"Legal":{"resource":"https://ooo-ai.oktapreview.com/oktaone/legal","scope":"oktaone.legal.access"},"Marketing":{"resource":"https://ooo-ai.oktapreview.com/oktaone/marketing","scope":"oktaone.marketing.access"}}'
+        CONNECTOR_STS_VIA_AGENT: "true"
+        # Experimental agent login (/api/v1/auth/agent/*), used by
+        # Studio's "Connect Okta One Agents". Setting the callback URI turns it
+        # on; it must also be a sign-in redirect URI on the Dex agent app in Okta.
+        AGENT_AUTH_REDIRECT_URI: "https://api.one.dev.atko.ai/api/v1/auth/agent/callback"
+        AGENT_AUTH_CLIENTS: '{"studio-web":{"origins":["https://studio.one.dev.atko.ai"]}}'
+        # Master switch for the Slack surface. SLACK_BOT_TOKEN and
+        # SLACK_APP_TOKEN are credentials — API Secrets Manager JSON, not here.
+        SLACK_ENABLED: "true"
+        # Dex MCP server with XAA; MCP_XAA_CLIENT_IDS is the "[DEV] Dex XAA Test Gateway" agent.
+        MCP_ENABLED: "true"
+        MCP_PUBLIC_BASE_URL: "https://api.one.dev.atko.ai"
+        MCP_OAUTH_SCOPE: "dex:ask"
+        MCP_XAA_ENABLED: "true"
+        MCP_XAA_ISSUER: "https://ooo-ai.oktapreview.com/oauth2/aus12tezmukuENKJC1d8"
+        MCP_XAA_AUDIENCE: "https://api.one.dev.atko.ai/mcp"
+        MCP_XAA_CLIENT_IDS: "wlp12g1h08nuiNVRu1d8"
+        MCP_XAA_DELEGATION_ENABLED: "true"
+        MCP_AGENT_TOKEN_AUDIENCE: "https://one.dev.atko.ai"
+      uat:
+        ENVIRONMENT: staging
+        CORS_ORIGINS: '["https://one.uat.atko.ai","https://api.one.uat.atko.ai"]'
+        FRONTEND_URL: "https://one.uat.atko.ai"
+        OKTA_REDIRECT_URI: "https://one.uat.atko.ai/api/auth/callback"
+        OKTA_REDIRECT_CLI_URI: "http://localhost:8765/api/auth/callback"
+        COOKIE_DOMAIN: "one.uat.atko.ai"
+        LANGGRAPH_API_URL: "http://okta-one-agent.okta-one.svc.cluster.local:8000"
+        AWS_SECRET_NAME: "ai-platform-internal/uat/okta-one/api"
+        AGENT_DELEGATION_ENABLED: "true"
+        OKTA_AGENT_CLIENT_ID: "wlp135gh9qzJCSPDL1d8"
+        OKTA_AGENT_REDIRECT_URI: "https://one.uat.atko.ai/api/auth/callback"
+        OKTA_AGENT_CUSTOM_AS_ISSUER: "https://ooo-ai.oktapreview.com/oauth2/aus135i0a862f0GEc1d8"
+        OKTA_AGENT_CATEGORIES: '{"IT Support":{"resource":"https://ooo-ai.oktapreview.com/oktaone/uat/itsupport","scope":"oktaone.itsupport.access"},"People":{"resource":"https://ooo-ai.oktapreview.com/oktaone/uat/people","scope":"oktaone.people.access"},"General Info":{"resource":"https://ooo-ai.oktapreview.com/oktaone/uat/general-info","scope":"oktaone.generalinfo.access"},"Finance":{"resource":"https://ooo-ai.oktapreview.com/oktaone/uat/finance","scope":"oktaone.finance.access"},"Legal":{"resource":"https://ooo-ai.oktapreview.com/oktaone/uat/legal","scope":"oktaone.legal.access"}}'
+        # Explicit, so a change to the code default cannot enable Slack here.
+        SLACK_ENABLED: "false"
+        CONNECTOR_STS_VIA_AGENT: "true"
+        # Experimental agent login, as on dev. The callback URI must also be a
+        # sign-in redirect URI on the uat Dex agent app in Okta.
+        AGENT_AUTH_REDIRECT_URI: "https://api.one.uat.atko.ai/api/v1/auth/agent/callback"
+        AGENT_AUTH_CLIENTS: '{"studio-web":{"origins":["https://studio.one.uat.atko.ai"]}}'
+      prod:
+        ENVIRONMENT: production
+        CORS_ORIGINS: '["https://one.atko.ai","https://api.one.atko.ai"]'
+        FRONTEND_URL: "https://one.atko.ai"
+        OKTA_REDIRECT_URI: "https://one.atko.ai/api/auth/callback"
+        OKTA_REDIRECT_CLI_URI: "http://localhost:8765/api/auth/callback"
+        COOKIE_DOMAIN: "one.atko.ai"
+        LANGGRAPH_API_URL: "http://okta-one-agent.okta-one.svc.cluster.local:8000"
+        AWS_SECRET_NAME: "ai-platform-internal/prod/okta-one/api"
+        AGENT_DELEGATION_ENABLED: "false"
+        SLACK_ENABLED: "true"
+    # `connections: [db]` enables the platform's pgbouncer sidecar with
+    # IAM-auth token refresh in this api pod, pointing at the middleware
+    # logical DB on the okta-one Aurora cluster (resolved via products.yaml's
+    # `additionalDatabases.middleware` block — same cluster as agent, just
+    # a different IAM user/db). The chart wires DATABASE_URI=
+    # postgresql://middleware:localauth@localhost:5432/middleware?sslmode=disable
+    # into this container's env at startup; psycopg connects to the local
+    # pgbouncer which handles IAM token rotation every 9 minutes.
+    #
+    # `db` is the lighter-weight alternative to `langgraph`: same chart-
+    # level pgbouncer + DATABASE_URI wiring, but WITHOUT the LangGraph
+    # runtime baggage (LangSmith tracing, OIDC env vars, /ok liveness probe,
+    # langgraph_api.server default command). The api service doesn't trace
+    # to LangSmith and uses /healthz, so this is the right shape.
+    #
+    # `database: middleware` selects which logical DB the chart's pgbouncer
+    # targets — see bt-devprod-ai-platform-internal/products.yaml's
+    # okta-one entry's `additionalDatabases.middleware` block.
+    #
+    # `serverCommand` is REQUIRED when `connections: [db]` is set: the
+    # chart's main-container args block wraps with wait-for-pgbouncer +
+    # `exec ${serverCommand}`, replacing the Dockerfile CMD. Mirror the
+    # api Dockerfile's `CMD ["python", "-m", "uvicorn", "app.main:app",
+    # "--host", "0.0.0.0", "--port", "8000"]`.
+    connections: [db]
+    database: middleware
+    serverCommand: "python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    # Floor at 2 replicas in every env so Argo Rollouts canary has a stable
+    # pod separate from the canary, and PDBs (chart default
+    # maxUnavailable: 1) don't block Karpenter node rotation against a
+    # single-replica deployment.
+    #
+    # uat/prod are capped by Slack, not load: each replica holds one Socket
+    # Mode connection and Slack allows 10 per app token. A canary rollout runs
+    # old and new pods together and can briefly exceed that; a refused pod
+    # retries until a slot frees (api/src/app/services/slack_socket.py).
+    compute:
+      minReplicas: 2
+      maxReplicas: 5
+      overrides:
+        uat:
+          minReplicas: 6
+          maxReplicas: 10
+        prod:
+          minReplicas: 6
+          maxReplicas: 10
+
+  # ---------------------------------------------------------------------------
+  # frontend — Next.js 20 (App Router)
+  # ---------------------------------------------------------------------------
+  # Public-facing entry point at one.<env>.atko.ai (apex one.atko.ai in prod).
+  # Built via Next.js standalone output; runs `node server.js` on port 3000.
+  # In production, /api/* requests are served by Next.js route handlers under
+  # frontend/src/app/api/* (auth, recents, thread, langgraph/threads, login),
+  # which proxy server-side to the api backend via API_INTERNAL_URL — so the
+  # SPA + API appear under one hostname without exposing the backend.
+  - name: frontend
+    type: service
+    helmChart: next-app           # BTDSO-164054 chart in bt-devprod-ai-platform-internal
+    port: 3000
+    ingress: true
+    # Pull `@okta-tdi-eng/*` (revenue-ai revai) from Artifactory during npm ci.
+    # Platform writes .npmrc; this Dockerfile COPYs it. Storybook follows the
+    # same flag.
+    artifactoryNpm: true
+    # context defaults to `repo` (no override needed). frontend/Dockerfile
+    # is the npm-workspaces multi-stage variant — it copies the root
+    # package.json + package-lock.json and runs `npm run build
+    # --workspace=frontend`, so it MUST be built from the repo root.
+    # Same default as api + agent.
+    # subdomain not set → inherits products.yaml publicSubdomain[0] = "one"
+    # → final hostnames: one.dev.atko.ai, one.uat.atko.ai, one.atko.ai
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_ENV: production
+    # API_INTERNAL_URL is read at server start by next.config.ts (dev
+    # rewrites) and route handlers (prod proxies); NOT inlined into the
+    # client bundle, so it's safe as a runtime env var. Per-env override
+    # even though the values are identical: each cluster's DNS scope is
+    # independent (`okta-one-api.okta-one.svc.cluster.local` in the dev
+    # cluster resolves to dev's pod; same string in prod resolves to
+    # prod's pod — they share the namestring, not the resolution).
+    # Hostname pattern is `<release-name>.<namespace>.svc.cluster.local:<port>`.
+    # The release-name `okta-one-api` is what `services-appset.yaml`
+    # passes as chart values.name (= `<product-slug>-<service-name>`),
+    # and the port comes from this file's api entry above.
+    #
+    # NEXT_PUBLIC_* vars are inlined into the client bundle at build time
+    # — they MUST go through `buildArgs:` below, NOT `env:`/`envOverrides:`.
+    # Without per-env NEXT_PUBLIC_BASE_URL, frontend/src/lib/publicUrl.ts
+    # falls back to localhost:3000 and breaks server-side OIDC redirects
+    # (login, OAuth callback, logout) in non-dev clusters. The matching
+    # `ARG NEXT_PUBLIC_BASE_URL` lives in frontend/Dockerfile's builder
+    # stage — kaniko's --build-arg only takes effect when the ARG is
+    # declared.
+    # COOKIE_DOMAIN must mirror the api's value so the frontend's logout flow
+    # can clear the same domain-scoped cookie the api issued. Without this,
+    # the frontend's clearSessionCookie / cookieStore.delete only emit a
+    # host-only Set-Cookie clear that doesn't match the domain-scoped cookie,
+    # leaving a stale cookie in the browser → middleware sees it → /login
+    # redirects to / → / has no auth → /login again → infinite loop. Read by
+    # frontend/src/app/api/auth/logout/route.ts and frontend/src/app/actions.ts.
+    envOverrides:
+      dev:
+        API_INTERNAL_URL: "http://okta-one-api.okta-one.svc.cluster.local:8000"
+        COOKIE_DOMAIN: "one.dev.atko.ai"
+        buildArgs:
+          NEXT_PUBLIC_BASE_URL: "https://one.dev.atko.ai"
+          NEXT_PUBLIC_SLACK_APP_ID: "A0C1WL5HPRS"
+      uat:
+        API_INTERNAL_URL: "http://okta-one-api.okta-one.svc.cluster.local:8000"
+        COOKIE_DOMAIN: "one.uat.atko.ai"
+        buildArgs:
+          NEXT_PUBLIC_BASE_URL: "https://one.uat.atko.ai"
+          NEXT_PUBLIC_SLACK_APP_ID: "A0C1WL5HPRS" # TODO: confirm uat Slack app ID
+      prod:
+        API_INTERNAL_URL: "http://okta-one-api.okta-one.svc.cluster.local:8000"
+        COOKIE_DOMAIN: "one.atko.ai"
+        buildArgs:
+          NEXT_PUBLIC_BASE_URL: "https://one.atko.ai"
+          NEXT_PUBLIC_SLACK_APP_ID: "A0CC2NZ9EMR"
+    connections: []
+    # Floor at 2 replicas in every env. Same rationale as api + agent —
+    # Argo Rollouts canary needs ≥1 stable pod separate from the canary,
+    # and the chart's default PDB (maxUnavailable: 1) needs ≥2 replicas
+    # to permit rolling updates and Karpenter node drains.
+    compute:
+      minReplicas: 2
+      maxReplicas: 5
+      overrides:
+        prod:
+          minReplicas: 2
+          maxReplicas: 10
+
+  # ---------------------------------------------------------------------------
+  # agent — self-hosted LangGraph runtime (Python 3.12)
+  # ---------------------------------------------------------------------------
+  # Standard ECR-build + EKS-deploy via ArgoCD + Argo Rollouts, same as the
+  # api. The Dockerfile entrypoint is `langgraph up --host 0.0.0.0 --port
+  # 8000`, which serves the graph defined in
+  # `backend/agent/langgraph.json` (graph: okta-one-orchestrator at
+  # ./graph.py:compiled_graph). The api reaches it in-cluster via
+  # `okta-one-agent.okta-one.svc.cluster.local:8000`; no public ingress.
+  #
+  # Runtime env (DB_*, LANGSMITH_API_KEY, OKTA_*, AUDIENCE/ISSUER/JWKS_URI,
+  # GUARDRAIL_*, ROUTER_*) is documented in backend/agent/env.sample. As
+  # with the api, the boot pattern is a single AWS_SECRET_NAME pointer to
+  - name: agent
+    type: service
+    path: backend/agent
+    helmChart: ai-agent
+    port: 8000
+    secretsEnvFromSm: true
+    # No ingress — internal mesh-only; called by the api over the cluster
+    # service network.
+    #
+    # `connections` mirrors external's `backend` service (the canonical
+    # self-hosted LangGraph runtime pattern in `ai-agents-external/cicd/
+    # ci.yaml`). Both connections opt the platform into wiring the
+    # corresponding managed resources via the ai-agent chart:
+    #   db         Aurora Serverless via PgBouncer (DATABASE_URL)
+    #   langgraph  LangGraph persistence — RDS for checkpoint store
+    #              (DATABASE_URI via RDS IAM-token init container),
+    #              Redis URI for streaming, optional pgbouncer sidecar.
+    # Gated on SRE provisioning the LangGraph RDS + Redis for okta-one
+    # (BTI-1545 follow-up — internal-platform `db` / `langgraph` are
+    # RESERVED but not yet provisioned per
+    # bt-devprod-ai-platform-internal/CLAUDE.md). Until those land, the
+    # chart will still render `langgraph.enabled: true` but pods will
+    # fail to start without `rdsHost` set in the AppSet valuesObject.
+    connections:
+      - db
+      - langgraph
+
+    # Vendor model bundles baked into the agent image at build time. The
+    # platform deploy pipeline's `stage-model-caches` step (in
+    # bt-devprod-ai-platform-internal/k8s/charts/agents-platform-workflow-
+    # templates/templates/agents-pipeline-deploy.yaml) downloads these from
+    # `s3://<modelCaches.bucket>/<s3Key>` and unzips into
+    # `<service.path>/<dir>/`. Kaniko's COPY directives in
+    # backend/agent/Dockerfile then pick them up.
+    #
+    # `dir` defaults to `<key>_cache` (so `fastembed` → `fastembed_cache/`,
+    # matching the conventional Dockerfile path). Override only when the
+    # Dockerfile expects a non-conventional layout.
+    #
+    # When the agent team upgrades a model version, push the new bundle to
+    # S3 first, then bump the s3Key here — the next deploy picks it up
+    # automatically. SRE doesn't need to be in the loop.
+    modelCaches:
+      fastembed:
+        s3Key: fastembed.zip
+      spacy:
+        # Versioned key — bump alongside any spaCy model upgrade.
+        s3Key: spacy/en_core_web_md-3.8.0.zip
+
+    env:
+      LOG_LEVEL: INFO
+      SERVICE_NAME: okta-one-agent
+      IDGW_BASE_URL: "http://okta-one-api.okta-one.svc.cluster.local:8000"
+      # LLM calls stream via Bedrock ConverseStream, so this is a PER-CHUNK
+      # (time-to-next-token) read timeout, not a whole-response budget. A short
+      # value kills a stalled stream fast; standard retries (max_attempts=3)
+      # recover transient connect / time-to-first-token failures on a fresh
+      # connection. Stays well below the API proxy stream read timeout (300s).
+      LLM_TIMEOUT: "20"
+      # LangGraph concurrent run slots per pod. Unset → image default (can
+      # over-admit into RAM and OOM). Keep paired with heavy-profile memory
+      # (platform AppSet 4Gi/6Gi) and HPA maxReplicas: total slots ≈
+      # maxReplicas × N_JOBS_PER_WORKER. Raise only after a memory-stable soak.
+      N_JOBS_PER_WORKER: "15"
+    envOverrides:
+      dev:
+        # Lower concurrency in dev — smaller Aurora ceiling (2 ACU) and less
+        # need for soak-parity density than UAT/prod.
+        N_JOBS_PER_WORKER: "5"
+        AWS_SECRET_NAME: "ai-platform-internal/dev/okta-one/agent"
+        LITELLM_BASE_URL: "https://llm.atko.ai"
+        LITELLM_TRIP_DISABLED: "true"
+        ATKO_USER_EMAIL: "okta-one-dev"
+        DEFAULT_MODEL: claude-sonnet-5-5
+        ENVIRONMENT: dev
+        GUARDRAIL_IDENTIFIER: arn:aws:bedrock:us-west-2:814562774165:guardrail/3gn6ystli0oz
+        GUARDRAIL_VERSION: "9"
+        REASONER_FULL_SKILL_SELECTION: "false"
+        ROUTER_MODEL: nova-lite
+        TONE_MODEL: claude-haiku-5-5
+        TONE_PROMPT_NAME: okta-one-tone-prompt
+        TOPIC_DETECTION_MODEL: nova-micro
+        SUMMARIZE_MODEL: nova-lite
+        ROUTER_ENABLE_TOPIC_ROUTING: "true"
+        ROUTER_TOPIC_MIN_SIMILARITY: "0.5"
+        ROUTER_UTTERANCE_MIN_SIMILARITY: "0.70"
+        ROUTER_TOPIC_FAST_PATH_CONFIDENCE: "0.7"
+        ENABLE_INTENT_FAST_PATH: "true"
+        ENABLE_REASONER_ASK_USER: "true"
+        FOLLOWUP_MODEL: claude-haiku-5-5
+        LANGGRAPH_POSTGRES_POOL_MAX_SIZE: "30"
+        BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS: "600"
+        LLM_TIMEOUT: "60"
+        AGENT_DELEGATION_ENABLED: "true"
+        SSRF_ALLOWLISTED_HOST_PORTS: "internal-enhanced-kendra-mcp-alb-245729311.us-west-2.elb.amazonaws.com:80,udp-rag-retrieval.udp-rag.svc.cluster.local:8080"
+        # Agent token that the api mints for an MCP caller (XAA).
+        MCP_AGENT_TOKEN_ISSUER: "https://ooo-ai.oktapreview.com/oauth2/aus12tezmukuENKJC1d8"
+        MCP_AGENT_TOKEN_AUDIENCE: "https://one.dev.atko.ai"
+        MCP_AGENT_TOKEN_CLIENT_IDS: "wlp12xditxkf8GWIi1d8"
+        MCP_AGENT_TOKEN_SCOPE: "oktaone.agent.access"
+      uat:
+        AWS_SECRET_NAME: "ai-platform-internal/uat/okta-one/agent"
+        LITELLM_BASE_URL: "https://llm.atko.ai"
+        ATKO_USER_EMAIL: "okta-one-uat"
+        DEFAULT_MODEL: claude-sonnet-5-5
+        ENVIRONMENT: uat
+        GUARDRAIL_IDENTIFIER: arn:aws:bedrock:us-west-2:814562774165:guardrail/u4crwixuyqqi
+        GUARDRAIL_VERSION: "8"
+        REASONER_FULL_SKILL_SELECTION: "false"
+        ROUTER_MODEL: nova-lite
+        TONE_MODEL: claude-haiku-5-5
+        TONE_PROMPT_NAME: okta-one-tone-prompt
+        TOPIC_DETECTION_MODEL: nova-micro
+        ROUTER_ENABLE_TOPIC_ROUTING: "true"
+        ROUTER_TOPIC_MIN_SIMILARITY: "0.5"
+        ROUTER_UTTERANCE_MIN_SIMILARITY: "0.70"
+        ROUTER_TOPIC_FAST_PATH_CONFIDENCE: "0.7"
+        ENABLE_INTENT_FAST_PATH: "true"
+        ENABLE_REASONER_ASK_USER: "true"
+        FOLLOWUP_MODEL: claude-haiku-5-5
+        LANGGRAPH_POSTGRES_POOL_MAX_SIZE: "30"
+        BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS: "600"
+        LLM_TIMEOUT: "60"
+        AGENT_DELEGATION_ENABLED: "true"
+        SSRF_ALLOWLISTED_HOST_PORTS: "mcp.okta-one-dev.atko.ai:80,udp-rag-retrieval.udp-rag.svc.cluster.local:8080,internal-dev-rag-eks-alb-2058113783.us-west-2.elb.amazonaws.com:80"
+      prod:
+        ENVIRONMENT: prod
+        AWS_SECRET_NAME: "ai-platform-internal/prod/okta-one/agent"
+        LITELLM_ENABLED: "false"
+        LITELLM_BASE_URL: "https://llm.atko.ai"
+        DEFAULT_MODEL: claude-sonnet-4-6
+        REASONER_FULL_SKILL_SELECTION: "false"
+        ROUTER_MODEL: nova-lite
+        TONE_MODEL: claude-haiku-5-5
+        TONE_PROMPT_NAME: okta-one-tone-prompt
+        TOPIC_DETECTION_MODEL: nova-micro
+        ROUTER_ENABLE_TOPIC_ROUTING: "true"
+        ROUTER_TOPIC_MIN_SIMILARITY: "0.5"
+        ROUTER_UTTERANCE_MIN_SIMILARITY: "0.70"
+        ROUTER_TOPIC_FAST_PATH_CONFIDENCE: "0.7"
+        ENABLE_INTENT_FAST_PATH: "true"
+        ENABLE_REASONER_ASK_USER: "true"
+        GUARDRAIL_IDENTIFIER: arn:aws:bedrock:us-west-2:334360387253:guardrail/mublmkbk049p
+        GUARDRAIL_VERSION: "7"
+        FOLLOWUP_MODEL: claude-haiku-5-5
+        LANGGRAPH_POSTGRES_POOL_MAX_SIZE: "30"
+        BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS: "600"
+        LLM_TIMEOUT: "60"
+        AGENT_DELEGATION_ENABLED: "false"
+        SSRF_ALLOWLISTED_HOST_PORTS: "internal-okta-mcp-alb-prod-868138830.us-west-2.elb.amazonaws.com:80,udp-rag-retrieval.udp-rag.svc.cluster.local:8080"
+    # Agent floors at 2 replicas in every env. Two reasons:
+    #   1. Argo Rollouts canary needs a stable pod separate from the
+    #      canary — with replicas=1, the canary IS the only pod at 0%
+    #      weight and the rollout fails to converge.
+    #   2. PDBs (chart default maxUnavailable: 1) plus replicas=1 mean a
+    #      Karpenter node rotation can't drain — operator has to bypass.
+    # Both reasons still hold on dev with the queue tier enabled, so the floor
+    # stays at 2 there even though those pods now serve HTTP only.
+    #
+    # Slot math: maxReplicas × N_JOBS_PER_WORKER = concurrent run capacity —
+    # but read it against the tier that actually EXECUTES runs. In every env
+    # below the queue tier executes and this service is capped at 0 slots
+    # (N_JOBS_PER_WORKER forced to "0" by the plugin), so the maxReplicas
+    # numbers below are HTTP-serving capacity only, not run capacity. Raise
+    # N_JOBS only after a memory-stable soak.
+    compute:
+      minReplicas: 2
+      maxReplicas: 5
+      overrides:
+        dev:
+          minReplicas: 2
+          # Ceiling cut 10 → 4 alongside enabling the queue tier below. These
+          # pods no longer execute runs, so they no longer need run-shaped
+          # headroom; 4 is ample for dev's internal HTTP traffic from `api`.
+          #
+          # This halves the DB connection cost of adding a second tier, but it
+          # does NOT make it flat — be explicit about that. Every pod carries
+          # its own PgBouncer at the platform chart's defaultPoolSize: 25
+          # server-side connections, so on dev:
+          #             pods        Aurora server connections
+          #   before    2 – 10      50 – 250
+          #   after     4 – 14      100 – 350     (floor 2×, ceiling +40%)
+          # Leaving this at 10 would have meant 100 – 500 instead. Watch
+          # Aurora `DatabaseConnections` on okta-one-dev after cutover; if it
+          # runs hot, cut maxQueueReplicas before raising the ACU ceiling —
+          # 50 concurrent runs is dev's design point, not a target to exceed.
+          maxReplicas: 4
+          # Dedicated queue-worker tier (DPE-629). 2 × N_JOBS_PER_WORKER 5 = 10
+          # concurrent runs at the floor, 10 × 5 = 50 at the ceiling — the same
+          # 10–50 this service itself provided before the handover (min 2 / max
+          # 10 at N_JOBS 5), so cutover is capacity-neutral by construction.
+          # Floor is 2, not 1, for the same rollout + PDB reasons as above.
+          minQueueReplicas: 2
+          maxQueueReplicas: 10
+        uat:
+          minReplicas: 10
+          # Ceiling cut 50 → 20 alongside enabling the queue tier below, same
+          # rationale as dev: these pods stop executing runs, so they only
+          # need headroom for internal HTTP traffic from `api`.
+          #
+          # Connection-cost table, same shape as dev's (25 PgBouncer
+          # server-side connections per pod, both tiers combined):
+          #             pods        Aurora server connections
+          #   before    10 – 50     250 – 1250
+          #   after     20 – 70     500 – 1750    (floor 2×, ceiling +40%)
+          # Watch Aurora `DatabaseConnections` on okta-one-uat after cutover;
+          # cut maxQueueReplicas before raising the ACU ceiling if it runs hot.
+          maxReplicas: 20
+          # Dedicated queue-worker tier (DPE-629). 10 × N_JOBS_PER_WORKER 15 =
+          # 150 concurrent runs at the floor, 50 × 15 = 750 at the ceiling —
+          # the same 150–750 this service itself provided before the handover
+          # (min 10 / max 50 at N_JOBS 15), so cutover is capacity-neutral by
+          # construction.
+          minQueueReplicas: 10
+          maxQueueReplicas: 50
+        prod:
+          minReplicas: 10
+          # Ceiling cut 50 → 20 alongside enabling the queue tier below, same
+          # rationale as dev/uat: these pods stop executing runs, so they
+          # only need headroom for internal HTTP traffic from `api`.
+          #
+          # Connection-cost table, same shape as uat's (25 PgBouncer
+          # server-side connections per pod, both tiers combined):
+          #             pods        Aurora server connections
+          #   before    10 – 50     250 – 1250
+          #   after     20 – 70     500 – 1750    (floor 2×, ceiling +40%)
+          # Watch Aurora `DatabaseConnections` on okta-one-prod after cutover;
+          # cut maxQueueReplicas before raising the ACU ceiling if it runs hot.
+          maxReplicas: 20
+          # Dedicated queue-worker tier (DPE-629). 10 × N_JOBS_PER_WORKER 15 =
+          # 150 concurrent runs at the floor, 50 × 15 = 750 at the ceiling —
+          # the same 150–750 this service itself provided before the handover
+          # (min 10 / max 50 at N_JOBS 15), so cutover is capacity-neutral by
+          # construction.
+          minQueueReplicas: 10
+          maxQueueReplicas: 50
+
+  # ---------------------------------------------------------------------------
+  # migrations — one-shot Alembic DB migrations (single image, multiple DBs)
+  # ---------------------------------------------------------------------------
+  # A SINGLE `type: job` entry now drives ALL of okta-one's DB migrations.
+  # The platform renders ONE ArgoCD Application (`okta-one-db-migrations`)
+  # whose migration-job chart runs one Job per element of `databases:` below.
+  # One image (`okta-one/migrations`, the default ECR for name `migrations`),
+  # one build, N Jobs.
+  #
+  # Each Job's DATABASE_URL is generated by the migration-job chart's IAM
+  # init container at Job-pod start (`rds:GenerateDbAuthToken` for that DB's
+  # user) — no static SM credentials. By default every Job runs under
+  # `okta-one-agent-sa` (products.yaml `langgraphServiceAccountName` /
+  # `{slug}-agent-sa`), whose Pod Identity grants `rds-db:connect`; a DB
+  # whose user is covered by a different PIA sets `serviceAccountName` on its
+  # products.yaml `databases.<key>` entry.
+  #
+  # All DBs are PEERS — each element names an explicit `database:` key that
+  # resolves against products.yaml's unified `databases:` map. There is no
+  # privileged "primary"; the runtime DB is just the one flagged
+  # `runtime: true` there.
+  #
+  # `databases:` element fields:
+  #   database  Key in products.yaml's `databases:` map. The platform runs
+  #             `alembic --name <key> upgrade head` against the [<key>]
+  #             section of db/alembic.ini, and uses that entry's
+  #             host/user/name for the DB target. Also the Job-name suffix
+  #             (Job = okta-one-db-migrations-<key>).
+  #   name      OPTIONAL. Overrides the Job-name suffix if you want it to
+  #             differ from the `database:` key (rarely needed).
+  #
+  # ONE db/ ROOT, MULTI-SECTION ALEMBIC PATTERN (single Dockerfile, single
+  # env.py, per-section version_locations):
+  # https://learningtotest.com/2021/06/17/managing-alembic-migrations-with-a-single-alembic-ini-env-py/
+  # db/alembic.ini carries [agent] (→ migrations/versions) and [middleware]
+  # (→ migrations/middleware); db/migrations/env.py is shared. Both DBs run
+  # via `alembic --name <key>` — there is no unnamed default section.
+  #
+  # PRE-DEPLOY SRE PREREQUISITES for the middleware DB (track via
+  # bt-devprod-ai-platform-internal/docs/sre-asks/okta-one-middleware-db-iam-auth.md):
+  #   - okta-one-AgentApp-{env} IAM role grants `rds-db:connect` on user
+  #     `middleware` (else the Job's IAM token mints but psql connect fails
+  #     with "PAM authentication failed for user middleware").
+  #   - middleware PostgreSQL role has `rds_iam` granted on the
+  #     okta-one-{env} Aurora cluster (same failure mode).
+  # If okta-one-agent-sa's PIA can't cover the middleware user, set
+  # `serviceAccountName: okta-one-middleware-sa` on products.yaml's
+  # databases.middleware entry and have SRE provision a new PIA.
+  - name: migrations
+    type: job
+    path: db
+    databases:
+      # agent DB (runtime DB) — `alembic --name agent upgrade head`.
+      - database: agent
+      # middleware DB — separate logical DB on the SAME Aurora cluster;
+      # `alembic --name middleware upgrade head`.
+      - database: middleware
+
+# Directories whose code is shared across multiple services.
+# Changes here trigger a rebuild of ALL services, not just one.
+sharedDirs:
+  - libs
+
+# =============================================================================
+# Ephemeral PR Storybook preview (Argo). Not a deployable service — the
+# appset-plugin only reads `services:`/`jobs:`, so this block is invisible
+# to it; storybook is driven entirely by the agents-pipeline-storybook
+# workflow in the platform repo (DPE-485/628).
+# When enabled: true, a per-PR nginx storybook image is built + deployed to
+# https://storybook-pr-{n}.dev.atko.ai on PR open/update and torn down on
+# close. Requires BTI-1955 (ECR repo, IAM role, DNS wildcard) to be
+# delivered first. Set enabled: false to pause previews (e.g. during a
+# frontend freeze) — the workflow then exits cleanly with no build/deploy.
+storybook:
+  enabled: true
+  watchPaths:
+    - frontend/
+  # Remaining fields are accepted by the platform contract but not yet
+  # consumed by agents-pipeline-storybook as of DPE-485/628 — the workflow
+  # currently hardcodes the equivalent platform-side defaults shown here.
+  # Uncomment once the platform workflow parses them (see PR #100 review).
+  # dockerfile: frontend/Dockerfile.storybook
+  # ecrRepo: okta-one/storybook-preview
+  # hostPattern: storybook-pr-{n}.dev.atko.ai
+  # resources:
+  #   requests: { cpu: 50m, memory: 64Mi }
+  #   limits:   { cpu: 100m, memory: 128Mi }
+
+# =============================================================================
+# Compute requirements for the okta-one Karpenter NodePool.
+#
+# Note: as of FY27 launch, okta-one runs on the shared `agents-platform`
+# NodePool (per products.yaml `nodePool` field in
+# bt-devprod-ai-platform-internal). The block below sets per-product
+# NodePool sizing IF a dedicated NodePool is later provisioned (tier:
+# dedicated). Until then, these values are advisory — the shared pool's
+# Karpenter EC2NodeClass dictates actual instance selection.
+#
+# Fields:
+#   instanceFamily  EC2 instance families that fit this workload profile.
+#                     m = memory-balanced  c = compute-optimized
+#                     r = memory-heavy     t = burstable (dev/test only)
+#
+#   capacityType    on-demand | spot
+#                     on-demand: required for long-running LLM API calls that
+#                                cannot tolerate mid-request spot interruption
+#                                (api during agent invocations).
+#                     spot:      safe for stateless services and low-traffic
+#                                tiers (dev/uat).
+#
+#   arch            arm64 | amd64
+#                     Must match the architecture the Dockerfiles are built for.
+#                     arm64 (Graviton) preferred: better price/performance.
+#                     okta-one Dockerfiles produce arm64 — verify before launch.
+#
+#   consolidation   WhenEmpty | WhenUnderutilized
+#                     WhenEmpty:         only reclaim nodes with no pods.
+#                     WhenUnderutilized: aggressively bin-pack (fine for
+#                                        stateless tiers).
+#
+#   overrides       Per-environment overrides. Unspecified fields inherit
+#                   top-level.
+# =============================================================================
+nodepool:
+  instanceFamily: [m7g, m8g]
+  capacityType: on-demand
+  arch: arm64
+  consolidation: WhenEmpty
+
+  overrides:
+    dev:
+      capacityType: spot
+      consolidation: WhenUnderutilized
+    uat:
+      capacityType: spot
+      consolidation: WhenUnderutilized

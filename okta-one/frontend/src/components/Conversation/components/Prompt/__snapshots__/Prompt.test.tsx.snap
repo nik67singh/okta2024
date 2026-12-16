@@ -1,0 +1,19 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Prompt should match snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-ebsjn2"
+  >
+    <div
+      class="MuiBox-root css-qvqbg5"
+    >
+      <div
+        data-testid="markdown"
+      >
+        What is the weather today?
+      </div>
+    </div>
+  </div>
+</DocumentFragment>
+`;

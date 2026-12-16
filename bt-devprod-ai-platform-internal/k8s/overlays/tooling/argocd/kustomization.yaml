@@ -1,0 +1,78 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# Tooling main-ArgoCD bootstrap manifests
+# =============================================================================
+# These Applications live in the `argocd` namespace on the tooling cluster
+# (main ArgoCD instance). They glue the platform together:
+#
+#   - root-app:               the App-of-apps. Syncs k8s/base/argocd/applications/
+#                              so installing root-app once → all base Apps follow.
+#   - manages-{dev,uat,prod}-app:
+#                              bridge into each argocd-{env} sub-instance namespace
+#                              by syncing k8s/overlays/tooling/manages-{env}/.
+#   - argocd-instance-{dev,uat,prod}:
+#                              wrap each sub-instance Helm release as an Application
+#                              so chart version bumps in those files become
+#                              GitOps-driven (no `helm upgrade --install` per env).
+#                              Mirrors external (litellm-infra-external/k8s/overlays/
+#                              tooling/argocd/argocd-instance-{env}.yaml).
+#
+# Bootstrap order:
+#   1. SRE provisions tooling EKS cluster + Karpenter + Istio + ESO + ALB
+#      (BTI-1545).
+#   2. Helm install argo-cd in `argocd` namespace (main ArgoCD).
+#      [TODO: this install isn't currently in the repo — follow-up to land
+#       k8s/base/argocd-main/values.yaml + a helm-versions.yaml entry, OR
+#       have SRE pre-seed.]
+#   3. Helm install argocd-dev + argocd-uat sub-instances (BTDSO-164050).
+#   4. kubectl apply -f k8s/overlays/tooling/argocd/root-app.yaml against
+#      the main ArgoCD → root-app reconciles, creates argo-workflows,
+#      argo-events, etc.
+#   5. kubectl apply -f k8s/overlays/tooling/argocd/manages-dev-app.yaml
+#      → bridges into argocd-dev sub-instance.
+#   6. Same for manages-uat-app and manages-prod-app.
+#   7. ONE-TIME ADOPTION of each sub-instance Helm release into GitOps:
+#        kubectl --context k-int-tooling apply \
+#          -f k8s/overlays/tooling/argocd/argocd-instance-dev.yaml
+#        kubectl --context k-int-tooling apply \
+#          -f k8s/overlays/tooling/argocd/argocd-instance-uat.yaml
+#        kubectl --context k-int-tooling apply \
+#          -f k8s/overlays/tooling/argocd/argocd-instance-prod.yaml
+#      ServerSideApply + RespectIgnoreDifferences let these adopt the
+#      already-installed Helm releases without churning the running pods.
+#   8. From here on: GitOps. Push to feature/okta-one-bootstrap →
+#      everything reconciles automatically (including chart bumps in the
+#      argocd-instance-* Applications).
+# =============================================================================
+resources:
+  - ../../../base/argocd/applications
+  - root-app.yaml
+  - manages-dev-app.yaml
+  - manages-uat-app.yaml
+  - manages-prod-app.yaml
+  - argocd-instance-dev.yaml
+  - argocd-instance-uat.yaml
+  - argocd-instance-prod.yaml
+  - github-app-secret.yaml
+
+patches:
+  # Redirect helm-addons root Application to sync from the tooling overlay
+  # so env-specific patches (ECR registries, deleted addons) are applied.
+  # Mirrors external: k8s/overlays/tooling/argocd/kustomization.yaml
+  - target:
+      kind: Application
+      name: helm-addons
+    patch: |-
+      - op: replace
+        path: /spec/source/path
+        value: k8s/overlays/tooling/helm-addons
+  - target:
+      kind: Application
+      name: argo-workflows-infra
+    patch: |-
+      - op: replace
+        path: /spec/source/path
+        value: k8s/overlays/tooling/argo-workflows

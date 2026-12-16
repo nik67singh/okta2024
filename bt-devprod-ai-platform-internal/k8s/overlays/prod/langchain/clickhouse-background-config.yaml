@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langsmith-clickhouse-background-config
+  namespace: langchain
+data:
+  background-pools.xml: |
+    <clickhouse>
+        <!-- Disable internal server memory limit so K8s memory limit is the
+             true hard limit. Without this, background merges stall under the
+             auto-calculated internal cap and LangSmith trace parts accumulate. -->
+        <max_server_memory_usage_to_ram_ratio>0</max_server_memory_usage_to_ram_ratio>
+        <background_pool_size>4</background_pool_size>
+        <background_merges_mutations_concurrency_ratio>1</background_merges_mutations_concurrency_ratio>
+        <merge_tree>
+            <number_of_free_entries_in_pool_to_execute_mutation>3</number_of_free_entries_in_pool_to_execute_mutation>
+            <number_of_free_entries_in_pool_to_lower_max_size_of_merge>3</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+            <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>3</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+        </merge_tree>
+    </clickhouse>

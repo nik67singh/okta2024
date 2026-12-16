@@ -1,0 +1,11 @@
+id,question,is_multi_turn,thread_group,turn,expected_keywords,should_not_contain,expect_clarification,description
+f1_low_01,I need help,no,,,,,yes,F1: Low confidence — should ask clarifying question,
+f1_low_02,Can you assist me with something?,no,,,,,yes,F1: Vague request — should ask clarifying question,
+f1_multi_01,"I'm relocating to Dublin and need to update my IT access and HR records",no,,,,,,F1: Multi-domain (IT + HR) — should address both,
+f1_correct_t1,How do I submit an expense report?,yes,f1_correct,1,,,,F1: First turn — expense question,
+f1_correct_t2,Actually this is an HR question about my relocation benefits,yes,f1_correct,2,"hr,relocation,benefits,pops",,,"F1: Correction — should re-route to Pops/HR, not Expensepert",
+f1_multi_02,"I need my signed separation agreement, COBRA benefits information, and the status of my pending expense reimbursement",no,,,,,F1: Multi-domain (HR + Benefits + Expenses) — should address all three areas,
+f1_multi_03,"I'm a new hire in Toronto and need onboarding details plus help setting up my VPN",no,,,,,F1: Multi-domain (HR onboarding + IT) — should address both,
+f1_correct_03_t1,How do I submit an expense report?,yes,f1_correct_03,1,,,,F1: First turn — expense question,
+f1_correct_03_t2,Actually I need to know about my 401k match,yes,f1_correct_03,2,"401k,match,pops",,,"F1: Correction — should re-route to Pops/HR, not Expensepert",
+f1_low_03,I have a question about my benefits,no,,,,yes,F1: Low confidence benefits query — should ask clarifying question about which benefit,

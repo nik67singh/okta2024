@@ -1,0 +1,56 @@
+# Local Development Dockerfile with AWS Secrets Manager
+# Everything self-contained - no external dependencies
+# Development image for Next.js web app (FastAPI runs in separate api service)
+# NOTE: Do not run a FastAPI server here alongside the docker-compose `api` service.
+
+FROM public.ecr.aws/docker/library/node:22.23.4-alpine AS base
+
+# Install dependencies needed for AWS CLI, development, and Python
+RUN apk add --no-cache \
+    curl \
+    jq \
+    bash \
+    aws-cli \
+    python3 \
+    py3-pip \
+    postgresql-client
+
+# Install dependencies only when needed
+FROM base AS deps
+RUN apk add --no-cache libc6-compat
+WORKDIR /app
+
+# Copy package files from web app
+COPY apps/web/package.json apps/web/package-lock.json* ./web/
+
+# Install Node.js dependencies
+WORKDIR /app/web
+#RUN npm install --legacy-peer-deps
+RUN corepack enable && yarn install
+
+# Development image with secrets fetching
+FROM base AS runner
+WORKDIR /app
+
+ENV NODE_ENV=development
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_PUBLIC_LANGSMITH_API_KEY="TBD"
+
+# Copy node_modules from deps stage
+COPY --from=deps /app/web/node_modules ./web/node_modules
+
+# Copy the web application source
+COPY apps/web/ ./web/
+
+# Create bypass middleware (disables auth check for local dev)
+RUN mkdir -p web/src && \
+    echo 'import { NextResponse } from "next/server";' > web/src/middleware.ts && \
+    echo 'export function middleware() { return NextResponse.next(); }' >> web/src/middleware.ts && \
+    echo 'export const config = { matcher: ["/api/:path*"] };' >> web/src/middleware.ts
+
+EXPOSE 3000
+
+WORKDIR /app/web
+
+# Run Next.js dev server
+CMD ["npx", "next", "dev", "--hostname", "0.0.0.0"]

@@ -1,0 +1,18 @@
+apiVersion: v2
+name: appconfig-agent
+description: >-
+  Shared Helm LIBRARY chart for the AWS AppConfig Agent sidecar. Exposes named
+  templates (sidecar container, emptyDir cache volume, NetworkPolicy egress rule)
+  that consuming charts include when appconfig.enabled=true. Defined ONCE and
+  imported by ai-agent, next-app (DPE-447), and cross-repo by rag-platform
+  (DPE-456) and mcp-service (DPE-458). Part of epic DPE-437.
+type: library
+version: 1.0.2
+# 1.0.2: PRELOAD_CONFIGURATIONS → PREFETCH_LIST (AWS documented EKS/ECS agent env var)
+# 1.0.1: AppConfig Agent image tag 2.0 → 2.x (2.0 does not exist on ECR Public)
+appVersion: "2.x"
+keywords:
+  - appconfig
+  - feature-flags
+  - sidecar
+maintainers: []

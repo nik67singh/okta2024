@@ -1,0 +1,336 @@
+name: Deploy Portal to ECS
+
+# Applies terraform/, builds the Reflex image (linux/amd64), pushes to ECR,
+# and rolls the ECS service. Modeled on tdi-sdet-ia's
+# .github/workflows/locust-deploy.yml, trimmed for a single static service —
+# no per-agent parameterization, no Slack notifications.
+#
+# terraform/main.tf's S3 backend needs bucket + key supplied at init time (see
+# terraform/state-bucket/README.md for how the bucket itself was created).
+# vpc_id / subnet IDs / cicd_role_arn are the same non-secret values already
+# committed to tdi-sdet-ia's Locust terraform.tfvars for this account — stored
+# here as repository variables rather than a committed tfvars file, since this
+# repo's terraform.tfvars is gitignored (see terraform/.gitignore).
+#
+# Bootstrap order (see terraform/README's "First ECS deployment" section):
+#   1. first_deploy=true  — terraform apply with desired_count=0. Creates the
+#      (still-empty) ECR repository among the other 17 resources. No image
+#      exists yet, so image build/push and the ECS rollout are skipped.
+#   2. first_deploy=false (default) — build + push the image to the
+#      now-existing repository BEFORE terraform ever plans desired_count=1.
+#      terraform/ecs.tf's aws_ecr_image guardrail reads the image at plan
+#      time (not apply time) once the ECR repo is already in state, so
+#      planning desired_count=1 against a tag that isn't pushed yet fails the
+#      plan outright — build/push has to come first, not after apply.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag to build, push, and apply (e.g. latest, or a commit SHA)'
+        required: false
+        default: 'latest'
+        type: string
+      skip_infra:
+        description: 'Skip terraform apply (only build + push + ECS force-new-deployment)'
+        required: false
+        default: false
+        type: boolean
+      first_deploy:
+        description: 'Bootstrap mode: apply with desired_count=0, skip build/push/rollout. Use before any image has been pushed.'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+  TF_STATE_BUCKET: tdi-portal-terraform-state
+  TF_STATE_KEY: tdi-test-automation-portal/terraform.tfstate
+  ECR_REPOSITORY_NAME: tdi-test-automation-portal
+  AXE_RUNNER_REPOSITORY_NAME: tdi-test-automation-portal-axe-runner
+  OIDC_PROVIDER_NAME: github-atko-bt
+  ARTIFACTORY_URL: https://artifactory.atko.biz
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to ECS
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install AWS CLI
+        # Not preinstalled on bt-arc-runner-set. Terraform's AWS provider calls
+        # AWS APIs through its own Go SDK and never shells out, so the earlier
+        # bootstrap-only runs (desired_count=0, no image build/push) never hit
+        # this gap — the aws CLI binary is only needed by this workflow's own
+        # `aws ecr`/`aws ecs` run: steps, all of which are already gated on
+        # first_deploy != true, so this install is gated the same way rather
+        # than running (and risking an apt/download failure) on every dispatch.
+        # Download/extract under RUNNER_TEMP, not the repo root — the Docker
+        # build below uses the repo root as its build context, and leaving
+        # awscliv2.zip/aws/ there would get copied into every image build.
+        # Matches tdi-sdet-ia/.github/workflows/locust-deploy.yml's install step.
+        if: inputs.first_deploy != true
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "$RUNNER_TEMP/awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq "$RUNNER_TEMP/awscliv2.zip" -d "$RUNNER_TEMP"
+            sudo "$RUNNER_TEMP/aws/install"
+            rm -rf "$RUNNER_TEMP/awscliv2.zip" "$RUNNER_TEMP/aws"
+            echo "AWS CLI installed: $(aws --version)"
+          fi
+
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: ${{ env.ARTIFACTORY_URL }}
+        with:
+          oidc-provider-name: ${{ env.OIDC_PROVIDER_NAME }}
+          oidc-audience: ${{ env.ARTIFACTORY_URL }}
+          disable-auto-build-publish: true
+
+      - name: Configure AWS credentials
+        # Route the secret through env: rather than inlining ${{ secrets.* }}
+        # directly into the script text. GitHub substitutes ${{ }} as raw text
+        # into the YAML before the shell ever sees it — any quotes, backticks,
+        # or $() in the multiline config content would then be re-parsed as
+        # shell syntax. Referencing it as $AWS_CONFIG_DATA instead treats the
+        # whole value as opaque data; printf (not echo) avoids further
+        # backslash-escape or leading-dash surprises in that content.
+        env:
+          AWS_CONFIG_DATA: ${{ secrets.aws_config_data }}
+        run: |
+          mkdir -p ~/.aws
+          printf '%s\n' "$AWS_CONFIG_DATA" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Set up QEMU
+        if: inputs.first_deploy != true
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        if: inputs.first_deploy != true
+        uses: docker/setup-buildx-action@v4
+
+      - name: Set image metadata
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Image tag: ${IMAGE_TAG}"
+
+      # --------------------------------------------------------------------
+      # 1. Docker — build & push to ECR, BEFORE terraform ever plans
+      #    desired_count=1. Skipped on first_deploy: the ECR repository
+      #    doesn't exist yet on that run, so there's nothing to push to —
+      #    terraform's bootstrap apply (step 2, desired_count=0) creates it.
+      #    Queries the repository URI directly from AWS rather than via
+      #    `terraform output`, since terraform hasn't run yet in this job on
+      #    a non-bootstrap dispatch — the repo already exists from a prior
+      #    first_deploy=true run, so this only fails if that step was skipped.
+      # --------------------------------------------------------------------
+      - name: Get ECR repository URI
+        if: inputs.first_deploy != true
+        id: ecr
+        run: |
+          REPO_URI=$(aws ecr describe-repositories \
+            --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            --repository-names "${ECR_REPOSITORY_NAME}" \
+            --query 'repositories[0].repositoryUri' --output text)
+          echo "repo_uri=${REPO_URI}" >> "$GITHUB_OUTPUT"
+          # The axe runner's repository is created by the first apply that
+          # includes terraform/axe_runner.tf. Until then there's nowhere to push,
+          # so the runner build is skipped and its count planned at 0; the next
+          # deploy builds it and starts the runners.
+          if RUNNER_URI=$(aws ecr describe-repositories \
+              --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+              --repository-names "${AXE_RUNNER_REPOSITORY_NAME}" \
+              --query 'repositories[0].repositoryUri' --output text 2>"${RUNNER_TEMP}/axe-runner-ecr-error"); then
+            echo "runner_uri=${RUNNER_URI}" >> "$GITHUB_OUTPUT"
+          else
+            ECR_ERROR=$(<"${RUNNER_TEMP}/axe-runner-ecr-error")
+            if [[ "${ECR_ERROR}" != *"(RepositoryNotFoundException)"* ]]; then
+              printf '%s\n' "${ECR_ERROR}" >&2
+              exit 1
+            fi
+            echo "No ${AXE_RUNNER_REPOSITORY_NAME} repository yet: skipping the runner image this time"
+          fi
+
+      - name: Build image
+        if: inputs.first_deploy != true
+        run: |
+          docker buildx build --platform linux/amd64 \
+            -t "${{ steps.ecr.outputs.repo_uri }}:${IMAGE_TAG}" \
+            -t "${{ steps.ecr.outputs.repo_uri }}:${{ steps.meta.outputs.short_sha }}" \
+            --load .
+
+      - name: Push image to ECR
+        if: inputs.first_deploy != true
+        run: |
+          aws ecr get-login-password --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            | docker login --username AWS --password-stdin "${{ steps.ecr.outputs.repo_uri }}"
+          docker push "${{ steps.ecr.outputs.repo_uri }}:${IMAGE_TAG}"
+          docker push "${{ steps.ecr.outputs.repo_uri }}:${{ steps.meta.outputs.short_sha }}"
+
+      - name: Build and push the axe runner image
+        if: inputs.first_deploy != true && steps.ecr.outputs.runner_uri != ''
+        run: |
+          RUNNER="${{ steps.ecr.outputs.runner_uri }}"
+          docker buildx build --platform linux/amd64 -f Dockerfile.axe-runner \
+            -t "${RUNNER}:${IMAGE_TAG}" -t "${RUNNER}:${{ steps.meta.outputs.short_sha }}" --load .
+          aws ecr get-login-password --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            | docker login --username AWS --password-stdin "${RUNNER}"
+          docker push "${RUNNER}:${IMAGE_TAG}"
+          docker push "${RUNNER}:${{ steps.meta.outputs.short_sha }}"
+
+      # --------------------------------------------------------------------
+      # 2. Terraform — infrastructure (state in S3). Runs after the image
+      #    push above, so the aws_ecr_image guardrail in ecs.tf always finds
+      #    the tag it's looking for once desired_count > 0.
+      # --------------------------------------------------------------------
+      # Unconditional (not gated on skip_infra): "Force new ECS deployment" and
+      # "GitHub Step Summary" below read `terraform output` regardless of
+      # whether plan/apply ran this job, and that needs an initialized backend
+      # — skipping init on skip_infra=true would leave those later steps
+      # failing on a fresh runner checkout with "Backend initialization required".
+      - name: Terraform init
+        working-directory: terraform
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=${TF_STATE_KEY}"
+
+      - name: Terraform plan
+        if: inputs.skip_infra != true
+        working-directory: terraform
+        # vars.PORTAL_SUBNET_IDS is a JSON array (embedded double quotes). GitHub
+        # Actions substitutes ${{ }} as raw text into the YAML before the shell
+        # parses it, so inlining it directly inside a -var="..." string would let
+        # those embedded quotes break out of the intended argument. Routing it
+        # through env: instead makes it a real shell variable — bash's own
+        # expansion inside double quotes treats the embedded quotes as inert
+        # characters rather than re-tokenizing them.
+        env:
+          VPC_ID: ${{ vars.PORTAL_VPC_ID }}
+          SUBNET_IDS: ${{ vars.PORTAL_SUBNET_IDS }}
+          CICD_ROLE_ARN: ${{ vars.PORTAL_CICD_ROLE_ARN }}
+          # Must stay 'true' once the ACM cert exists: a fresh checkout has no
+          # terraform.tfvars, so without this the plan would try to destroy the
+          # cert (and prevent_destroy would fail every deploy).
+          MANAGE_CERT: 'true'
+          # HTTPS + Okta SSO. HAS_CERT switches the ALB to the HTTPS listener (only
+          # valid once the ACM cert is ISSUED). OIDC_SECRET_NAME is the Secrets
+          # Manager secret holding CLIENT_ID, CLIENT_SECRET and ORG_DOMAIN_URL for
+          # the ALB's Okta login, plus an optional OKTA_LOGOUT_URL that shows the
+          # portal's Log out link. They must live here: CI has no terraform.tfvars,
+          # so anything enabled by hand would be reverted by the next deploy.
+          HAS_CERT: 'true'
+          OIDC_SECRET_NAME: OIDC_TDI_Portal_DemoOrg
+          # ARN only (not the secret value): the task role reads it at runtime.
+          GH_APP_SECRET_ARN: arn:aws:secretsmanager:us-west-2:020125249763:secret:tdi-devprod-portal-gh-app-Ep4npN
+          # Test-user secrets the axe runners may read (name patterns; the
+          # runner task role reads them at runtime, the portal's can't). Every
+          # test user is <Project>_<ENV>_Credentials, so this one pattern covers
+          # new ones too, with no deploy. Who may run a signed-in scan is the
+          # portal's Run accessibility scans permission + team. JSON list,
+          # passed through env for the same quoting reason as SUBNET_IDS.
+          AXE_TEST_USER_SECRETS: '["*_Credentials"]'
+          # How many Accessibility scans run at once (one per axe runner task).
+          # Repository variable, so scaling is a variable change + deploy.
+          AXE_RUNNER_COUNT: ${{ vars.AXE_RUNNER_COUNT || '3' }}
+          RUNNER_PUSHED: ${{ steps.ecr.outputs.runner_uri != '' }}
+        run: |
+          DESIRED_COUNT=1
+          if [[ "${{ inputs.first_deploy }}" == "true" ]]; then
+            DESIRED_COUNT=0
+          fi
+          # No runner image pushed this run (bootstrap or first deploy with
+          # axe_runner.tf): keep the runners at 0 so the ECR-image guardrail passes.
+          if [[ "${{ inputs.first_deploy }}" == "true" || "${RUNNER_PUSHED}" != "true" ]]; then
+            AXE_RUNNER_COUNT=0
+          fi
+
+          terraform plan -input=false -out=tfplan \
+            -var="vpc_id=${VPC_ID}" \
+            -var="public_subnet_ids=${SUBNET_IDS}" \
+            -var="ecs_subnet_ids=${SUBNET_IDS}" \
+            -var="cicd_role_arn=${CICD_ROLE_ARN}" \
+            -var="manage_cert=${MANAGE_CERT}" \
+            -var="github_app_secret_arn=${GH_APP_SECRET_ARN}" \
+            -var="axe_test_user_secret_patterns=${AXE_TEST_USER_SECRETS}" \
+            -var="has_cert=${HAS_CERT:-false}" \
+            -var="oidc_secret_name=${OIDC_SECRET_NAME}" \
+            -var="image_tag=${IMAGE_TAG}" \
+            -var="desired_count=${DESIRED_COUNT}" \
+            -var="axe_runner_count=${AXE_RUNNER_COUNT}"
+
+      - name: Terraform apply
+        if: inputs.skip_infra != true
+        working-directory: terraform
+        run: terraform apply -input=false tfplan
+
+      # --------------------------------------------------------------------
+      # 3. ECS — roll the service onto the pushed image. Not needed on
+      #    first_deploy (desired_count=0, nothing running yet). Terraform's
+      #    apply above already updates the task definition and service when
+      #    image_tag changes; force-new-deployment additionally covers the
+      #    "same tag, new digest" case (e.g. re-pushing :latest) that
+      #    terraform's task-definition diff alone would miss.
+      # --------------------------------------------------------------------
+      - name: Force new ECS deployment
+        if: inputs.first_deploy != true
+        working-directory: terraform
+        run: |
+          CLUSTER=$(terraform output -raw ecs_cluster)
+          SERVICE=$(terraform output -raw ecs_service)
+          aws ecs update-service --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            --cluster "${CLUSTER}" --service "${SERVICE}" --force-new-deployment > /dev/null
+          aws ecs wait services-stable --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            --cluster "${CLUSTER}" --services "${SERVICE}"
+
+      - name: Force new axe runner deployment
+        # Same "same tag, new digest" case as the portal. Runners finish the
+        # scan in hand before stopping (stopTimeout 120 s).
+        if: inputs.first_deploy != true && steps.ecr.outputs.runner_uri != ''
+        working-directory: terraform
+        run: |
+          CLUSTER=$(terraform output -raw ecs_cluster)
+          SERVICE=$(terraform output -raw axe_runner_service)
+          aws ecs update-service --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            --cluster "${CLUSTER}" --service "${SERVICE}" --force-new-deployment > /dev/null
+          aws ecs wait services-stable --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+            --cluster "${CLUSTER}" --services "${SERVICE}"
+
+      - name: GitHub Step Summary
+        if: always()
+        working-directory: terraform
+        run: |
+          PORTAL_URL=$(terraform output -raw portal_url 2>/dev/null || echo "(terraform output portal_url)")
+          {
+            echo "## Portal Deployment"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Image tag | \`${IMAGE_TAG}\` |"
+            echo "| Git SHA | \`${GITHUB_SHA}\` |"
+            echo "| Branch | \`${GITHUB_REF_NAME}\` |"
+            echo "| First deploy (bootstrap) | \`${{ inputs.first_deploy }}\` |"
+            echo "| Triggered by | \`${{ github.actor }}\` |"
+            echo "| URL | \`${PORTAL_URL}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

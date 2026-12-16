@@ -1,0 +1,11 @@
+error:
+  default: |
+    I'm sorry, but I encountered an internal error and won't be able to help you this time. Please try again later.
+
+  timeout: |
+    I'm sorry, but I am experiencing a lot of traffic right now and your request is taking longer than expected. Please try again later.
+
+
+guardrail:
+    default: |
+        I'll have to pass on that. If you have a question about your account or our services, I'm happy to assist.

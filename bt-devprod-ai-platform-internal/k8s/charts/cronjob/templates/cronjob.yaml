@@ -1,0 +1,132 @@
+{{- /*
+Renders ONE CronJob per entry in .Values.jobs. Generalizes the BYO
+rag-platform pattern (rag-infra/k8s/charts/rag-platform/templates/
+cronjobs-connectors.yaml + jobs-ondemand.yaml) into a reusable chart: a
+`schedule: "..."` entry behaves as a recurring connector job, `suspend: true`
+behaves as an on-demand job triggered manually via
+`kubectl create job --from=cronjob/<release>-<name>`.
+
+Per-job fields fall back to the matching chart-level default in values.yaml
+when unset (empty string/number/map on a job entry is treated as "not set").
+*/ -}}
+{{- range $job := .Values.jobs }}
+{{- $concurrencyPolicy := $job.concurrencyPolicy | default $.Values.concurrencyPolicy }}
+{{- $backoffLimit := $job.backoffLimit | default $.Values.backoffLimit }}
+{{- $activeDeadlineSeconds := $job.activeDeadlineSeconds | default $.Values.activeDeadlineSeconds }}
+{{- $ttlSecondsAfterFinished := $job.ttlSecondsAfterFinished | default $.Values.ttlSecondsAfterFinished }}
+{{- $successfulJobsHistoryLimit := $job.successfulJobsHistoryLimit | default $.Values.successfulJobsHistoryLimit }}
+{{- $failedJobsHistoryLimit := $job.failedJobsHistoryLimit | default $.Values.failedJobsHistoryLimit }}
+{{- $resources := $job.resources | default $.Values.resources }}
+{{- $serviceAccountName := $job.serviceAccountName | default $.Values.serviceAccountName }}
+{{- $env := merge (dict) $.Values.env ($job.env | default dict) }}
+{{- $appconfigEnabled := dig "appconfig" "enabled" $.Values.appconfig.enabled $job }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "cronjob.name" $ }}-{{ required "jobs[].name is required" $job.name }}
+  namespace: {{ include "cronjob.namespace" $ }}
+  labels:
+    {{- include "cronjob.labels" $ | nindent 4 }}
+    job-name: {{ $job.name | quote }}
+  {{- if $.Values.argocd.ignoreHealthcheck }}
+  annotations:
+    argocd.argoproj.io/ignore-healthcheck: "true"
+  {{- end }}
+spec:
+  schedule: {{ required (printf "jobs[%s].schedule is required" $job.name) $job.schedule | quote }}
+  suspend: {{ $job.suspend | default false }}
+  concurrencyPolicy: {{ $concurrencyPolicy }}
+  successfulJobsHistoryLimit: {{ $successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $failedJobsHistoryLimit }}
+  jobTemplate:
+    {{- if $.Values.argocd.ignoreHealthcheck }}
+    metadata:
+      annotations:
+        argocd.argoproj.io/ignore-healthcheck: "true"
+    {{- end }}
+    spec:
+      backoffLimit: {{ $backoffLimit }}
+      activeDeadlineSeconds: {{ $activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ $ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "cronjob.selectorLabels" (dict "root" $ "job" $job) | nindent 12 }}
+            owner: {{ $.Values.labels.owner | default "tdi-devprod" }}
+            environment: {{ $.Values.labels.environment | default "prod" }}
+            product: {{ $.Values.product | default (include "cronjob.namespace" $) }}
+            app.kubernetes.io/part-of: ai-platform-internal
+          annotations:
+            # Short-lived Job — Istio sidecar injection can prevent clean exit.
+            sidecar.istio.io/inject: "false"
+        spec:
+          {{- if $serviceAccountName }}
+          serviceAccountName: {{ $serviceAccountName }}
+          {{- end }}
+          restartPolicy: Never
+          {{- if $.Values.nodePool }}
+          nodeSelector:
+            karpenter.sh/nodepool: {{ $.Values.nodePool | quote }}
+          {{- end }}
+          {{- with $.Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $.Values.priorityClassName }}
+          priorityClassName: {{ . | quote }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - name: tmp
+              emptyDir: {}
+          containers:
+            - name: {{ $job.name }}
+              image: {{ include "cronjob.image" (dict "root" $ "job" $job) }}
+              imagePullPolicy: {{ dig "image" "pullPolicy" $.Values.image.pullPolicy $job }}
+              command:
+                {{- toYaml (required (printf "jobs[%s].command is required" $job.name) $job.command) | nindent 16 }}
+              {{- with $job.args }}
+              args:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              {{- if or (gt (len $env) 0) (gt (len $.Values.extraSecretKeys) 0) }}
+              env:
+                {{- range $k, $v := $env }}
+                - name: {{ $k }}
+                  value: {{ $v | quote }}
+                {{- end }}
+                {{- range $.Values.extraSecretKeys }}
+                - name: {{ .envVar }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "cronjob.name" $ }}-secrets
+                      key: {{ .secretKey }}
+                {{- end }}
+              {{- end }}
+              {{- if and $.Values.secrets $.Values.secrets.envFromSm }}
+              envFrom:
+                - secretRef:
+                    name: {{ include "cronjob.name" $ }}-secrets
+              {{- end }}
+              resources:
+                {{- toYaml $resources | nindent 16 }}
+          {{- if $appconfigEnabled }}
+          # TODO(DPE-447): inject appconfig-agent sidecar here once the shared
+          # appconfig-agent library chart is merged.
+          {{- end }}
+{{- end }}

@@ -1,0 +1,297 @@
+name: Okta One Suite - P0 Smoke Tests
+
+# ArgoCD post-deploy smoke - blocks promotion
+# Runtime target: 3-5 minutes hard cap
+# Triggers: ArgoCD webhook (TODO) or manual dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Environment to test'
+        required: true
+        default: 'uat'
+        options:
+          - dev
+          - uat
+      deploy_sha:
+        description: 'Build SHA being promoted (optional)'
+        required: false
+        type: string
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+
+  # Reusable: called by okta-one-regression.yml (the orchestrator). Inputs mirror
+  # workflow_dispatch so `inputs.*` resolves for both triggers. Exposes the CloudFront
+  # report URL so the orchestrator can link it in one combined Slack message.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'uat'
+      deploy_sha:
+        type: string
+        required: false
+        default: ''
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for the P0 smoke report (TEST_REPORT_NAME.html)'
+        value: ${{ jobs.smoke-test.outputs.report_url }}
+
+  # TODO: Add ArgoCD webhook trigger when pipeline is ready
+  # repository_dispatch:
+  #   types: [argocd-deploy-complete]
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'dev' && 'Okta_One_DEV_Credentials' || 'Okta_One_UAT_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'uat' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  SMOKE_TIMEOUT: 300  # 5 min hard cap
+  PROJECT_NAME: okta_one
+  TEST_CATEGORY: smoke_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: okta_one_api_smoke_report
+  
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  smoke-test:
+    name: "P0 Smoke - ${{ inputs.environment || 'uat' }}"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 5  # Hard stop at 5 minutes
+    outputs:
+      report_url: ${{ steps.publish_report.outputs.report_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.deploy_sha || github.sha }}
+
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: '3.13'
+          environment: ${{ inputs.environment || 'uat' }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          verify-aws-creds: 'true'
+          clear-cookies: 'true'
+
+      - name: Create reports directory
+        run: |
+          mkdir -p reports
+          echo "✓ Reports directory ready"
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+
+      - name: Run P0 smoke tests
+        id: smoke_tests
+        shell: bash
+        env:
+          CI: "true"
+          BASE_URL: "https://one.${{ inputs.environment == 'prod' && '' || format('{0}.', inputs.environment || 'uat') }}atko.ai/"
+        run: |
+          echo "=========================================="
+          echo "Running Okta One P0 Smoke Tests"
+          echo "Environment: ${TEST_ENV}"
+          echo "Base URL: ${BASE_URL}"
+          echo "Build SHA: ${{ inputs.deploy_sha || github.sha }}"
+          echo "Timeout: ${SMOKE_TIMEOUT}s (5 min hard cap)"
+          echo "=========================================="
+
+          pytest bot_tests/okta_one/smoke/ \
+            -v \
+            -m "p0 and smoke" \
+            --tb=short \
+            --maxfail=1 \
+            --timeout=${SMOKE_TIMEOUT} \
+            --junitxml=reports/smoke_junit.xml \
+            2>&1 | tee reports/smoke_test.log \
+            || EXIT_CODE=$?
+
+          echo "SMOKE_EXIT_CODE=${EXIT_CODE:-0}" >> $GITHUB_ENV
+          exit ${EXIT_CODE:-0}
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okta-one-smoke-report-${{ env.TEST_ENV }}
+          path: |
+            reports/smoke_junit.xml
+            reports/${{ env.TEST_REPORT_NAME }}.html
+          retention-days: 30
+
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/okta_one/smoke/
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Upload report to S3 and generate CloudFront URL
+        id: publish_report
+        if: always()
+        uses: ./.github/actions/publish-report
+        with:
+          file: reports/${{ env.TEST_REPORT_NAME }}.html
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          cloudfront-secret-name: ${{ env.CLOUDFRONT_SECRET_NAME }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Job summary
+        if: always()
+        run: |
+          DEPLOY_SHA="${{ inputs.deploy_sha || github.sha }}"
+
+          {
+            echo "## 🚨 Okta One P0 Smoke Test Results"
+            echo ""
+            echo "### Test Configuration"
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Base URL | \`${BASE_URL}\` |"
+            echo "| Build SHA | \`${DEPLOY_SHA:0:8}\` |"
+            echo "| Triggered By | \`${{ github.event_name }}\` |"
+            echo "| Runner | \`${{ runner.name }}\` |"
+            echo ""
+
+            if [ "${{ env.SMOKE_EXIT_CODE }}" = "0" ]; then
+              echo "### ✅ RESULT: PASS - Promote Build"
+              echo ""
+              echo "All P0 smoke tests passed. This build is safe to promote."
+            else
+              echo "### ❌ RESULT: FAIL - Block Promotion"
+              echo ""
+              echo "**Critical P0 test(s) failed. Do not promote this build.**"
+              echo ""
+              echo "See test report artifact for details."
+            fi
+
+            echo ""
+            echo "### 📊 Test Details"
+            echo "- **P0-1:** Auth & Session Protection"
+            echo "- **P0-2:** New Chat Happy Path"
+            echo "- **P0-3:** Multi-Turn Continuity (optional)"
+            echo ""
+            echo "### Artifacts"
+            echo "- JUnit XML: \`reports/smoke_junit.xml\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post to Slack - Success
+        if: success() && inputs.notify_slack != false
+        continue-on-error: true
+        env:
+          # publish is now a composite action exposing report_url as a step output;
+          # surface it as REPORT_URL for the inline SlackHelper script below.
+          REPORT_URL: ${{ steps.publish_report.outputs.report_url }}
+        run: |
+          python3 -c "
+          import os
+          from tdi_ai_testing.aws.slack_helper import SlackHelper
+
+          deploy_sha = '${{ inputs.deploy_sha || github.sha }}'[:8]
+          run_url = 'https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+          test_env = os.environ.get('TEST_ENV', 'dev')
+          report_url = os.environ.get('REPORT_URL', '')
+          channel_id = os.environ.get('SLACK_CHANNEL_ID', '')
+
+          msg = f':white_check_mark: *Okta One P0 Smoke: PASS* :white_check_mark:\n\nEnvironment: \`{test_env}\`\nBuild: \`{deploy_sha}\`\n✅ Safe to promote\n\n<{run_url}|View Run>'
+          if report_url:
+              msg += f'\n<{report_url}|View Report>'
+
+          if channel_id:
+              SlackHelper.send_message(channel_id=channel_id, message=msg)
+          else:
+              print('⚠️  SLACK_CHANNEL_ID not set — notification skipped')
+          "
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/${{ env.TEST_REPORT_NAME }}.html
+          logs: reports/smoke_test.log
+          test-files: |
+            bot_tests/okta_one/smoke/test_p0_smoke.py
+            bot_tests/okta_one/smoke/test_api_smoke.py
+          context: "This is the Okta One P0 post-deploy smoke gate (auth/session, new chat happy path, multi-turn continuity) — a 5-minute hard-capped promotion gate."
+
+      - name: Post to Slack - Failure
+        if: failure() && inputs.notify_slack != false
+        continue-on-error: true
+        env:
+          REPORT_URL: ${{ steps.publish_report.outputs.report_url }}
+        run: |
+          python3 -c "
+          import os
+          from tdi_ai_testing.aws.slack_helper import SlackHelper
+
+          deploy_sha = '${{ inputs.deploy_sha || github.sha }}'[:8]
+          run_url = 'https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+          test_env = os.environ.get('TEST_ENV', 'dev')
+          report_url = os.environ.get('REPORT_URL', '')
+          failure_analysis = os.environ.get('FAILURE_ANALYSIS', '')
+          channel_id = os.environ.get('SLACK_CHANNEL_ID', '')
+
+          msg = f':x: *Okta One P0 Smoke: FAIL* :x:\n\nEnvironment: \`{test_env}\`\nBuild: \`{deploy_sha}\`\n❌ DO NOT PROMOTE\n\n<{run_url}|View Failure Details>'
+          msg += SlackHelper.oncall_mention_suffix(passed=False, prefix='\ncc: ')
+          if report_url:
+              msg += f'\n<{report_url}|View Report>'
+          if failure_analysis:
+              msg += '\n\n*LLM failure analysis available in thread* 🧵'
+
+          if not channel_id:
+              print('⚠️  SLACK_CHANNEL_ID not set — notification skipped')
+          else:
+              message_ts = SlackHelper.send_message_with_ts(channel_id=channel_id, message=msg)
+              if failure_analysis and message_ts:
+                  SlackHelper.send_message_with_ts(
+                      channel_id=channel_id,
+                      message=f'*Possible cause:* {failure_analysis}',
+                      thread_ts=message_ts,
+                  )
+          "
+
+      - name: Fail job if smoke tests failed
+        if: env.SMOKE_EXIT_CODE != '0'
+        run: |
+          echo "❌ P0 Smoke tests failed - blocking promotion"
+          exit 1

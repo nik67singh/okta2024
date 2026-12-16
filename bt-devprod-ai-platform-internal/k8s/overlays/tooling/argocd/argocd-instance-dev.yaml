@@ -1,0 +1,106 @@
+---
+# =============================================================================
+# ARGOCD DEV INSTANCE — wraps the dev sub-instance Helm release as an
+# Application owned by the main tooling ArgoCD.
+# =============================================================================
+# Sub-instance running in `argocd-dev` namespace on the tooling cluster.
+# Manages the DEV workload cluster (platform-pipeline-eks-cluster-dev,
+# account 814562774165) via the chart's `configs.clusterCredentials:` map.
+#
+# Pod Identity (SRE-provisioned per BTI-1545):
+#   argocd-dev/{argocd-application-controller,argocd-server}
+#   → arn:aws:iam::414348678967:role/ai-platform-internal-argocd-dev
+#   → EKS access entry (cluster-admin) on platform-pipeline-eks-cluster-dev
+#
+# Mirrors external (litellm-infra-external/k8s/overlays/tooling/argocd/
+# argocd-instance-dev.yaml). Existed previously as a manually `helm install`'d
+# release; this Application adopts that release on first sync so future chart
+# bumps in `argo-cd:targetRevision` below are GitOps-driven instead of
+# requiring `helm upgrade --install` per env.
+#
+# ONE-TIME ADOPTION:
+#   kubectl --context k-int-tooling apply \
+#     -f k8s/overlays/tooling/argocd/argocd-instance-dev.yaml
+#
+# After adoption, bump the chart version in this file's
+# `sources[0].targetRevision` and push — the main ArgoCD detects drift and
+# re-renders the chart server-side. ServerSideApply + RespectIgnoreDifferences
+# keep the existing in-place Helm release stable through the handoff.
+#
+# CHART VERSION pin source-of-truth: helm-versions.yaml (argo-cd entry).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-dev-instance
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-dev-instance
+    app.kubernetes.io/component: argocd-instance
+    app.kubernetes.io/managed-by: argocd
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: "10.10.1"
+      helm:
+        releaseName: argocd
+        valueFiles:
+          - $values/k8s/overlays/tooling/argocd-instances/dev/values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd-dev
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # ESO injects default fields into remoteRef and extract entries
+  # (extraObjects ExternalSecrets); without these ignoreDifferences ArgoCD
+  # would flap OutOfSync on every reconcile.
+  ignoreDifferences:
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.data[].remoteRef.conversionStrategy
+        - .spec.data[].remoteRef.decodingStrategy
+        - .spec.data[].remoteRef.metadataPolicy
+        - .spec.data[].remoteRef.nullBytePolicy
+        - .spec.dataFrom[].extract.conversionStrategy
+        - .spec.dataFrom[].extract.decodingStrategy
+        - .spec.dataFrom[].extract.metadataPolicy
+        - .spec.dataFrom[].extract.nullBytePolicy
+        - .spec.target.deletionPolicy
+    # ESO Merge adds OIDC keys into Helm-owned argocd-secret. Without this,
+    # selfHeal sees OutOfSync, reapplies Helm's 3-key secret, strips Okta
+    # creds, and SSO login returns 400 until the PostSync refresh hook races
+    # them back in — then the cycle repeats.
+    - kind: Secret
+      name: argocd-secret
+      jsonPointers:
+        - /data/oidc.okta.clientID
+        - /data/oidc.okta.clientSecret

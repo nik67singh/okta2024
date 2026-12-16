@@ -1,0 +1,29 @@
+---
+# OpenWebUI sessions and websocket fanout are Redis-backed, so request affinity
+# is intentionally avoided; otherwise one unhealthy pod can trap a browser
+# behind Envoy's sticky cookie.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: openwebui
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  host: openwebui.litellm.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 1000
+      http:
+        http1MaxPendingRequests: 1000
+        http2MaxRequests: 2000
+    outlierDetection:
+      consecutive5xxErrors: 5
+      consecutiveGatewayErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50

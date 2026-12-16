@@ -1,0 +1,55 @@
+services:
+  db:
+    image: pgvector/pgvector:pg15
+    container_name: okta-one-studio-db-local
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: localdev
+      POSTGRES_DB: agent
+    ports:
+      - "5433:5432"
+    volumes:
+      - okta-one-studio-db-local:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.local
+    image: okta-one-studio-api-local
+    container_name: okta-one-studio-api-local
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./apps/api/.env
+    environment:
+      USE_LOCAL_DB: "1"
+      LOCAL_DB_HOST: db
+      LOCAL_DB_PORT: "5432"
+      LOCAL_DB_NAME: agent_studio_local
+      LOCAL_DB_USERNAME: agent
+      LOCAL_DB_PASSWORD: localdev
+      LOCAL_RAG_DB_HOST: db
+      LOCAL_RAG_DB_PORT: "5432"
+      LOCAL_RAG_DB_NAME: agent_studio_local
+      LOCAL_RAG_DB_USERNAME: agent
+      LOCAL_RAG_DB_PASSWORD: localdev
+      LOCAL_RAG_DB_SSL: "false"
+      USE_RAG_LOCAL_DB: "1"
+      SERVICE_NAME: okta-one-studio-api
+      DEBUG: "false"
+      FASTEMBED_CACHE_PATH: /home/appuser/.cache/fastembed
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../db:/migrations:ro
+      - ~/.aws:/home/appuser/.aws:ro
+      - ~/.cache/fastembed:/home/appuser/.cache/fastembed:rw
+
+volumes:
+  okta-one-studio-db-local:

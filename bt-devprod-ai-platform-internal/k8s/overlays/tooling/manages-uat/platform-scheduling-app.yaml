@@ -1,0 +1,42 @@
+---
+# =============================================================================
+# Application: platform-scheduling-uat
+# =============================================================================
+# Cluster-scoped scheduling primitives (PriorityClass tiers) for the uat
+# workload cluster. See platform-scheduling-dev for context.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-scheduling-uat
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/name: platform-scheduling
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: uat
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/scheduling
+  destination:
+    name: platform-pipeline-eks-cluster-uat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

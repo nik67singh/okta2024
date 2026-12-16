@@ -1,0 +1,125 @@
+/*
+ * Centralized Odyssey tokens for Studio web.
+ * Includes both raw Odyssey values and app semantic aliases.
+ */
+:root {
+  /* Odyssey Neutral Scale */
+  --ods-neutral-white: #ffffff;
+  --ods-neutral-50: #f4f4f4;
+  --ods-neutral-100: #ededed;
+  --ods-neutral-200: #e1e1e1;
+  --ods-neutral-300: #cbcbcb;
+  --ods-neutral-400: #aeaeae;
+  --ods-neutral-500: #8d8d8d;
+  --ods-neutral-600: #6e6e6e;
+  --ods-neutral-700: #4b4b4b;
+  --ods-neutral-800: #383838;
+  --ods-neutral-900: #272727;
+
+  /* Odyssey Blue (Primary) */
+  --ods-blue-50: #f2f3fd;
+  --ods-blue-100: #dbe0fa;
+  --ods-blue-300: #9daaf1;
+  --ods-blue-400: #7286eb;
+  --ods-blue-500: #546be7;
+  --ods-blue-600: #4c64e1;
+  --ods-blue-700: #2e40a5;
+  --ods-blue-900: #182257;
+
+  /* Odyssey Status Colors */
+  --ods-green-50: #defae7;
+  --ods-green-500: #16884a;
+  --ods-green-600: #197f48;
+  --ods-green-700: #0e562f;
+  --ods-red-50: #fff0ee;
+  --ods-red-500: #e72500;
+  --ods-red-600: #d92300;
+  --ods-red-700: #951800;
+  --ods-yellow-50: #fdfad9;
+  --ods-yellow-500: #a16c03;
+  --ods-yellow-600: #966603;
+
+  /* Odyssey Accent */
+  --ods-accent-50: #f5f2fd;
+  --ods-accent-500: #8951fb;
+  --ods-accent-600: #6e47c9;
+
+  /* Odyssey Shadows */
+  --ods-shadow-sm:
+    0px 1px 4px rgba(29, 29, 33, 0.08), 0px 4px 6px rgba(29, 29, 33, 0.01),
+    0px 5px 15px rgba(29, 29, 33, 0.05);
+  --ods-shadow-md:
+    0px 1px 4px rgba(29, 29, 33, 0.08), 0px 4px 10px rgba(29, 29, 33, 0.08),
+    0px 8px 30px rgba(29, 29, 33, 0.1);
+
+  /* Semantic tokens (light mode) */
+  --background: var(--ods-neutral-white);
+  --foreground: var(--ods-neutral-900);
+  --card: var(--ods-neutral-white);
+  --card-foreground: var(--ods-neutral-900);
+  --popover: var(--ods-neutral-white);
+  --popover-foreground: var(--ods-neutral-900);
+  --primary: var(--ods-blue-500);
+  --primary-foreground: var(--ods-neutral-white);
+  --secondary: var(--ods-neutral-50);
+  --secondary-foreground: var(--ods-neutral-900);
+  --muted: var(--ods-neutral-50);
+  --muted-foreground: var(--ods-neutral-600);
+  --accent: var(--ods-neutral-100);
+  --accent-foreground: var(--ods-neutral-900);
+  --destructive: var(--ods-red-500);
+  --destructive-foreground: var(--ods-neutral-white);
+  --border: var(--ods-neutral-200);
+  --input: var(--ods-neutral-300);
+  --ring: var(--ods-blue-500);
+  --chart-1: var(--ods-blue-500);
+  --chart-2: var(--ods-green-500);
+  --chart-3: var(--ods-yellow-500);
+  --chart-4: var(--ods-accent-500);
+  --chart-5: #e06c07;
+  --radius: 0.375rem;
+  --sidebar: var(--ods-neutral-50);
+  --sidebar-foreground: var(--ods-neutral-900);
+  --sidebar-primary: var(--ods-blue-500);
+  --sidebar-primary-foreground: var(--ods-neutral-white);
+  --sidebar-accent: var(--ods-neutral-100);
+  --sidebar-accent-foreground: var(--ods-neutral-900);
+  --sidebar-border: var(--ods-neutral-200);
+  --sidebar-ring: var(--ods-blue-500);
+}
+
+.dark {
+  /* Semantic tokens (dark mode) */
+  --background: var(--ods-neutral-900);
+  --foreground: var(--ods-neutral-50);
+  --card: var(--ods-neutral-900);
+  --card-foreground: var(--ods-neutral-50);
+  --popover: var(--ods-neutral-900);
+  --popover-foreground: var(--ods-neutral-50);
+  --primary: var(--ods-blue-400);
+  --primary-foreground: var(--ods-neutral-white);
+  --secondary: var(--ods-neutral-800);
+  --secondary-foreground: var(--ods-neutral-50);
+  --muted: var(--ods-neutral-800);
+  --muted-foreground: var(--ods-neutral-400);
+  --accent: var(--ods-neutral-800);
+  --accent-foreground: var(--ods-neutral-50);
+  --destructive: var(--ods-red-600);
+  --destructive-foreground: var(--ods-red-50);
+  --border: var(--ods-neutral-700);
+  --input: var(--ods-neutral-700);
+  --ring: var(--ods-blue-400);
+  --chart-1: var(--ods-blue-400);
+  --chart-2: var(--ods-green-500);
+  --chart-3: var(--ods-yellow-500);
+  --chart-4: var(--ods-accent-500);
+  --chart-5: #ed9b58;
+  --sidebar: var(--ods-neutral-800);
+  --sidebar-foreground: var(--ods-neutral-50);
+  --sidebar-primary: var(--ods-blue-400);
+  --sidebar-primary-foreground: var(--ods-neutral-white);
+  --sidebar-accent: var(--ods-neutral-700);
+  --sidebar-accent-foreground: var(--ods-neutral-50);
+  --sidebar-border: var(--ods-neutral-700);
+  --sidebar-ring: var(--ods-blue-400);
+}

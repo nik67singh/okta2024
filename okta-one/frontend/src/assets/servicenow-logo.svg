@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <circle cx="24" cy="24" r="24" fill="#3B4A6B"/>
+  <path d="M 9 17 A 17 17 0 0 1 39 17" stroke="#F0A500" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <text x="24" y="31" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="white">SN</text>
+</svg>

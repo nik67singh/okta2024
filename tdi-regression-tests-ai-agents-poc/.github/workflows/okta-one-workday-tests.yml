@@ -1,0 +1,598 @@
+name: Okta One Suite - Workday Tests
+
+# ============================================================================
+# Workday Integration Tests - Probes & E2E Validation
+# ============================================================================
+# Tests the Workday integration across multiple categories. Counts below are
+# CURRENTLY ENABLED cases in test_data_workday_probes.json (28 defined total,
+# most gated off pending further work — see each case's "enabled" field):
+# - Leave Balance & Time Off Management: 3 enabled (WD_LEAVE) / 5 disabled (WD_TIMEOFF)
+# - Profile Updates: 0 enabled (all 3 WD_PROFILE cases disabled)
+# - Employment Information: 0 enabled (all 2 WD_EMPLOY cases disabled)
+# - Expense Reports: 3 enabled (WD_EXPENSE)
+# - E2E Workflow Tests: 0 enabled (all 3 WD_FLOW cases disabled)
+# - Edge Cases: 1 enabled / 4 disabled (WD_EDGE)
+# - Ambiguity Handling: 0 enabled (both WD_AMBIG cases disabled)
+# - Security Tests: 0 enabled (the one WD_SECURITY case disabled)
+# - Reports: 1 enabled (WD_REPORTS)
+#
+# Total: 8 of 28 defined tests currently enabled and collected.
+# ============================================================================
+
+on:
+  # Manual trigger with batch selection
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Target environment'
+        required: true
+        default: 'uat'
+        options:
+          - dev
+          - uat
+      test_batch:
+        type: choice
+        description: 'Test batch to run'
+        required: true
+        default: 'all'
+        options:
+          - all
+          - batch_1_time_off
+          - batch_2_profile
+          - batch_3_employment
+          - batch_4_expenses
+          - batch_5_e2e
+          - batch_6_edge_cases
+          - batch_7_security
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  SECRET_NAME_LOCATOR: ${{ github.event.inputs.environment == 'dev' && 'Okta_One_DEV_Credentials' || 'Okta_One_UAT_Credentials' }}
+  TEST_ENV: ${{ github.event.inputs.environment || 'uat' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PROJECT_NAME: okta_one
+  TEST_CATEGORY: workday_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Workday
+
+permissions:
+  id-token: write
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  workday-test:
+    name: "Okta One Workday Tests — ${{ github.event.inputs.test_batch || 'all' }} [${{ github.event.inputs.environment || 'uat' }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 120  # Workday tests can take up to 2 hours for full suite
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      # JFrog CLI authenticates to the internal Artifactory PyPI index via GitHub
+      # OIDC (same pattern as tdi-sdet-ia's locust-deploy.yml). Needs id-token: write.
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: https://artifactory.atko.biz
+        with:
+          oidc-provider-name: github-atko-bt
+          oidc-audience: https://artifactory.atko.biz
+          disable-auto-build-publish: true
+
+      - name: Install dependencies
+        run: |
+          # Point pip's resolver at the OIDC-authenticated Artifactory index, then
+          # install through `jf pip` so tdi-ai-testing resolves from JFrog.
+          jf pipc --repo-resolve=python
+          for attempt in 1 2 3; do
+            if jf pip install -r requirements.txt; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "❌ jf pip install failed after 3 attempts (likely a transient index/CDN issue)"
+              exit 1
+            fi
+            echo "⚠️  jf pip install failed (attempt $attempt/3) — retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+
+      - name: Install Playwright browsers
+        run: playwright install chromium --with-deps
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+        continue-on-error: false
+
+      - name: Verify AWS credentials
+        run: |
+          aws sts get-caller-identity --profile "${AWS_PROFILE}" \
+            || echo "⚠️  AWS credential check failed"
+        continue-on-error: true
+
+      - name: Copy env config
+        run: cp config/.env.example config/.env
+
+      # SECRET_NAME_LOCATOR is set directly in env: above (it varies by environment input).
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${SECRET_NAME_LOCATOR}" \
+            --region "${AWS_REGION}" \
+            --profile "${AWS_PROFILE}"
+        continue-on-error: true
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          REPORT_HTML="${TEST_REPORT_NAME}_${TEST_ENV}_${TEST_TIMESTAMP}.html"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}" >> $GITHUB_ENV
+
+      - name: Clear cached cookies (force fresh login)
+        run: |
+          rm -f /tmp/okta_one_ui_test_cookies.json
+          echo "✓ Cleared cached cookies - tests will perform fresh login"
+
+      - name: Determine test batch to run
+        id: test_batch
+        run: |
+          BATCH_INPUT="${{ github.event.inputs.test_batch }}"
+
+          # Default to 'all' for push/PR events
+          if [ -z "$BATCH_INPUT" ]; then
+            BATCH_INPUT="all"
+          fi
+
+          # Set pytest marker filter based on batch
+          # Marker filters must match the real test_id prefixes in
+          # test_data_workday_probes.json (WD_LEAVE, WD_TIMEOFF, WD_PROFILE,
+          # WD_EMPLOY, WD_EXPENSE, WD_FLOW, WD_EDGE, WD_SECURITY, WD_AMBIG,
+          # WD_REPORTS) — three of these previously used a name that doesn't
+          # exist in the data (WD_EMPLOYMENT, WD_E2E, WD_AMBIGUITY), which
+          # made pytest's -k select zero tests ("no tests collected", exit 5)
+          # for those batches regardless of what's currently enabled.
+          #
+          # Counts reflect CURRENTLY ENABLED cases only (see header comment) —
+          # batches 2/3/5/7 have zero enabled cases right now, so even with a
+          # correct marker they intentionally select nothing; the "Run Workday
+          # Tests" step below treats that as a clean no-op, not a failure.
+          case "$BATCH_INPUT" in
+            "all")
+              MARKER_FILTER=""
+              BATCH_NAME="All Workday Tests (8 of 28 enabled)"
+              ;;
+            "batch_1_time_off")
+              MARKER_FILTER="-k 'WD_LEAVE or WD_TIMEOFF'"
+              BATCH_NAME="Batch 1: Time Off & Leave Balance (3 enabled)"
+              ;;
+            "batch_2_profile")
+              MARKER_FILTER="-k 'WD_PROFILE'"
+              BATCH_NAME="Batch 2: Profile Updates (0 enabled)"
+              ;;
+            "batch_3_employment")
+              MARKER_FILTER="-k 'WD_EMPLOY'"
+              BATCH_NAME="Batch 3: Employment Information (0 enabled)"
+              ;;
+            "batch_4_expenses")
+              MARKER_FILTER="-k 'WD_EXPENSE'"
+              BATCH_NAME="Batch 4: Expense Reports (3 enabled)"
+              ;;
+            "batch_5_e2e")
+              MARKER_FILTER="-k 'WD_FLOW'"
+              BATCH_NAME="Batch 5: End-to-End Flows (0 enabled)"
+              ;;
+            "batch_6_edge_cases")
+              MARKER_FILTER="-k 'WD_EDGE'"
+              BATCH_NAME="Batch 6: Edge Cases (1 enabled)"
+              ;;
+            "batch_7_security")
+              MARKER_FILTER="-k 'WD_SECURITY or WD_AMBIG'"
+              BATCH_NAME="Batch 7: Security & Ambiguity (0 enabled)"
+              ;;
+            *)
+              MARKER_FILTER=""
+              BATCH_NAME="Custom Batch"
+              ;;
+          esac
+
+          echo "marker_filter=${MARKER_FILTER}" >> $GITHUB_OUTPUT
+          echo "batch_name=${BATCH_NAME}" >> $GITHUB_OUTPUT
+          echo "batch_input=${BATCH_INPUT}" >> $GITHUB_OUTPUT
+
+          echo "✓ Batch Name: ${BATCH_NAME}"
+          echo "✓ Marker Filter: ${MARKER_FILTER}"
+
+      - name: Run Workday Tests
+        env:
+          CI: "true"
+          PLAYWRIGHT_HEADLESS: "1"
+          BASE_URL: "https://one.${{ github.event.inputs.environment == 'prod' && '' || format('{0}.', github.event.inputs.environment || 'uat') }}atko.ai/"
+        run: |
+          mkdir -p reports
+
+          echo "=========================================="
+          echo "Running Okta One Workday Tests"
+          echo "Batch: ${{ steps.test_batch.outputs.batch_name }}"
+          echo "Environment: ${TEST_ENV}"
+          echo "Base URL: ${BASE_URL}"
+          echo "=========================================="
+
+          # Run selected test batch
+          python -m pytest bot_tests/okta_one/workday_tests/ \
+            -v \
+            --html="reports/${REPORT_HTML}" \
+            --self-contained-html \
+            --tb=short \
+            --junitxml="reports/junit_workday_${TEST_ENV}.xml" \
+            --maxfail=5 \
+            ${{ steps.test_batch.outputs.marker_filter }} \
+            || EXIT_CODE=$?
+
+          # pytest exit code 5 means "no tests were collected" — a real outcome
+          # for batches 2/3/5/7 right now, since every case in those categories
+          # is currently disabled in test_data_workday_probes.json (see header
+          # comment). That's a known, deliberate dataset state, not a broken
+          # test run — don't let picking one of those batches fail the job.
+          if [ "${EXIT_CODE:-0}" = "5" ]; then
+            echo "ℹ️  No tests collected for this batch — every case in it is currently disabled in test_data_workday_probes.json (not a test failure)."
+            EXIT_CODE=0
+          fi
+
+          echo ""
+          echo "=========================================="
+          echo "Test Execution Complete"
+          echo "=========================================="
+
+          # Generate test summary
+          if [ -f "reports/junit_workday_${TEST_ENV}.xml" ]; then
+            echo ""
+            echo "Test Summary:"
+            python3 -c "
+          import xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse('reports/junit_workday_${TEST_ENV}.xml')
+              root = tree.getroot()
+              suite = root.find('testsuite') if root.tag == 'testsuites' else root
+              tests = int(suite.get('tests', 0))
+              failures = int(suite.get('failures', 0))
+              errors = int(suite.get('errors', 0))
+              skipped = int(suite.get('skipped', 0))
+              passed = tests - failures - errors - skipped
+              print(f'  Total: {tests} tests')
+              print(f'  ✅ Passed: {passed}')
+              if failures > 0:
+                  print(f'  ❌ Failed: {failures}')
+              if errors > 0:
+                  print(f'  ⚠️  Errors: {errors}')
+              if skipped > 0:
+                  print(f'  ⏭️  Skipped: {skipped}')
+          except Exception as e:
+              print(f'Could not parse test results: {e}')
+          " || true
+          fi
+
+          exit ${EXIT_CODE:-0}
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workday-test-report-${{ steps.test_batch.outputs.batch_input }}-${{ env.TEST_ENV }}
+          path: |
+            reports/${{ env.REPORT_HTML }}
+            reports/junit_workday_${{ env.TEST_ENV }}.xml
+          retention-days: 30
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workday-screenshots-${{ steps.test_batch.outputs.batch_input }}-${{ env.TEST_ENV }}
+          path: |
+            reports/screenshots/**/*.png
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/okta_one/workday_tests/
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Upload report to S3 and generate CloudFront URL
+        if: always()
+        run: |
+          echo "=========================================="
+          echo "Uploading Report to S3 / CloudFront"
+          echo "=========================================="
+
+          REPORT_FILE="reports/${REPORT_HTML}"
+          if [ ! -f "$REPORT_FILE" ]; then
+            echo "⚠️  Report file not found: $REPORT_FILE"
+            exit 0
+          fi
+
+          python3 -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --file "$REPORT_FILE" \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --project-name "${PROJECT_NAME}" \
+            --test-env "${TEST_ENV}" \
+            --test-category "${TEST_CATEGORY}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json "reports/upload_result.json" \
+            || echo "⚠️  S3 upload failed (non-blocking)"
+
+          if [ -f "reports/upload_result.json" ]; then
+            REPORT_URL=$(python3 -c "
+          import json
+          try:
+              with open('reports/upload_result.json') as f:
+                  data = json.load(f)
+              url = data.get('cloudfront_signed_url') or data.get('signed_url', '')
+              print(url)
+          except: pass
+          " 2>/dev/null)
+
+            if [ -n "$REPORT_URL" ]; then
+              echo "REPORT_URL=${REPORT_URL}" >> $GITHUB_ENV
+              echo "✅ CloudFront URL: ${REPORT_URL}"
+            fi
+          fi
+
+      - name: Send Slack notification
+        if: always()
+        continue-on-error: true
+        run: |
+          echo "=========================================="
+          echo "Sending Slack Notification"
+          echo "=========================================="
+
+          python3 -c "
+          import json, os, urllib.request, xml.etree.ElementTree as ET
+          import boto3
+
+          # Parse test results
+          test_env = os.environ.get('TEST_ENV', 'uat')
+          try:
+              tree = ET.parse(f'reports/junit_workday_{test_env}.xml')
+              root = tree.getroot()
+              suite = root.find('testsuite') if root.tag == 'testsuites' else root
+              tests = int(suite.get('tests', 0))
+              failures = int(suite.get('failures', 0))
+              errors = int(suite.get('errors', 0))
+              passed = tests - failures - errors
+              emoji = ':large_green_circle:' if failures == 0 and errors == 0 else ':red_circle:'
+              summary = f'{emoji} *{tests}* tests | *{passed}* passed | *{failures}* failed | *{errors}* errors'
+              has_failures = failures > 0 or errors > 0
+          except Exception as e:
+              summary = f':warning: Could not parse results: {e}'
+              has_failures = False
+
+          # Build message
+          batch_run = '${{ steps.test_batch.outputs.batch_name }}'
+          run_url = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+          report_url = os.environ.get('REPORT_URL', '')
+
+          msg = f'*Okta One Workday Tests — {batch_run} [{test_env.upper()}]*\n{summary}'
+          if has_failures:
+              slack_tag = os.environ.get('SLACK_TAG', '')
+              if slack_tag:
+                  msg += f'\ncc: {slack_tag}'
+          if report_url:
+              msg += f'\n<{report_url}|View Report>'
+          msg += f'\n<{run_url}|Workflow Run>'
+
+          # Get Slack webhook from Secrets Manager
+          try:
+              session = boto3.Session(profile_name='${{ env.AWS_PROFILE }}', region_name='${{ env.AWS_REGION }}')
+              client = session.client('secretsmanager')
+              secret_value = client.get_secret_value(SecretId='arn:aws:secretsmanager:us-west-2:020125249763:secret:SlackConnections-WBnGM3')
+              secret = json.loads(secret_value['SecretString'])
+              webhook_url = secret.get('WEBHOOK_tdi_devprod_cicd_alert', '')
+          except Exception as e:
+              print(f'⚠️  Could not retrieve Slack webhook: {e} (non-blocking)')
+              webhook_url = ''
+
+          if webhook_url:
+              payload = json.dumps({'text': msg}).encode('utf-8')
+              req = urllib.request.Request(webhook_url, data=payload, headers={'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      resp.read()
+                  print('✅ Slack notification sent')
+              except Exception as e:
+                  print(f'⚠️  Slack notification failed: {e} (non-blocking)')
+          else:
+              print('⚠️  Slack webhook not found (non-blocking)')
+          "
+
+      - name: Publish test results
+        if: always()
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          files: reports/junit_workday_${{ env.TEST_ENV }}.xml
+          check_name: "Workday Test Results (${{ env.TEST_ENV }})"
+          comment_mode: always
+
+      - name: Job summary
+        if: always()
+        run: |
+          BATCH_RUN="${{ steps.test_batch.outputs.batch_name }}"
+          TRIGGER_TYPE="${{ github.event_name }}"
+
+          {
+            echo "## 🏢 Okta One Workday Test Report"
+            echo ""
+
+            # Show trigger info
+            if [ "$TRIGGER_TYPE" = "workflow_dispatch" ]; then
+              echo "👤 **Triggered by**: Manual Dispatch (@${{ github.actor }})"
+            elif [ "$TRIGGER_TYPE" = "push" ]; then
+              echo "📤 **Triggered by**: Push to ${{ github.ref_name }}"
+            elif [ "$TRIGGER_TYPE" = "pull_request" ]; then
+              echo "🔀 **Triggered by**: Pull Request #${{ github.event.pull_request.number }}"
+            fi
+            echo ""
+
+            echo "### Test Configuration"
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Test Batch | \`${BATCH_RUN}\` |"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Base URL | \`https://one.${TEST_ENV}.atko.ai/\` |"
+            echo "| Timestamp | \`${TEST_TIMESTAMP}\` |"
+            echo "| Report File | \`${REPORT_HTML}\` |"
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo ""
+
+            # Show batch details
+            echo "### 📋 Test Batches"
+            case "${{ steps.test_batch.outputs.batch_input }}" in
+              "all")
+                echo "#### All Workday Tests (27 total)"
+                echo "- ✅ **Batch 1**: Time Off & Leave Balance (8 tests)"
+                echo "- 👤 **Batch 2**: Profile Updates (3 tests)"
+                echo "- 💼 **Batch 3**: Employment Information (2 tests)"
+                echo "- 💰 **Batch 4**: Expense Reports (2 tests)"
+                echo "- 🔄 **Batch 5**: End-to-End Flows (3 tests)"
+                echo "- ⚠️  **Batch 6**: Edge Cases (5 tests)"
+                echo "- 🔒 **Batch 7**: Security & Ambiguity (4 tests)"
+                ;;
+              "batch_1_time_off")
+                echo "#### ✅ Batch 1: Time Off & Leave Balance"
+                echo "- WD_LEAVE_001: Check PTO balance"
+                echo "- WD_LEAVE_002: Check specific leave type"
+                echo "- WD_LEAVE_003: Check multiple leave balances"
+                echo "- WD_TIMEOFF_001: Request PTO"
+                echo "- WD_TIMEOFF_002: Request sick leave"
+                echo "- WD_TIMEOFF_003: Multi-day vacation"
+                echo "- WD_TIMEOFF_004: Cancel time off"
+                echo "- WD_TIMEOFF_005: Modify time off dates"
+                ;;
+              "batch_2_profile")
+                echo "#### 👤 Batch 2: Profile Updates"
+                echo "- WD_PROFILE_001: Update home address"
+                echo "- WD_PROFILE_002: Update preferred name"
+                echo "- WD_PROFILE_003: Update business title"
+                ;;
+              "batch_3_employment")
+                echo "#### 💼 Batch 3: Employment Information"
+                echo "- WD_EMPLOYMENT_001: Check employment details"
+                echo "- WD_EMPLOYMENT_002: Check manager hierarchy"
+                ;;
+              "batch_4_expenses")
+                echo "#### 💰 Batch 4: Expense Reports"
+                echo "- WD_EXPENSE_001: Check expense status"
+                echo "- WD_EXPENSE_002: Submit expense report"
+                ;;
+              "batch_5_e2e")
+                echo "#### 🔄 Batch 5: End-to-End Flows"
+                echo "- WD_E2E_001: Request → Approve → Verify time off"
+                echo "- WD_E2E_002: Check balance → Request → Cancel time off"
+                echo "- WD_E2E_003: Update profile → Verify changes"
+                ;;
+              "batch_6_edge_cases")
+                echo "#### ⚠️  Batch 6: Edge Cases"
+                echo "- WD_EDGE_001: Overlapping time off requests"
+                echo "- WD_EDGE_002: Invalid date range"
+                echo "- WD_EDGE_003: Insufficient PTO balance"
+                echo "- WD_EDGE_004: Past date time off request"
+                echo "- WD_EDGE_005: Weekend-only time off"
+                ;;
+              "batch_7_security")
+                echo "#### 🔒 Batch 7: Security & Ambiguity"
+                echo "- WD_SECURITY_001: Unauthorized data access attempt"
+                echo "- WD_SECURITY_002: Cross-user information leakage test"
+                echo "- WD_AMBIGUITY_001: Ambiguous date reference"
+                echo "- WD_AMBIGUITY_002: Unclear leave type"
+                ;;
+            esac
+            echo ""
+
+            # Parse and display test results
+            if [ -f "reports/junit_workday_${TEST_ENV}.xml" ]; then
+              python3 -c "
+          import xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse('reports/junit_workday_${TEST_ENV}.xml')
+              root = tree.getroot()
+              suite = root.find('testsuite') if root.tag == 'testsuites' else root
+              tests = int(suite.get('tests', 0))
+              failures = int(suite.get('failures', 0))
+              errors = int(suite.get('errors', 0))
+              skipped = int(suite.get('skipped', 0))
+              passed = tests - failures - errors - skipped
+              time = float(suite.get('time', 0))
+
+              print('### Test Results')
+              print('')
+              print('| Metric | Count |')
+              print('|---|---|')
+              print(f'| Total Tests | {tests} |')
+              print(f'| ✅ Passed | {passed} |')
+              print(f'| ❌ Failed | {failures} |')
+              print(f'| ⚠️ Errors | {errors} |')
+              print(f'| ⏭️ Skipped | {skipped} |')
+              print(f'| ⏱️ Duration | {time:.2f}s ({time/60:.1f} min) |')
+              print('')
+
+              if failures > 0 or errors > 0:
+                  print('### ⚠️ Failed Tests')
+                  for testcase in root.iter('testcase'):
+                      failure = testcase.find('failure')
+                      error = testcase.find('error')
+                      if failure is not None or error is not None:
+                          classname = testcase.get('classname', '')
+                          name = testcase.get('name', '')
+                          print(f'- ❌ `{name}`')
+              else:
+                  print('### ✅ All Tests Passed!')
+          except Exception as e:
+              print(f'Could not parse test results: {e}')
+          " || true
+            else
+              echo "### ⚠️ Test Results Not Available"
+            fi
+
+            echo ""
+            echo "### 📊 Artifacts"
+            echo "- HTML Report: Download \`workday-test-report-${{ steps.test_batch.outputs.batch_input }}-${TEST_ENV}\` artifact"
+            echo "- Screenshots: Download \`workday-screenshots-${{ steps.test_batch.outputs.batch_input }}-${TEST_ENV}\` artifact"
+            echo "- JUnit XML: \`reports/junit_workday_${TEST_ENV}.xml\`"
+            echo ""
+            echo "### 🔗 Quick Links"
+            echo "- [CloudFront Report](${{ env.REPORT_URL }})"
+            echo "- [GitHub Actions Run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+          } >> "$GITHUB_STEP_SUMMARY"

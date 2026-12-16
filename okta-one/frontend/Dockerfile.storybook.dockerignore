@@ -1,0 +1,40 @@
+# Build context allowlist for frontend/Dockerfile.storybook (built from repo root).
+# BuildKit uses this file in place of the root .dockerignore when it exists.
+
+# Workspaces / build artifacts
+**/node_modules
+**/.next
+**/out
+**/build
+**/dist
+**/coverage
+**/storybook-static
+
+# VCS / IDE / OS
+.git
+.github
+.vscode
+.idea
+.DS_Store
+**/*.log
+
+# Local env files
+**/.env
+**/.env.*
+!**/.env.sample
+
+# Misc
+**/*.bak
+**/*.tmp
+
+# Out-of-scope monorepo paths
+api
+backend
+infra
+libs
+terminals
+testing
+.langgraph_api
+.husky
+.claude
+.cursor

@@ -1,0 +1,80 @@
+import type { SxProps, Theme } from "@mui/material";
+import {
+  BorderColorDisplay,
+  Spacing2,
+  Spacing3,
+  Spacing4,
+} from "@okta/odyssey-design-tokens";
+
+export const dashboardWidgetsStyles = {
+  chart: { minBlockSize: "14rem", width: "100%" },
+  emptyCell: {
+    color: "text.secondary",
+    paddingBlock: Spacing4,
+    textAlign: "center !important",
+  },
+  emptyState: {
+    alignItems: "center",
+    color: "text.secondary",
+    display: "flex",
+    justifyContent: "center",
+    minBlockSize: "7.5rem",
+    padding: Spacing4,
+    textAlign: "center",
+  },
+  failedSummary: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: Spacing4,
+    padding: Spacing4,
+  },
+  grid: {
+    display: "grid",
+    gap: Spacing4,
+    gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" },
+  },
+  loadMore: { marginBlockStart: "auto", padding: Spacing3 },
+  metric: { display: "flex", flexDirection: "column", gap: Spacing2 },
+  metricValue: { fontSize: "2rem", fontWeight: 700, lineHeight: 1 },
+  table: {
+    borderCollapse: "collapse",
+    tableLayout: "fixed",
+    width: "100%",
+    "& th, & td": {
+      borderBottom: `1px solid ${BorderColorDisplay}`,
+      padding: Spacing3,
+      textAlign: "left",
+      verticalAlign: "middle",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    },
+    "& th": { fontSize: "0.75rem", fontWeight: 600 },
+    "& td": { fontSize: "0.875rem" },
+  },
+  tableScroll: {
+    overflowX: "auto",
+    paddingInline: Spacing4,
+    "& table": { minInlineSize: "36rem" },
+  },
+  tabs: {
+    borderBottom: `1px solid ${BorderColorDisplay}`,
+    display: "flex",
+    gap: Spacing4,
+    paddingInline: Spacing4,
+  },
+  tab: {
+    background: "none",
+    borderBottomColor: "transparent",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "2px",
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    borderTopWidth: 0,
+    color: "inherit",
+    cursor: "pointer",
+    paddingBlock: Spacing3,
+  },
+  tabActive: { borderBottomColor: "#4c64ff", color: "#243edb" },
+  widgetStack: { display: "flex", flexDirection: "column", gap: Spacing4 },
+} satisfies Record<string, SxProps<Theme>>;

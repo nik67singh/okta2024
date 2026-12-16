@@ -1,0 +1,29 @@
+apiVersion: v2
+name: agents-platform-sensor
+description: |
+  Per-product Argo Events Sensors for GitHub push (deploy) and pull_request
+  (PR CI) events.
+
+  Products-driven: loops over every product in products.yaml. Push Sensors are
+  always per-product. PR Sensors are per-product for standalone repos, or one
+  shared `<rootSlug>-pr` Sensor per repo with multiple products (dispatches
+  agents-pipeline-pr-router as `<rootSlug>-pr-dispatch-*`).
+
+  Branch/tag filter conventions (matching the agents-pipeline-deploy template's
+  detect-environment step):
+    refs/heads/<primaryBranch>            → dev
+    refs/tags/v<sem>-rc<N>                → uat
+    refs/tags/v<sem>  (no -rc)            → prod
+  Where `primaryBranch` defaults to `main` and can be overridden per
+  product via `products.yaml.<entry>.primaryBranch` (no current overrides —
+  every onboarded product ships from `main`).
+
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - argo-events
+  - sensor
+  - products-driven
+maintainers:
+  - name: TDI DevProd

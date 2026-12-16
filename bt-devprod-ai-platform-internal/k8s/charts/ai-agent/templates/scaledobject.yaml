@@ -1,0 +1,76 @@
+{{- if .Values.hpa.keda.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: keda-{{ include "ai-agent.name" . }}-auth
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '4'
+spec:
+  secretTargetRef:
+    - parameter: customAuthHeader
+      name: grafana-cloud-prometheus-auth
+      key: authorizationHeader
+    - parameter: customAuthValue
+      name: grafana-cloud-prometheus-auth
+      key: authorization
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "ai-agent.name" . }}
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '4'
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: {{ include "ai-agent.name" . }}
+
+  pollingInterval: {{ .Values.hpa.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.hpa.keda.cooldownPeriod }}
+  minReplicaCount: {{ .Values.hpa.minReplicas }}
+  maxReplicaCount: {{ .Values.hpa.maxReplicas }}
+
+  triggers:
+    {{- if .Values.hpa.keda.query }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.hpa.keda.prometheusAddress }}
+        query: {{ .Values.hpa.keda.query }}
+        threshold: {{ .Values.hpa.keda.threshold | quote }}
+        authModes: "custom"
+      authenticationRef:
+        name: keda-{{ include "ai-agent.name" . }}-auth
+    {{- end }}
+    {{- if .Values.hpa.keda.rpsQuery }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.hpa.keda.prometheusAddress }}
+        query: {{ .Values.hpa.keda.rpsQuery }}
+        threshold: {{ .Values.hpa.keda.rpsThreshold | quote }}
+        authModes: "custom"
+      authenticationRef:
+        name: keda-{{ include "ai-agent.name" . }}-auth
+    {{- end }}
+    {{- if .Values.hpa.keda.activeCallsQuery }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.hpa.keda.prometheusAddress }}
+        query: {{ .Values.hpa.keda.activeCallsQuery }}
+        threshold: {{ .Values.hpa.keda.activeCallsThreshold | quote }}
+        authModes: "custom"
+      authenticationRef:
+        name: keda-{{ include "ai-agent.name" . }}-auth
+    {{- end }}
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: {{ .Values.hpa.keda.targetMemory | quote }}
+{{- end }}

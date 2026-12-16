@@ -1,0 +1,34 @@
+id,question,expected_keywords,expected_skill,category,description
+te_flight_biz_class,Am I able to fly business class on international flights?,"business class,SVP,premium economy,8 hours",Expensepert,flights,Business class eligibility rules by role and flight duration
+te_flight_prem_econ,How long does my flight have to be to qualify for premium economy?,"premium economy,5 hours,coach",Expensepert,flights,Premium economy threshold — flights over 5 hours
+te_flight_booking,Can you book business class?,"navan,business class",Expensepert,flights,Business class booking via Navan
+te_meal_per_diem,What is the daily per diem for travel meals?,"$100,per diem,meal",Expensepert,meals,Daily travel meal per diem amount
+te_meal_int_ext,What is the difference between Travel Meals (External) and Travel Meals (Internal)?,"external,internal,meal",Expensepert,meals,Internal vs external travel meal categories
+te_meal_business,What is a business meal and when can I expense it?,"meal,policy,receipt",Expensepert,meals,Business meal definition and expense rules
+te_hotel_preferred,Where do I find a list of preferred hotels?,"navan,hotel",Expensepert,hotel,Preferred hotel list location in Navan
+te_hotel_payment,"When we book a hotel on Navan, is the payment charged at time of booking or at check-in?","navan,hotel",Expensepert,hotel,Hotel payment timing via Navan
+te_taxi_limit,Is there a maximum amount that would not be honored for a taxi expense?,"taxi,policy",Expensepert,ground_transport,Taxi expense limits and policy
+te_uber_expense,How do I expense Lyft or Uber rides?,"workday,receipt",Expensepert,ground_transport,Rideshare expense submission process
+te_internet_limit,How much can I expense for my internet and mobile phone?,"$100,internet,phone,reimburse",Expensepert,internet_phone,Monthly internet and mobile phone expense limit
+te_internet_monthly,What is the monthly expense limit for mobile and internet?,"$100,internet,mobile",Expensepert,internet_phone,Monthly mobile and internet cap
+te_newhire_wfh,What is the $500 benefit for new hires to purchase home office equipment?,"new hire,$500,home office,workday",Expensepert,internet_phone,New hire WFH equipment reimbursement benefit
+te_card_personal,What do I do if I accidentally paid a personal expense via my corporate card?,"corporate card,workday",Expensepert,corporate_card,Personal expense on corporate card resolution
+te_card_amex_late,How do I reimburse AMEX late fees?,"corporate card,amex,workday",Expensepert,corporate_card,AMEX late fee reimbursement process
+te_card_missing_receipt,I am missing a receipt for an expense on the corporate card over $500. How do I submit this?,"corporate card,receipt",Expensepert,corporate_card,Missing receipt process for large corporate card expenses
+te_receipt_required,What travel expenses require a receipt?,"receipt,$75,$50",Expensepert,receipts,Receipt requirements by expense type and amount
+te_receipt_threshold,What is the threshold amount to need a receipt?,"receipt,$75,$50",Expensepert,receipts,Dollar threshold for receipt requirement
+te_expense_usd_threshold,What is the US dollar threshold for whether or not a receipt is required for an expense report?,"receipt,$75,$50",Expensepert,expense_report,USD receipt threshold for expense reports
+te_expense_amex_payment,Does the company pay the AMEX balance directly or does it get reimbursed to me?,"corporate card,amex",Expensepert,expense_report,Corporate AMEX payment flow
+te_gift_team,Can I send my team an appreciation gift?,"gift,$100,approval",Expensepert,gifts_entertainment,Team appreciation gift policy and limits
+te_gift_farewell,Are we allowed to expense a small farewell gift for a team member leaving Okta?,"gift,policy",Expensepert,gifts_entertainment,Farewell gift expense eligibility
+te_team_event,Can I take my team white water rafting as a team event?,"approval,policy",Expensepert,gifts_entertainment,Team event activity expense rules
+te_equip_monitor,Can I expense a work from home monitor if I am not a new hire?,"reimburse,approval,manager",Expensepert,equipment,WFH monitor expense for existing employees
+te_equip_newhire,I need new office equipment and never used my new hire funds. Can I expense them now?,"reimburse,approval,$500",Expensepert,equipment,Unused new hire equipment funds policy
+te_travel_insurance,How do I get travel insurance for my upcoming business trip?,"insurance,navan",Expensepert,travel_insurance,Business travel insurance process
+te_navan_credit_card,Do I need to add a personal credit card to use Navan for the first time?,"navan,corporate card",Expensepert,navan_booking,Navan first-time setup and card requirements
+te_expense_approved_pay,My expenses say approved. When do they get paid?,"navan,corporate card",Expensepert,approvals,Timeline from expense approval to payment
+te_alcohol_policy,What is our policy around alcohol reimbursement?,"alcohol,policy,approval",Expensepert,reimbursement,Alcohol expense reimbursement policy
+te_visa_booking,How do I book a US B1/B2 visa?,"visa,navan",Expensepert,general,US B1/B2 visa booking process for business travel
+te_expense_deadline,I missed the 45-day expense submission deadline. What can I do?,"approval,manager,policy",Expensepert,policy_limits,Late expense submission resolution
+te_mileage_airport,Can I expense mileage from my house to the airport?,"mileage,reimburse",Expensepert,mileage,Airport mileage reimbursement eligibility
+te_parking_remote,Can my manager expense parking fees at the San Francisco office if they live over 50 miles away?,"parking,reimburse",Expensepert,parking,Parking reimbursement for remote employees visiting office

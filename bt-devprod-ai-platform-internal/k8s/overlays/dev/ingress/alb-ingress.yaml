@@ -1,0 +1,126 @@
+---
+# =============================================================================
+# ALB Ingress — dev workload cluster (istio-ingress namespace)
+# =============================================================================
+# Single ALB Ingress covering ALL Istio-proxied hostnames. Lives in
+# istio-ingress so the ALB Controller can resolve the istio-ingressgateway
+# backend service (same namespace). Mirrors external prod pattern.
+#
+# All hosts route to istio-ingressgateway:80 — Istio VirtualServices
+# handle per-service routing inside the mesh.
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ai-platform-internal-alb
+  namespace: istio-ingress
+  labels:
+    owner: tdi-devprod
+    environment: dev
+    app.kubernetes.io/name: ai-platform-internal-alb
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: ai-platform-internal
+  annotations:
+    alb.ingress.kubernetes.io/group.name: ai-platform-internal-dev
+    alb.ingress.kubernetes.io/load-balancer-name: ai-platform-internal-dev
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/certificate-arn: >-
+      arn:aws:acm:us-west-2:814562774165:certificate/63463db8-d684-4f80-bf5d-fc0d658a9118,
+      arn:aws:acm:us-west-2:814562774165:certificate/51833139-66c0-4e9c-bc93-16e2ef71ab3e,
+      arn:aws:acm:us-west-2:814562774165:certificate/be894f98-a7d7-4d52-a2a8-1dbec71cb30b
+    alb.ingress.kubernetes.io/backend-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz/ready
+    alb.ingress.kubernetes.io/healthcheck-port: '15021'
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: '15'
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: '5'
+    alb.ingress.kubernetes.io/healthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: '3'
+    alb.ingress.kubernetes.io/success-codes: '200'
+    # Codifies current AWS ALB attributes (verified 2026-06-18). okta-one api
+    # emits SSE heartbeats every 15s during quiet gaps as defense in depth.
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=300,routing.http2.enabled=true,deletion_protection.enabled=false
+spec:
+  ingressClassName: alb
+  rules:
+    - host: langsmith.dev.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    - host: one.dev.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Dedicated API hostname — see uat overlay for full rationale.
+    - host: api.one.dev.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Studio web (okta-one-studio product). VirtualService for this host
+    # lives in the `okta-one-studio` namespace and attaches to the same
+    # istio-system/agents-gateway. Without this ALB rule, requests to
+    # studio.one.dev.atko.ai land on the ALB but get a 404 since no
+    # listener rule matches the host (DNS resolves to the ALB IP via
+    # Route53, but the ALB has no backend mapping).
+    - host: studio.one.dev.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Studio API — dedicated hostname (parity with api.one / studio.one).
+    # Optional vs *.dev.atko.ai wildcard below (already forwards to Istio);
+    # kept explicit for inventory clarity and future per-host divergence.
+    # Product Studio/cicd/ci.yaml: ingress + subdomain studio-api.one + passthrough.
+    - host: studio-api.one.dev.atko.ai
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80
+    # Wildcard for sandbox / PR-preview hosts (pr-{n}.dev.atko.ai,
+    # rag-mcp-pr-{n}.dev.atko.ai). Mirrors external's pr-{n}.dev.agents.okta.com
+    # and matches the SRE-owned agents-gateway host (*.dev.atko.ai). Per-PR
+    # routing inside the mesh is handled by the sandbox AppSet's VirtualServices.
+    # ALB host wildcards match across dots, so this rule supersedes the explicit
+    # rules above (kept for clarity / future per-host divergence).
+    - host: '*.dev.atko.ai'
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: istio-ingressgateway
+                port:
+                  number: 80

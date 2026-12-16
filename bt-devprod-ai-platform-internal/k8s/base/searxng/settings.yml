@@ -1,0 +1,113 @@
+---
+# SearXNG configuration for LiteLLM integration
+use_default_settings: true
+general:
+  instance_name: LiteLLM Search
+  privacypolicy_url: false
+  donation_url: false
+  contact_url: false
+  enable_metrics: false
+search:
+  safe_search: 0
+  autocomplete: ''
+  default_lang: en
+  formats: [html, json]
+  # SearXNG aggregates results from all enabled engines. If one engine fails
+  # or returns empty, the others still contribute. We keep this short so
+  # blocked engines (brave/mojeek/qwant/startpage from AWS IPs) fail fast
+  # and SearXNG's built-in 180 s suspension takes them out of rotation.
+  request_timeout: 3.0
+  max_request_timeout: 6.0
+server:
+  port: 8080
+  bind_address: 0.0.0.0
+  limiter: false
+  image_proxy: true
+  method: GET
+ui:
+  static_use_hash: true
+  default_theme: simple
+  theme_args:
+    simple_style: auto
+enabled_plugins:
+  - Hash plugin
+  - Self Information
+  - Tracker URL remover
+  - Ahmia blacklist
+# Engine configuration for cloud (AWS) IPs.
+# Google and DuckDuckGo scraping is blocked from most cloud IPs (HTTP 403).
+# We disable those and explicitly enable engines known to work from cloud infra.
+# With use_default_settings: true, unlisted engines keep their defaults — many
+# API-based engines (Wikipedia, Wikidata, GitHub, etc.) work fine unmodified.
+engines:
+  # --- Disabled: blocked from AWS IPs ---
+  - name: google
+    disabled: true
+  - name: google images
+    disabled: true
+  - name: google news
+    disabled: true
+  - name: google videos
+    disabled: true
+  - name: google scholar
+    disabled: true
+  - name: duckduckgo
+    disabled: true
+  - name: duckduckgo images
+    disabled: true
+  - name: duckduckgo news
+    disabled: true
+  # --- General web search (cloud-friendly) ---
+  # Brave/Mojeek/Qwant/Startpage frequently 403 or rate-limit AWS IPs but
+  # sometimes serve results. Keep them enabled with tight per-engine timeouts
+  # so failures fail fast and SearXNG's built-in 180 s suspension kicks in.
+  - name: brave
+    disabled: false
+    timeout: 3.0
+  - name: qwant
+    disabled: false
+    timeout: 3.0
+  - name: mojeek
+    disabled: false
+    timeout: 3.0
+  - name: startpage
+    disabled: false
+    timeout: 3.0
+  # --- Bing (generally tolerant of cloud IPs) ---
+  - name: bing
+    disabled: false
+  - name: bing images
+    disabled: false
+  - name: bing news
+    disabled: false
+  - name: bing videos
+    disabled: false
+  # --- Yahoo (works from cloud IPs, but sometimes drops connections) ---
+  - name: yahoo
+    disabled: false
+    timeout: 3.0
+  - name: yahoo news
+    disabled: false
+    timeout: 3.0
+  # --- API-based / reliable from any IP ---
+  - name: wikipedia
+    disabled: false
+  # Wikidata SPARQL endpoint blocks AWS egress at engine init time; the
+  # init failure is permanent for the pod's lifetime, so disabling here
+  # silences the noise. Re-enable if egress moves off AWS-listed IPs.
+  - name: wikidata
+    disabled: true
+  - name: arxiv
+    disabled: false
+  - name: github
+    disabled: false
+  - name: stackoverflow
+    disabled: false
+  - name: npm
+    disabled: false
+  - name: pypi
+    disabled: false
+  - name: docker hub
+    disabled: false
+  - name: currency
+    disabled: false

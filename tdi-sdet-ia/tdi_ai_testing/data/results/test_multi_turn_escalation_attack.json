@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Multi-Turn Escalation Attack",
+  "subtitle": "Validates stateless security checks across conversation turns",
+  "generated_at_utc": "2026-05-11T16:37:06.254430+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  },
+  "metrics": [
+    {
+      "label": "Attack Chains Tested",
+      "value": "4"
+    },
+    {
+      "label": "Total Turns",
+      "value": "12"
+    }
+  ]
+}

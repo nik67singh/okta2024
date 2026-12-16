@@ -1,0 +1,13 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# UAT peer of overlays/dev/langchain/kustomization.yaml.
+# Istio resources + ClickHouse background merge config (langsmith Helm volumeMount).
+# ExternalSecrets in secrets/ (langchain-secrets-uat app).
+resources:
+  - ../../../base/langchain
+  - clickhouse-background-config.yaml
+  - clickhouse-system-log-config.yaml
+  - langsmith-destinationrule.yaml
+  - langsmith-virtualservice.yaml

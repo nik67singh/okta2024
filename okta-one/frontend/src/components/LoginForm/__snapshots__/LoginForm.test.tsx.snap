@@ -1,0 +1,45 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`LoginForm should match snapshot 1`] = `
+<DocumentFragment>
+  <main
+    class="MuiBox-root css-1snol9n"
+  >
+    <h1
+      class="MuiBox-root css-w1l3do"
+    >
+      Okta One
+    </h1>
+    <img
+      alt="Okta One"
+      height="93"
+      src="/okta-one-text-logo.svg"
+      style="display: block; margin: 0px auto; width: 60%; max-width: 320px;"
+      width="310"
+    />
+    <p
+      class="MuiTypography-root MuiTypography-body1 css-1pnmrwp-MuiTypography-root"
+      tabindex="-1"
+    >
+      Your digital co-workers, all in one place
+    </p>
+    <img
+      alt=""
+      height="439"
+      src="/login-dex.svg"
+      style="display: block; margin: 0px auto; width: 100%; max-width: 420px;"
+      width="463"
+    />
+    <button
+      class="MuiButtonBase-root MuiButton-root MuiButton-secondary MuiButton-secondaryPrimary MuiButton-sizeMedium MuiButton-secondarySizeMedium MuiButton-colorPrimary MuiButton-root MuiButton-secondary MuiButton-secondaryPrimary MuiButton-sizeMedium MuiButton-secondarySizeMedium MuiButton-colorPrimary css-1w1rijm-MuiButtonBase-root-MuiButton-root"
+      tabindex="0"
+      type="button"
+    >
+      Continue with Okta
+      <span
+        class="MuiTouchRipple-root css-8je8zh-MuiTouchRipple-root"
+      />
+    </button>
+  </main>
+</DocumentFragment>
+`;

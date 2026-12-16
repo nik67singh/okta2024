@@ -1,0 +1,102 @@
+agent:
+  slug: external-cs
+  host: https://ai-agents.dev.agents.okta.com/api
+  default_endpoint: /v1/chat/wait
+  query_methods: query_methods.py
+endpoints:
+  chat: /v1/chat/wait
+environments:
+  - name: dev
+    host: https://ai-agents.dev.agents.okta.com/api
+    grafana: https://oktatdi.grafana.net/d/vipd644/external-cs-dev-load-test
+  - name: uat
+    host: https://ai-agents.uat.agents.okta.com/api
+    grafana: https://oktatdi.grafana.net/d/vih57jp/external-cs-uat-load-test
+auth:
+  method: none
+test_mode: rps
+queries_source: testdata/load_queries.json
+rps_stages:
+  - target_rps: 0.5
+    ramp_seconds: 10
+    hold_seconds: 180
+  - target_rps: 1
+    ramp_seconds: 15
+    hold_seconds: 180
+  - target_rps: 5
+    ramp_seconds: 30
+    hold_seconds: 120
+  - target_rps: 10
+    ramp_seconds: 30
+    hold_seconds: 120
+  - target_rps: 15
+    ramp_seconds: 20
+    hold_seconds: 60
+  - target_rps: 20
+    ramp_seconds: 20
+    hold_seconds: 60
+stress_stages:
+  - duration: 120
+    users: 1
+    spawn_rate: 1
+  - duration: 180
+    users: 5
+    spawn_rate: 2
+  - duration: 300
+    users: 10
+    spawn_rate: 2
+  - duration: 600
+    users: 100
+    spawn_rate: 10
+  - duration: 900
+    users: 500
+    spawn_rate: 20
+ip_spoofing:
+  spoof: true
+  address:
+    network_1: 222
+    network_2: 2
+    network_3_min: 0
+    network_3_max: 255
+    host_min: 1
+    host_max: 254
+guardrails:
+  abort_on_low_success: true
+  fail_threshold: 20
+  max_duration: 600
+  max_total_users: 600
+  warnings:
+    warn: true
+    duration_threshold: 300
+    user_threshold: 300
+worker_pool:
+  expected_workers: 4
+  pool_multiplier: 30
+  max_users_per_worker: 150
+rate_limit_phrases:
+  - "reached the daily limit"
+  - "sign in to your account"
+  - "unlock more requests"
+  - "rate limit"
+  - "too many requests"
+  - "quota exceeded"
+distributed:
+  worker_replicas: 4
+  external_ports:
+    web_ui: 8089
+    worker_communication: 5557
+  healthcheck:
+    interval: 10
+    timeout: 5
+    retries: 3
+infrastructure:
+  cpu:
+    master: 1024
+    worker: 512
+  memory:
+    master: 2048
+    worker: 1024
+  oidc_secret_name: "ODIC_TDI_Locust_ExternalCSBot_RITM0322172"
+reporting:
+  bucket: tdi-test-locust-reports-external-cs
+  prefix: test-results

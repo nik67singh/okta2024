@@ -1,0 +1,70 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Component Structure" />
+
+# Component Structure
+
+Every component follows this pattern:
+
+```tsx
+// ComponentName.tsx
+'use client'; // only if it uses hooks or browser APIs — omit for pure/static renders
+
+import { FC } from 'react';
+import { Box } from '@okta/odyssey-react-mui';
+import { styles } from './ComponentName.styles';
+
+export namespace ComponentName {
+  export interface Props {
+    // ...
+  }
+}
+
+export const ComponentName: FC<ComponentName.Props> = ({/* props */}) => {
+  return <Box sx={styles.root}>...</Box>;
+};
+```
+
+```ts
+// index.ts
+export { ComponentName } from './ComponentName';
+```
+
+**Namespace pattern:** Props are namespaced as `ComponentName.Props` so they stay unambiguous when multiple components are imported together. ESLint is configured with `@typescript-eslint/no-namespace: off` to allow this. Components with no props (e.g. `LegalFooter`) skip the namespace and `Props` entirely — only add it once there's something to type. A component's other public types can live in the same namespace, e.g. `Stream.Props` alongside a `Stream.Position` type, and get referenced from outside as `Stream.Props`.
+
+**`'use client'`:** add it only when the component calls a hook (`useState`, `useEffect`, `useRef`, `useForm`, …) or touches a browser API (`document`, `window`, popovers). Components that just compose other components or render static markup (e.g. `LegalFooter`, `OrbitLoader`) omit it.
+
+**Named exports only** — no default exports. Every component is a plain `FC`; `memo` is not the default — it only shows up around list items re-rendered on every message (`Conversation`'s internal `MessageItem`/`MessageList`, `MarkdownRenderer`), not on components generally.
+
+## Sub-components
+
+A component with internal pieces that aren't reused elsewhere nests them under `components/`, each following the same file pattern:
+
+```text
+Conversation/
+├── index.ts
+├── Conversation.tsx
+├── Conversation.styles.ts
+├── Conversation.test.tsx
+├── Conversation.stories.tsx
+├── data.mock.ts
+└── components/
+    ├── Response/
+    │   ├── index.ts
+    │   ├── Response.tsx
+    │   └── Response.styles.ts
+    └── HitlFormCard/
+        ├── index.ts
+        ├── HitlFormCard.tsx
+        └── HitlFormCard.styles.ts
+```
+
+Sub-components are plain components in their own right — same `ComponentName.tsx` + `index.ts` + `Props` namespace pattern — imported by the parent via relative path (`./components/Response`) and re-exported from nowhere else. Siblings under the same `components/` directory can import directly from each other (e.g. `HitlFormCard` imports `MarkdownRenderer` from `../Response/MarkdownRenderer`) rather than going through the parent.
+
+## Mock data
+
+Components with realistic fixture needs (Storybook, tests) keep a `data.mock.ts` alongside the component exporting `MOCK_*` constants typed against the same domain types the component uses — not ad hoc inline fixtures duplicated across `.stories.tsx` and `.test.tsx`.
+
+## Comments
+
+Default to no comments — named identifiers should carry the meaning. Where a short `/**` JSDoc comment does appear, it's on a non-obvious prop (in the `Props` namespace) or a subtle invariant in a helper function, explaining _why_, not _what_.

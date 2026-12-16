@@ -1,0 +1,20 @@
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: appset-plugin
+  namespace: appset-plugin
+  labels:
+    app: appset-plugin
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  # Keep 2 of 3 replicas available during voluntary disruption (node
+  # drain, Karpenter consolidation, rolling deploy). AppSet generation
+  # tolerates brief plugin unavailability — the controller reuses the
+  # last good response per generation cycle — so minAvailable=2 is
+  # sufficient and doesn't block legitimate disruption.
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: appset-plugin

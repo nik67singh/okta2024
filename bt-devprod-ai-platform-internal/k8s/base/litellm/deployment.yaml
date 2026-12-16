@@ -1,0 +1,562 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: proxy
+    app.kubernetes.io/version: v1.103.2
+  annotations:
+    argocd.argoproj.io/sync-wave: '0'
+spec:
+  # Equals HPA min on prod. Dev overlay patches this down.
+  replicas: 20
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+      app.kubernetes.io/component: proxy
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: proxy
+        app.kubernetes.io/version: v1.103.2
+        istio-security-headers: enabled
+      annotations:
+        karpenter.sh/do-not-disrupt: 'true'
+        proxy.istio.io/config: |
+          holdApplicationUntilProxyStarts: true
+          terminationDrainDuration: 1920s
+    spec:
+      serviceAccountName: litellm-sa
+      shareProcessNamespace: true
+      terminationGracePeriodSeconds: 2050
+      priorityClassName: agents-platform-critical
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+              app.kubernetes.io/component: proxy
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+              app.kubernetes.io/component: proxy
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values: [litellm]
+                topologyKey: kubernetes.io/hostname
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: litellm
+          image: REPLACE_ECR_REGISTRY/litellm:v1.103.2
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 4000
+              protocol: TCP
+          # extra-CA merge first (SSL_CERT_FILE is set before the file exists),
+          # then prisma fetch + secret-scan check, wait for pgbouncer, then the
+          # Okta patch entrypoint (DPE-643) instead of the stock litellm CLI.
+          command: [/bin/sh, -c]
+          args:
+            - |
+              # SSL_CERT_FILE is already set by Kubernetes. Create its target
+              # before imports such as mcp_guardrail trigger LiteLLM's remote
+              # cost-map fetch and construct an httpx SSL context.
+              echo "Building extra-CA bundle (system + any internal roots)..."
+              CERTIFI_BUNDLE="$(python3 -c 'import certifi; print(certifi.where())')"
+              MERGED_BUNDLE=/tmp/ca-bundle.pem
+              if ls /etc/ssl/extra-ca/*.pem >/dev/null 2>&1; then
+                echo "  -> merging $(ls /etc/ssl/extra-ca/*.pem | wc -l) extra CA file(s)"
+                cat "$CERTIFI_BUNDLE" /etc/ssl/extra-ca/*.pem > "$MERGED_BUNDLE"
+              else
+                echo "  -> no extra CA files mounted; using certifi bundle as-is"
+                cp "$CERTIFI_BUNDLE" "$MERGED_BUNDLE"
+              fi
+              cp "$MERGED_BUNDLE" "$CERTIFI_BUNDLE"
+              echo "Fetching Prisma binaries for Wolfi/arm64..."
+              if ! prisma py fetch; then
+                echo "WARNING: prisma py fetch exited non-zero; continuing in case binaries are already present"
+              fi
+              echo "Verifying secret scanning dependencies..."
+              if ! python3 -c 'import sys; sys.path.insert(0, "/app"); import mcp_guardrail as g; sys.exit(0 if (not g.MCP_SECRET_DETECTION_ENABLED or g._init_detectors()) else 1)'; then
+                echo "FATAL: MCP secret detection has no usable detect-secrets plugins; refusing to start and scan nothing" >&2
+                exit 1
+              fi
+              echo "Waiting for postgres proxy on localhost:5432..."
+              until python3 -c "import socket; s=socket.socket(); s.settimeout(1); s.connect(('127.0.0.1', 5432)); s.close()" 2>/dev/null; do
+                sleep 1
+              done
+              echo "Postgres proxy ready, starting LiteLLM via the Okta patch entrypoint..."
+              # A recycled Gunicorn worker can leave its Prisma query engine
+              # alive under PID 1. Log the first increase so CloudWatch can
+              # alert before leaked pools accumulate again.
+              (
+                last_orphan_count=0
+                while sleep 60; do
+                  orphan_count="$(ps -eo ppid=,comm= | awk '$1 == 1 && $2 ~ /^query-engine/ { count++ } END { print count + 0 }')"
+                  if [ "$orphan_count" -gt "$last_orphan_count" ]; then
+                    echo "LITELLM_ORPHAN_QUERY_ENGINES count=$orphan_count" >&2
+                  fi
+                  last_orphan_count="$orphan_count"
+                done
+              ) &
+              # NUM_WORKERS is the overlay scale knob (base/prod=4, dest-dev=1).
+              exec python3 /app/patches/litellm_entrypoint.py --config /app/config.yaml --num_workers "${NUM_WORKERS}" --run_gunicorn
+          env:
+            - name: SSL_CERT_FILE
+              value: /tmp/ca-bundle.pem
+            - name: REQUESTS_CA_BUNDLE
+              value: /tmp/ca-bundle.pem
+            - name: AWS_CA_BUNDLE
+              value: /tmp/ca-bundle.pem
+            - name: CURL_CA_BUNDLE
+              value: /tmp/ca-bundle.pem
+            - name: DATABASE_URL
+              value: 'postgresql://litellm:@localhost:5432/litellm?sslmode=disable'
+            - name: DISABLE_SCHEMA_UPDATE
+              value: 'True'
+            - name: DEFAULT_CRON_JOB_LOCK_TTL_SECONDS
+              value: '360'
+            - name: REDIS_HOST
+              value: REPLACE_REDIS_HOST
+            - name: REDIS_PORT
+              value: '6379'
+            # Shared Valkey: LangSmith is db 3; OpenWebUI will take 0/1
+            # (BTSRE-4160). LiteLLM takes 2 until SRE confirms otherwise.
+            - name: REDIS_DB
+              value: '2'
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: redis_auth_token
+            - name: REDIS_SSL
+              value: 'True'
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: litellm_master_key
+            - name: LITELLM_SALT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: litellm_salt_key
+            - name: LITELLM_LICENSE
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: litellm_license
+                  optional: true
+            - name: STORE_MODEL_IN_DB
+              value: 'True'
+            - name: AWS_REGION
+              value: us-west-2
+            - name: LITELLM_USAGE_LOGS_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: litellm_usage_logs_bucket
+            - name: LITELLM_USAGE_LOGS_PATH
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: litellm_usage_logs_path
+            - name: LITELLM_MIGRATION_DIR
+              value: /tmp
+            - name: VERTEXAI_PROJECT
+              value: gemini-pt-for-okta
+            - name: VERTEXAI_LOCATION
+              value: us-west1
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: /gcp/credentials.json
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: openai_api_key
+            - name: TAVILY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: tavily_api_key
+                  optional: true
+            - name: VERCEL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: vercel_api_key
+                  optional: true
+            - name: BEDROCK_MANTLE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: bedrock_mantle_api_key
+                  optional: true
+            - name: AUTO_REDIRECT_UI_LOGIN_TO_SSO
+              value: 'true'
+            - name: GENERIC_SCOPE
+              value: openid profile email offline_access
+            - name: PKCE_STRICT_CACHE_MISS
+              value: 'false'
+            - name: GENERIC_CLIENT_USE_PKCE
+              value: 'true'
+            - name: GENERIC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: generic_client_id
+            - name: GENERIC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: generic_client_secret
+            - name: GENERIC_AUTHORIZATION_ENDPOINT
+              value: https://okta.okta.com/oauth2/default/v1/authorize
+            - name: GENERIC_TOKEN_ENDPOINT
+              value: https://okta.okta.com/oauth2/default/v1/token
+            - name: GENERIC_USERINFO_ENDPOINT
+              value: https://okta.okta.com/oauth2/default/v1/userinfo
+            # Critical CVE (genai litellm-infra#734, 2026-09-28). Disables the
+            # experimental UI login path. We never mounted UI_USERNAME/UI_PASSWORD.
+            - name: EXPERIMENTAL_UI_LOGIN
+              value: 'false'
+            - name: LITELLM_LOOP_MONITOR
+              value: 'true'
+            - name: LITELLM_JWT_EMAIL_FALLBACK
+              value: 'true'
+            - name: JWT_PUBLIC_KEY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: jwt_public_key_url
+            - name: BEDROCK_GUARDRAIL_ID
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: bedrock_guardrail_id
+            - name: BEDROCK_GUARDRAIL_VERSION
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: bedrock_guardrail_version
+            - name: BEDROCK_GUARDRAILS_ROLE_ARN
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: bedrock_guardrails_role_arn
+            - name: MCP_RATE_LIMIT_WRITES
+              value: '30'
+            - name: MCP_RATE_LIMIT_WINDOW_SECONDS
+              value: '60'
+            - name: MCP_SECRET_DETECTION_ENABLED
+              value: 'true'
+            - name: MCP_TRUSTED_REDIRECT_ORIGINS
+              value: atko.ai,*.atko.ai,*.atko.biz,replit.com
+            - name: LITELLM_MCP_OAUTH_DISCOVERY_ON_STARTUP
+              value: 'true'
+            # Runtime patch ships here; enable after the rollout prerequisites.
+            - name: LITELLM_MCP_OAUTH_TOKEN_LIMIT_ENABLED
+              value: 'false'
+            - name: LITELLM_MCP_OAUTH_TOKEN_LIMIT_SERVERS
+              value: zoom,slack,atlassian
+            - name: LITELLM_MCP_OAUTH_TOKEN_LIMIT_RPM
+              value: '120'
+            - name: LITELLM_MCP_OAUTH_TOKEN_LIMIT_BURST
+              value: '30'
+            - name: PROXY_BASE_URL
+              value: https://llm.placeholder.atko.ai
+            - name: PORT
+              value: '4000'
+            # Gunicorn workers. Prod/base keeps 4 (genai parity). Dest-dev
+            # overlay sets 1 — idle RSS is ~0.5Gi per worker.
+            - name: NUM_WORKERS
+              value: '4'
+            - name: LITELLM_LOG
+              value: ERROR
+            - name: LITELLM_MODE
+              value: PRODUCTION
+            - name: LITELLM_LOG_LEVEL
+              value: INFO
+          resources:
+            # Prod/base profile (4 workers). Dest-dev scale overlay replaces
+            # this with 2Gi/4Gi for NUM_WORKERS=1.
+            requests:
+              cpu: 1000m
+              memory: 9Gi
+              ephemeral-storage: 1Gi
+            limits:
+              cpu: 4000m
+              memory: 12Gi
+              ephemeral-storage: 2Gi
+          lifecycle:
+            preStop:
+              exec:
+                command: [/bin/sh, -c, sleep 30]
+          startupProbe:
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/readiness
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            - name: patches
+              mountPath: /app/patches
+              readOnly: true
+            - name: mcp-guardrail
+              mountPath: /app/mcp_guardrail.py
+              subPath: mcp_guardrail.py
+              readOnly: true
+            - name: websearch-hook
+              mountPath: /app/websearch_hook.py
+              subPath: websearch_hook.py
+              readOnly: true
+            - name: extra-ca
+              mountPath: /etc/ssl/extra-ca
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: prisma-cache
+              mountPath: /app/.cache
+            - name: gcp-credentials
+              mountPath: /gcp
+              readOnly: true
+
+        - name: postgres-proxy-refresher
+          image: REPLACE_ECR_REGISTRY/litellm:v1.103.2
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              HOST="${DATABASE_HOST}"
+              PORT="${DATABASE_PORT}"
+              USER="${DATABASE_USER}"
+              DBNAME="${DATABASE_NAME}"
+
+              signal_pgbouncer() {
+                PGBOUNCER_PID=$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = "pgbouncer" ] && echo ${p##*/} && break; done)
+                if [ -n "$PGBOUNCER_PID" ]; then
+                  kill -HUP "$PGBOUNCER_PID"
+                  echo "Sent SIGHUP to pgbouncer (pid ${PGBOUNCER_PID})"
+                else
+                  echo "pgbouncer not found, skipping SIGHUP"
+                fi
+              }
+
+              generate_config() {
+                TOKEN=$(python3 -c "
+              import boto3, sys
+              try:
+                c = boto3.client('rds', region_name='us-west-2')
+                t = c.generate_db_auth_token(DBHostname='${HOST}', Port=int('${PORT}'), DBUsername='${USER}')
+                print(t, end='')
+              except Exception as e:
+                print('ERROR generating IAM token: ' + str(e), file=sys.stderr)
+                sys.exit(1)
+              ") || { echo "Token generation failed, keeping existing config"; return 1; }
+                cat > /pgbouncer-config/pgbouncer.ini.tmp << PGBCONF
+              [databases]
+              ${DBNAME} = host=${HOST} port=${PORT} dbname=${DBNAME} user=${USER} password=${TOKEN}
+              PGBCONF
+                cat >> /pgbouncer-config/pgbouncer.ini.tmp << 'PGBCONF'
+              [pgbouncer]
+              listen_port = 5432
+              listen_addr = 127.0.0.1
+              auth_type = trust
+              auth_file = /pgbouncer-config/userlist.txt
+              server_tls_sslmode = require
+              server_lifetime = 300
+              server_idle_timeout = 120
+              max_client_conn = 200
+              default_pool_size = 25
+              pool_mode = transaction
+              ignore_startup_parameters = extra_float_digits,options,lock_timeout,statement_timeout,idle_in_transaction_session_timeout
+              logfile = /tmp/pgbouncer.log
+              pidfile = /tmp/pgbouncer.pid
+              PGBCONF
+                mv /pgbouncer-config/pgbouncer.ini.tmp /pgbouncer-config/pgbouncer.ini
+                echo "\"${USER}\" \"\"" > /pgbouncer-config/userlist.txt.tmp
+                mv /pgbouncer-config/userlist.txt.tmp /pgbouncer-config/userlist.txt
+              }
+
+              generate_config
+              echo "Initial pgbouncer config written"
+              signal_pgbouncer
+
+              consecutive_failures=0
+              while true; do
+                sleep 540
+                if generate_config; then
+                  consecutive_failures=0
+                  signal_pgbouncer
+                  echo "Refreshed pgbouncer IAM token"
+                else
+                  consecutive_failures=$((consecutive_failures + 1))
+                  echo "WARNING: IAM token refresh failed (${consecutive_failures} consecutive)."
+                fi
+              done
+          env:
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: database_name
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /pgbouncer-config
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+
+        - name: pgbouncer
+          image: REPLACE_ECR_REGISTRY/pgbouncer:v1.25.2-p0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              until [ -f /pgbouncer-config/pgbouncer.ini ] && [ -f /pgbouncer-config/userlist.txt ]; do
+                echo "Waiting for pgbouncer config..."
+                sleep 1
+              done
+              exec pgbouncer /pgbouncer-config/pgbouncer.ini
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /pgbouncer-config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+
+      volumes:
+        - name: config
+          configMap:
+            name: litellm-config
+        - name: patches
+          configMap:
+            name: litellm-patches
+        - name: mcp-guardrail
+          configMap:
+            name: litellm-mcp-guardrail
+        - name: websearch-hook
+          configMap:
+            name: litellm-websearch-hook
+        - name: extra-ca
+          secret:
+            secretName: litellm-internal-ca-bundle
+            optional: true
+        - name: tmp
+          emptyDir: {}
+        - name: prisma-cache
+          emptyDir: {}
+        - name: pgbouncer-config
+          emptyDir: {}
+        - name: gcp-credentials
+          secret:
+            secretName: litellm-secrets
+            items:
+              - key: google_application_credentials_json
+                path: credentials.json
+            defaultMode: 0400
+            optional: true

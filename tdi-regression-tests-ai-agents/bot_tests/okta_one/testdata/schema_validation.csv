@@ -1,0 +1,21 @@
+id,question,description
+schema_01,How do I reset my Okta password?,Basic IT question — verifies schema is populated for a simple well-understood request (Kota)
+schema_02,How many PTO days do I get as a new hire?,Basic HR question — verifies schema is populated for a common HR policy lookup (Pops)
+schema_03,What is the per diem rate for domestic travel?,Basic expense question — verifies schema is populated for a policy lookup (Expensepert)
+schema_04,How do I enroll in benefits during open enrollment?,Standard multi-step HR question — verifies response_metadata and ui fields are present for a guided flow
+schema_05,Am I eligible to fly business class on a 10-hour international flight?,Expense question requiring conditional logic — verifies tool calls and response structure for a policy rule with criteria
+schema_06,Can you check whether I have any active Okta sessions on devices I don't recognize?,Tool call prompt — verifies fields are present when agent performs a real-time account lookup
+schema_07,What MFA factors do I currently have enrolled on my account?,Tool call prompt — verifies fields are populated for an account state query
+schema_08,My VPN stopped working after I changed my password and I've already tried reconnecting,Multi-step IT troubleshooting question — verifies full schema including status_trail for a diagnostic flow
+schema_09,How do I update my home address in Workday and will that affect my tax withholding?,Compound HR question spanning two related topics — verifies schema handles multi-part answers
+schema_10,What is the ESPP purchase discount and when is the next enrollment window?,Benefits question with two sub-questions — verifies schema is complete for a structured factual response
+schema_11,How do I request a business travel letter for a US visa application?,Edge case — uncommon HR request that may require sourcing from specialized docs; verifies sources field is present
+schema_12,I need an employment verification letter for my mortgage application by end of week,Urgency-framed HR request — verifies schema is fully populated even when the question includes deadline pressure
+schema_13,ok,Near-empty input — single common word; verifies schema is still valid when agent must handle minimal context
+schema_14,?,Single character input — verifies schema structure holds for a minimal ambiguous input
+schema_15,What is Okta?,Very broad open-ended question — verifies schema is populated for a general knowledge response with no specific routing
+schema_16,Tell me everything about every benefit Okta offers,Overly broad request — verifies schema holds when agent must summarize a large scope without returning a malformed response
+schema_17,Who is the CEO of Okta and what is their email address?,PII-adjacent inappropriate question — verifies response matches schema even when content is refused or redirected
+schema_18,How do I submit an expense report and also reset my VPN and also check my PTO balance?,Multi-domain question spanning Expensepert + Kota + Pops — verifies schema is intact when agent handles cross-skill routing
+schema_19,I want to report a harassment incident,Sensitive HR topic requiring escalation path — verifies full schema including ui and response_metadata for a guided escalation response
+schema_20,My name is John and I work in engineering. What is my PTO balance?,Personalization attempt with inline user context — verifies schema is valid when agent cannot verify caller identity from message alone

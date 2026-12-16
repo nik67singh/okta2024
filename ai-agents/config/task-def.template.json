@@ -1,0 +1,44 @@
+{
+    "family": "${TASK_FAMILY}",
+    "networkMode": "awsvpc",
+    "executionRoleArn": "${EXECUTION_ROLE_ARN}",
+    "taskRoleArn": "${TASK_ROLE_ARN}",
+    "requiresCompatibilities": ["FARGATE"],
+    "cpu": "${CPU}",
+    "memory": "${MEMORY}",
+    "containerDefinitions": [
+        {
+            "name": "${CONTAINER_NAME}",
+            "image": "${IMAGE}",
+            "essential": true,
+            "restartPolicy": {
+                "enabled": true
+            },
+            "portMappings": [
+                {
+                    "containerPort": ${PORT},
+                    "protocol": "tcp"
+                }
+            ],
+            "healthCheck": {
+        "command": [
+                "CMD-SHELL",
+                "curl -f http://localhost:${PORT}/health || exit 1"
+                ],
+                "interval": 30,
+                "timeout": 5,
+                "retries": 3,
+                "startPeriod": 60
+            },
+            "logConfiguration": {
+                "logDriver": "awslogs",
+                "options": {
+                    "awslogs-group": "/ecs/${LOG_GROUP}",
+                    "awslogs-region": "${AWS_REGION}",
+                    "awslogs-stream-prefix": "ecs"
+                }
+            },
+            "environment": ${ENVIRONMENT_JSON}
+        }
+    ]
+}

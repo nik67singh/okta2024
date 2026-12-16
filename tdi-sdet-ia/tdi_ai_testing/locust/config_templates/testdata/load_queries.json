@@ -1,0 +1,17 @@
+[
+  {
+    "query": "How do I reset my password?",
+    "category": "authentication",
+    "expected_skill": "Pops"
+  },
+  {
+    "query": "How do I enroll in MFA?",
+    "category": "authentication",
+    "expected_skill": "Kota"
+  },
+  {
+    "query": "How do I check my PTO balance?",
+    "category": "hr",
+    "expected_skill": "Pops"
+  }
+]

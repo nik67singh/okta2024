@@ -1,0 +1,148 @@
+name: Portal - Draft fix PR
+
+# Opens a draft pull request with a test fix someone prepared and reviewed on
+# the TDI portal's Run tests tab (atko-bt/tdi-test-automation-portal): the
+# portal's AI proposes a change to the failing test, the person checks and
+# edits it there, and the portal dispatches this workflow with it.
+#
+# Why a workflow: the portal's GitHub App has Actions: write but no
+# Contents: write, so it can't push a branch. This job can, with its own
+# GITHUB_TOKEN (contents + pull-requests: write below), and only ever opens a
+# DRAFT pull request: a person reviews and merges it, as for any change.
+#
+# What it accepts (scripts/portal/apply_fix.py checks it all before anything
+# is committed):
+#   • a unified diff that only touches files under bot_tests/ (tests,
+#     conftests, page objects, test data); never workflows, scripts or config;
+#   • at most 20 files and 300 KB, applying cleanly on the base commit;
+#   • a branch named portal-fix/<something>, so it can't overwrite a branch.
+# The diff arrives as base64 in an input and is decoded to a file, never
+# inlined in a shell command.
+#
+# Not a test suite: it carries none of the suite env: keys, so it's on the
+# IGNORE_LIST in validate-workflow-env-pattern.yml.
+
+run-name: "Portal fix PR · ${{ inputs.branch }} · ${{ inputs.requested_by }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Commit or branch the fix applies to (the failing run’s commit)'
+        required: true
+        type: string
+      branch:
+        description: 'New branch for the fix (portal-fix/…)'
+        required: true
+        type: string
+      title:
+        description: 'Pull request title'
+        required: true
+        type: string
+      body_b64:
+        description: 'Pull request description, base64 (Markdown)'
+        required: true
+        type: string
+      patch_b64:
+        description: 'The fix as a unified diff, base64'
+        required: true
+        type: string
+      requested_by:
+        description: 'Who prepared the fix on the portal'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: portal-fix-pr-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  open-pr:
+    name: Open draft PR
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 10
+
+    steps:
+      # The checker comes from this workflow's own revision (the default
+      # branch, where workflow_dispatch runs), never from the base commit being
+      # changed: a base could carry a modified or missing apply_fix.py.
+      - name: Checkout the trusted checker
+        uses: actions/checkout@v6
+        with:
+          path: trusted
+          sparse-checkout: scripts/portal
+          persist-credentials: false
+
+      - name: Checkout the base commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.base }}
+          path: work
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Check and apply the fix
+        id: apply
+        working-directory: work
+        env:
+          PATCH_B64: ${{ inputs.patch_b64 }}
+          BRANCH: ${{ inputs.branch }}
+        run: python3 "${GITHUB_WORKSPACE}/trusted/scripts/portal/apply_fix.py"
+
+      - name: Commit and push
+        working-directory: work
+        env:
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          REQUESTED_BY: ${{ inputs.requested_by }}
+        run: |
+          git config user.name "tdi-portal-fix[bot]"
+          git config user.email "tdi-portal-fix@users.noreply.github.com"
+          git switch -c "${BRANCH}"
+          git add -A -- bot_tests
+          git commit -m "${TITLE}" -m "Prepared on the TDI portal by ${REQUESTED_BY}."
+          # A new branch only: never overwrites one that exists.
+          git push origin "HEAD:refs/heads/${BRANCH}"
+
+      - name: Open the draft pull request
+        id: pr
+        working-directory: work
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          BODY_B64: ${{ inputs.body_b64 }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          printf '%s' "${BODY_B64}" | base64 -d > pr_body.md
+          URL=$(gh pr create --draft --base "${DEFAULT_BRANCH}" --head "${BRANCH}" \
+                --title "${TITLE}" --body-file pr_body.md)
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Opened ${URL}"
+
+      - name: Job summary
+        if: always()
+        env:
+          URL: ${{ steps.pr.outputs.url }}
+          BRANCH: ${{ inputs.branch }}
+          REQUESTED_BY: ${{ inputs.requested_by }}
+          FILES: ${{ steps.apply.outputs.files }}
+        run: |
+          {
+            echo "## 🛠️ Portal fix PR"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Prepared by | ${REQUESTED_BY} |"
+            echo "| Branch | \`${BRANCH}\` |"
+            echo "| Files | ${FILES:-—} |"
+            if [ -n "${URL}" ]; then echo "| Pull request | ${URL} |"; else echo "| Pull request | _not opened_ |"; fi
+          } >> "$GITHUB_STEP_SUMMARY"

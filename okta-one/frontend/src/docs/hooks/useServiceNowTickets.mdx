@@ -1,0 +1,97 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Hooks/useServiceNowTickets" />
+
+# useServiceNowTickets
+
+**Source:** `src/hooks/useServiceNowTickets.ts`
+
+Fetches the current user's ServiceNow tickets on mount and exposes loading/error
+state for rendering. This is the only piece of business logic `MyTickets`
+depends on — the component itself stays presentational and receives
+`tickets`, `isLoading`, and `errorMessage` as plain values.
+
+## Signature
+
+```ts
+const { tickets, isLoading, errorMessage } = useServiceNowTickets();
+```
+
+Takes no arguments.
+
+## Return value
+
+<table>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Type</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>tickets</code>
+      </td>
+      <td>
+        <code>ServiceNowTicket[]</code>
+      </td>
+      <td>
+        Empty until the fetch resolves successfully. Never populated on error.
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>isLoading</code>
+      </td>
+      <td>
+        <code>boolean</code>
+      </td>
+      <td>
+        <code>true</code> until the request settles (success, API error, or
+        network failure).
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>errorMessage</code>
+      </td>
+      <td>
+        <code>string | undefined</code>
+      </td>
+      <td>Set only when the ticket list could not be loaded (see below).</td>
+    </tr>
+  </tbody>
+</table>
+
+`ServiceNowTicket` is declared globally in `src/global.d.ts` and is treated as
+**Okta Restricted** data — `short_description`/`description` can carry
+employee PII, matching the backend connector's data classification tier.
+
+## Behavior
+
+- On mount, calls `apiFetch<TicketsApiResponse>('/api/servicenow/tickets')`.
+- If the response has `notLinked: true` or `error: true`, or the fetch
+  promise rejects (network failure), `errorMessage` is set to a fixed,
+  user-facing string:
+
+  > "Unable to load tickets. Make sure ServiceNow is connected."
+
+- Otherwise, `tickets` is set from the response.
+- `isLoading` is always cleared in a `.finally()`, so it flips to `false` on
+  every code path (success, linked-but-errored, or network failure).
+- The fetch runs exactly once — the effect has an empty dependency array.
+  There is no refetch/retry mechanism; a consumer that needs to reload
+  tickets must remount the hook (e.g. via a `key` change).
+
+## Testing
+
+Covered by `useServiceNowTickets.test.ts` via `renderHook` from
+`@testing-library/react`, with `global.fetch` mocked per case:
+
+- initial loading state
+- successful fetch → tickets populated
+- `notLinked: true` → error message, empty tickets
+- non-`ok` response → error message
+- rejected fetch (network error) → error message

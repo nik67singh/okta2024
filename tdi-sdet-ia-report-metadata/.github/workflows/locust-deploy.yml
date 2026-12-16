@@ -1,0 +1,314 @@
+name: Deploy Locust to ECS
+
+# Updates infrastructure for Locust testing, builds the Locust Docker image
+# (linux/amd64), then pushes to AWS ECR and deploys master and workers on ECS.
+#
+# Triggerable two ways:
+#   - workflow_dispatch: manual run from the Actions tab (agent selectable).
+#   - workflow_call: reusable-workflow entry point for the thin per-agent hook
+#     workflows that live in each consuming repo (see
+#     tdi_ai_testing/locust/locust-deploy-hook.yml for the template those hooks
+#     are copied from). A hook hardcodes its agent as a static env var and
+#     forwards everything else here, so `agent` never has to be picked
+#     manually per run.
+#
+# Every step below reads inputs via the unified `inputs.*` context (not
+# `github.event.inputs.*`) so the same logic works under either trigger —
+# `github.event.inputs` is only populated for workflow_dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_infra:
+        description: 'Skip Terraform apply (only build + ECS redeploy)'
+        required: false
+        default: false
+        type: boolean
+      image_tag:
+        description: 'Image tag to apply (e.g. latest, v1.2.3, staging)'
+        required: false
+        default: 'latest'
+        type: string
+      agent:
+        description: 'Agent to deploy (e.g. external_cs, okta_one)'
+        required: false
+        default: 'external_cs'
+        type: string
+      first_deploy:
+        description: 'Skip state file existence check (use when onboarding a new agent)'
+        required: false
+        default: false
+        type: boolean
+      package_version:
+        description: >-
+          Version of the tdi-ai-testing package to install (i.e. 0.2.0);
+          leave blank to install the latest
+        required: false
+        default: ''
+        type: string
+      i_LOCUST_BASE_DIR:
+        description: >-
+          Directory holding the agent's load_profile.yml, query_methods.py and testdata/.
+          Leave blank to auto-discover bot_tests/<agent>/locust.
+        required: false
+        default: ''
+        type: string
+  workflow_call:
+    inputs:
+      skip_infra:
+        description: 'Skip Terraform apply (only build + ECS redeploy)'
+        required: false
+        default: false
+        type: boolean
+      image_tag:
+        description: 'Image tag to apply (e.g. latest, v1.2.3, staging)'
+        required: false
+        default: 'latest'
+        type: string
+      agent:
+        description: 'Agent to deploy (e.g. external_cs, okta_one)'
+        required: false
+        default: 'external_cs'
+        type: string
+      first_deploy:
+        description: 'Skip state file existence check (use when onboarding a new agent)'
+        required: false
+        default: false
+        type: boolean
+      package_version:
+        description: >-
+          Version of the tdi-ai-testing package to install (i.e. 0.2.0); 
+          leave blank to install the latest
+        required: false
+        default: ''
+        type: string
+      i_SECRET_NAME_LOCATOR:
+        description: 'AWS Secrets Manager container to check for a SLACK_CHANNEL_ID override. Leave blank to use the shared default channel.'
+        required: false
+        default: ''
+        type: string
+      i_SLACK_CHANNEL_ID:
+        description: 'Fallback for where to send Slack notifications if SECRET_NAME_LOCATOR is not provided.'
+        required: false
+        default: ''
+        type: string
+      i_SEND_SLACK_NOTIFICATIONS:
+        description: 'Whether to send Slack notifications after a deployment'
+        required: false
+        default: true
+        type: boolean
+      i_LOCUST_BASE_DIR:
+        description: >-
+          Directory holding the agent's load_profile.yml, query_methods.py and
+          testdata/. Leave blank to auto-discover bot_tests/<agent>/locust. Calling repos
+          that keep their configs elsewhere pass their own path (e.g. _locust_udp).
+        required: false
+        default: ''
+        type: string
+
+
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+  SECRET_NAME_LOCATOR: ${{ inputs.i_SECRET_NAME_LOCATOR || '' }}
+  SLACK_CHANNEL_ID: ${{ inputs.i_SLACK_CHANNEL_ID || 'C0AAVB1PG03' }}
+  SEND_SLACK_NOTIFICATIONS: ${{ inputs.i_SEND_SLACK_NOTIFICATIONS || 'true' }}
+  AGENT_NAME: ${{ inputs.agent || 'external_cs' }}
+  # Non-secret references, kept in the deploying/calling repo's variables so
+  # every infrastructure apply retains them. Never put raw tokens here or in
+  # i_SECRET_NAME_LOCATOR (target-cookie secrets have write permissions).
+  TDI_LOCUST_PORTAL_SECRET_ARN: ${{ fromJSON(vars.LOCUST_PORTAL_SECRET_ARNS || '{}')[inputs.agent || 'external_cs'] || '' }}
+  LOCUST_PORTAL_TASK_SECURITY_GROUP_ID: ${{ vars.LOCUST_PORTAL_TASK_SECURITY_GROUP_ID || '' }}
+  # Deliberately falls back to the auto-discovery path rather than to an empty string.
+  # deploy-locust.sh and config_loader both resolve the config dir with
+  # os.environ.get("LOCUST_BASE_DIR", f"bot_tests/{agent_name}/locust"), and that default
+  # only applies when the variable is ABSENT — a defined-but-empty value is returned as ""
+  # and would resolve to the repo root, breaking every agent that relies on the fallback.
+  LOCUST_BASE_DIR: ${{ inputs.i_LOCUST_BASE_DIR || format('bot_tests/{0}/locust', inputs.agent || 'external_cs') }}
+  SLACK_SECRET_ARN: arn:aws:secretsmanager:us-west-2:020125249763:secret:SlackConnections-WBnGM3
+  ARTIFACTORY_URL: https://artifactory.atko.biz
+  OIDC_PROVIDER_NAME: github-atko-bt
+  AUDIENCE: https://artifactory.atko.biz
+
+
+permissions:
+  id-token: write
+  contents: read
+
+
+jobs:
+  deploy:
+    name: Deploy to ECS
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python virtual environment
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y python3-venv
+          python3 -m venv /tmp/pip-venv
+          echo "/tmp/pip-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: ${{ env.ARTIFACTORY_URL }}
+        with:
+          oidc-provider-name: ${{ env.OIDC_PROVIDER_NAME }}
+          oidc-audience: ${{ env.AUDIENCE }}
+          disable-auto-build-publish: true
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "✅ AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            echo "✅ AWS CLI installed: $(aws --version)"
+          fi
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Install tdi-ai-testing
+        run: |
+          jf pipc --repo-resolve=python
+
+          VERSION=""
+          if [[ "${{ inputs.package_version }}" != "" ]]; then
+            VERSION="==${{ inputs.package_version }}"
+          fi
+
+          jf pip install "tdi-ai-testing${VERSION}"
+          jf pip install "tdi-ai-testing[locust]${VERSION}"
+
+      - name: Check installed native Locust capability
+        if: env.TDI_LOCUST_PORTAL_SECRET_ARN != ''
+        run: |
+          python - <<'PY'
+          from importlib.metadata import distribution
+
+          # Inspect the installed wheel, not this checkout; do not import Locust
+          # runtime modules (they load profile/query data and may access AWS).
+          root = distribution("tdi-ai-testing").locate_file("tdi_ai_testing/locust")
+          required = {
+              "portal_api.py": (),
+              "terraform/variables.tf": ('variable "portal_secret_arn"', 'variable "portal_task_security_group_id"'),
+              "terraform/ecs.tf": ('"TDI_LOCUST_PORTAL_SECRET_ARN"', 'var.portal_secret_arn'),
+              "terraform/iam.tf": ('resource "aws_iam_role_policy" "task_role_portal_secret"',),
+              "terraform/sg.tf": ('var.portal_task_security_group_id',),
+              "terraform/outputs.tf": ('output "portal_control_url"',),
+          }
+          missing = []
+          for relative, markers in required.items():
+              path = root / relative
+              if not path.is_file() or any(marker not in path.read_text() for marker in markers):
+                  missing.append(relative)
+          if missing:
+              raise SystemExit(
+                  "Native Locust is configured, but the installed tdi-ai-testing release lacks "
+                  "native control capability: " + ", ".join(missing)
+                  + ". Select a package_version containing portal_api.py and native Terraform resources before deploying."
+              )
+          print("Installed package supports native Locust control.")
+          PY
+
+      - name: Set image metadata
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short_sha=${SHORT_SHA}" >> $GITHUB_OUTPUT
+          echo "Short SHA: ${SHORT_SHA}"
+          echo "Image tag: ${{ env.IMAGE_TAG }}"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Run deploy
+        run: |
+          FLAGS=()
+
+          if [[ "${{ inputs.skip_infra }}" == "true" ]]; then
+            FLAGS+=(--skip-infra)
+          fi
+
+          if [[ "${{ inputs.first_deploy }}" == "true" ]]; then
+            FLAGS+=(--first-deploy)
+          fi
+
+          tdi-locust deploy \
+            --agent "${{ env.AGENT_NAME }}" \
+            --image-tag "${IMAGE_TAG}" \
+            --image-tag "${{ steps.meta.outputs.short_sha }}" \
+            "${FLAGS[@]}"
+
+      - name: GitHub Step Summary
+        run: |
+          {
+            echo "## Locust Deployment"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Agent | \`${{ env.AGENT_NAME }}\`|"
+            echo "| Config dir | \`${{ env.LOCUST_BASE_DIR }}\` |"
+            echo "| Image URI | \`${{ env.ECR_REPO }}:${{ env.IMAGE_TAG }}\` |"
+            echo "| Tags applied | \`${{ env.IMAGE_TAG }}\`, \`${{ steps.meta.outputs.short_sha }}\` |"
+            echo "| Git SHA | \`${GITHUB_SHA}\` |"
+            echo "| Branch | \`${GITHUB_REF_NAME}\` |"
+            echo "| Triggered by | \`${{ github.actor }}\` |"
+            echo "| URL | \`${{ env.LOCUST_UI }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # No separate slack_sdk install step: slack_sdk is a base dependency of
+      # tdi-ai-testing, so the "Install tdi-ai-testing" step above already put it
+      # in /tmp/pip-venv. The previous `uv pip install slack_sdk` step could never
+      # work here anyway — uv resolves its target from VIRTUAL_ENV or ./.venv, and
+      # this job only puts the venv on PATH via GITHUB_PATH, so uv had no target
+      # and continue-on-error hid the failure until slack_notify crashed.
+
+      - name: Apply per-agent Slack secret overrides
+        if: always() && env.SEND_SLACK_NOTIFICATIONS == 'true'
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${SECRET_NAME_LOCATOR}" \
+            --region "${AWS_REGION}" \
+            --profile "${AWS_PROFILE}"
+        continue-on-error: true
+
+      - name: Slack — success notification
+        if: success() && env.SLACK_CHANNEL_ID != '' && env.SEND_SLACK_NOTIFICATIONS == 'true'
+        run: |
+          SHORT_SHA="${{ steps.meta.outputs.short_sha }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":white_check_mark: Locust image deployed successfully.\n\`\`\`Agent: ${{ inputs.agent }}\nImage: ${{ env.ECR_REPO }}:${{ env.IMAGE_TAG }}\nBranch: ${GITHUB_REF_NAME}\nSHA: ${GITHUB_SHA}\nRun: ${RUN_URL}\nURL: ${LOCUST_UI}\`\`\`"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}" || true
+
+      - name: Slack — failure notification
+        if: failure() && env.SLACK_CHANNEL_ID != '' && env.SEND_SLACK_NOTIFICATIONS == 'true'
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":x: Locust image deploy failed.\n\`\`\`Agent: ${{ inputs.agent }}\nRepo: ${{ env.ECR_REPO }}\nTag: ${{ env.IMAGE_TAG }}\nBranch: ${GITHUB_REF_NAME}\nRun: ${RUN_URL}\nURL: ${LOCUST_UI}\`\`\`"
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}")

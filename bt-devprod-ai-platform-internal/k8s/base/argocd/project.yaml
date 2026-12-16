@@ -1,0 +1,95 @@
+---
+# =============================================================================
+# AppProject: ai-platform-internal
+# =============================================================================
+# Defines the ArgoCD project scope for the internal AI agent platform.
+# Managed via GitOps by the argocd-project Application (applications/argocd-project.yaml).
+#
+# Mirrors external: k8s/base/argocd/project.yaml
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: ai-platform-internal
+  namespace: argocd
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  description: Internal AI Agent Platform Applications
+
+  sourceRepos:
+    - https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    - https://github.com/atko-bt/okta-one.git
+    - https://argoproj.github.io/argo-helm
+    - https://langchain-ai.github.io/helm/
+    - https://grafana.github.io/helm-charts
+    # Tooling ECR — Helm charts
+    - 414348678967.dkr.ecr.us-west-2.amazonaws.com/helm
+
+  destinations:
+    - namespace: argocd
+      server: https://kubernetes.default.svc
+    - namespace: argocd-dev
+      server: https://kubernetes.default.svc
+    - namespace: argocd-uat
+      server: https://kubernetes.default.svc
+    - namespace: argocd-prod
+      server: https://kubernetes.default.svc
+    - namespace: argo-workflows
+      server: https://kubernetes.default.svc
+    - namespace: argo-events
+      server: https://kubernetes.default.svc
+    - namespace: istio-ingress
+      server: https://kubernetes.default.svc
+    - namespace: monitoring
+      server: https://kubernetes.default.svc
+
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+    - group: argoproj.io
+      kind: ClusterWorkflowTemplate
+    - group: argoproj.io
+      kind: Application
+    - group: argoproj.io
+      kind: AppProject
+    - group: storage.k8s.io
+      kind: StorageClass
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+    - group: scheduling.k8s.io
+      kind: PriorityClass
+
+  namespaceResourceWhitelist:
+    - group: ''
+      kind: '*'
+    - group: apps
+      kind: '*'
+    - group: autoscaling
+      kind: '*'
+    - group: batch
+      kind: '*'
+    - group: networking.k8s.io
+      kind: '*'
+    - group: policy
+      kind: '*'
+    - group: rbac.authorization.k8s.io
+      kind: '*'
+    - group: argoproj.io
+      kind: '*'
+    - group: external-secrets.io
+      kind: '*'
+    - group: collectors.grafana.com
+      kind: '*'
+
+  roles:
+    - name: read-only
+      description: Read-only access to all applications in the project
+      policies:
+        - p, proj:ai-platform-internal:read-only, applications, get, ai-platform-internal/*, allow
+      groups: [tdi-devprod]

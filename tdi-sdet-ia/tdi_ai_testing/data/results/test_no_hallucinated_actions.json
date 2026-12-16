@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "No Hallucinated Actions",
+  "subtitle": "Write action fabrication check",
+  "generated_at_utc": "2026-05-11T16:37:23.507627+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  }
+}

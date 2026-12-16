@@ -1,0 +1,213 @@
+name: Build & Publish Docker Image to ECR - ARM64 PLATFORM FOR ARGOCD TEST
+
+# Manual-only trigger. Builds the AI testing framework Docker image (linux/arm64),
+# smoke-verifies it, then pushes to AWS ECR for downstream consumers
+# (ArgoCD, scheduled runs, ECS tasks).
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag to apply (e.g. latest, v1.2.3, staging)'
+        required: false
+        default: 'latest'
+        type: string
+
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  ECR_REPOSITORY: tdi-sdet-ia
+  ECR_REGISTRY: 020125249763.dkr.ecr.us-west-2.amazonaws.com
+  IMAGE_TAG: ${{ github.event.inputs.image_tag || 'latest' }}
+  SLACK_SECRET_ARN: arn:aws:secretsmanager:us-west-2:020125249763:secret:SlackConnections-WBnGM3
+  SLACK_CHANNEL_ID: C07CXCEK30A
+
+
+permissions:
+  id-token: write
+  contents: read
+
+
+jobs:
+  build-verify-push:
+    name: Build, Verify & Push to ECR
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set image metadata
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short_sha=${SHORT_SHA}" >> $GITHUB_OUTPUT
+          echo "Short SHA: ${SHORT_SHA}"
+          echo "Image tag: ${{ env.IMAGE_TAG }}"
+
+      # Install early so Slack failure notification works even if build/verify fails
+      - name: Set up Python
+        id: setup-python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv (GitHub Actions)
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install slack_notify dependencies
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          uv pip install --system --quiet boto3 slack_sdk python-dotenv
+
+      - name: Create reports directory
+        run: mkdir -p reports
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker image
+        shell: bash
+        run: |
+          exec > >(tee -a "${GITHUB_WORKSPACE}/reports/ecr_build.log") 2>&1
+          docker buildx build \
+            --platform linux/arm64 \
+            --cache-from type=gha \
+            --cache-to   type=gha,mode=max \
+            --load \
+            -t tdi-sdet-ia:${{ env.IMAGE_TAG }} \
+            -t tdi-sdet-ia:${{ steps.meta.outputs.short_sha }} \
+            .
+          echo "✅ Docker build complete"
+          docker images tdi-sdet-ia
+
+      # - name: Smoke verify — pytest --collect-only
+      #   run: |
+      #     docker run --rm \
+      #       --platform linux/arm64 \
+      #       -e TEST_ENV=CI \
+      #       -e AWS_REGION=us-west-2 \
+      #       tdi-sdet-ia:${{ env.IMAGE_TAG }} \
+      #       -c tests/pytest.ini --confcutdir=tests --collect-only -q \
+      #       tests/unit/aws/test_slack_helper.py \
+      #       tests/unit/aws/test_db_helper.py \
+      #       tests/unit/aws/test_rds_tool.py
+      #     echo "✅ Image smoke-verify passed — pytest collection clean"
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "✅ AWS CLI already installed"
+            aws --version
+          else
+            echo "Installing AWS CLI..."
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+          echo "✅ AWS config file created from secret"
+
+      - name: Authenticate to ECR
+        shell: bash
+        run: |
+          exec > >(tee -a "${GITHUB_WORKSPACE}/reports/ecr_build.log") 2>&1
+          aws ecr get-login-password \
+            --region ${{ env.AWS_REGION }} \
+            --profile ${{ env.AWS_PROFILE }} \
+          | docker login \
+            --username AWS \
+            --password-stdin \
+            ${{ env.ECR_REGISTRY }}
+          echo "✅ Authenticated to ECR"
+
+      - name: Tag and push images
+        id: push
+        shell: bash
+        run: |
+          exec > >(tee -a "${GITHUB_WORKSPACE}/reports/ecr_build.log") 2>&1
+          SHORT_SHA="${{ steps.meta.outputs.short_sha }}"
+          FULL_IMAGE="${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}"
+
+          docker tag tdi-sdet-ia:${{ env.IMAGE_TAG }} ${FULL_IMAGE}:${{ env.IMAGE_TAG }}
+          docker tag tdi-sdet-ia:${{ env.IMAGE_TAG }} ${FULL_IMAGE}:${SHORT_SHA}
+
+          docker push ${FULL_IMAGE}:${{ env.IMAGE_TAG }}
+          docker push ${FULL_IMAGE}:${SHORT_SHA}
+
+          echo "image_uri=${FULL_IMAGE}:${{ env.IMAGE_TAG }}" >> $GITHUB_OUTPUT
+          echo "✅ Pushed ${FULL_IMAGE}:${{ env.IMAGE_TAG }}"
+          echo "✅ Pushed ${FULL_IMAGE}:${SHORT_SHA}"
+
+      - name: GitHub Step Summary
+        run: |
+          {
+            echo "## ECR Image Published"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Image URI | \`${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}\` |"
+            echo "| Tags applied | \`${{ env.IMAGE_TAG }}\`, \`${{ steps.meta.outputs.short_sha }}\` |"
+            echo "| Git SHA | \`${GITHUB_SHA}\` |"
+            echo "| Branch | \`${GITHUB_REF_NAME}\` |"
+            echo "| Triggered by | \`${{ github.actor }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Analyze build failure with LLM
+        if: failure()
+        run: |
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            --logs reports/ecr_build.log \
+            --test-files .github/workflows/ecr-build-publish.yml \
+            --test-files tdi_ai_testing/tools/slack_notify.py \
+            --context "This is the tdi-sdet-ia Docker build & ECR publish pipeline (linux/arm64) for ArgoCD/downstream consumers. There is no pytest report; failures are typically Docker build, AWS auth, or ECR push issues." \
+            --output-file reports/failure_analysis.txt
+          {
+            DELIM="ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            echo "FAILURE_ANALYSIS<<${DELIM}"
+            cat reports/failure_analysis.txt
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+        continue-on-error: true
+
+      - name: Slack — success notification
+        if: success()
+        run: |
+          SHORT_SHA="${{ steps.meta.outputs.short_sha }}"
+          FULL_IMAGE="${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":greentick: ECR image published successfully.\`\`\`Image: ${FULL_IMAGE}:${{ env.IMAGE_TAG }}\nTags: ${{ env.IMAGE_TAG }}, ${SHORT_SHA}\nBranch: ${GITHUB_REF_NAME}\nSHA: ${GITHUB_SHA}\nRun: ${RUN_URL}\`\`\`"
+          python3 -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+            --message "${MESSAGE}"
+
+      - name: Slack — failure notification
+        if: failure()
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":error: ECR image push failed.\`\`\`Repo: ${{ env.ECR_REPOSITORY }}\nTag: ${{ env.IMAGE_TAG }}\nBranch: ${GITHUB_REF_NAME}\nRun: ${RUN_URL}\`\`\`"
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          TS=$(python3 -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+            --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python3 -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

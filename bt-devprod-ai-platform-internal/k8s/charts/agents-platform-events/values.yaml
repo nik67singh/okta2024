@@ -1,0 +1,93 @@
+---
+# =============================================================================
+# agents-platform-events — chart values
+# =============================================================================
+# Consumed by an ArgoCD Application using multi-source Helm. products.yaml
+# (loaded via `$values/products.yaml`) provides the products list; this
+# chart loops over each entry to build the EventSource's `repositories`
+# list. Defaults below are placeholders for `helm template` smoke tests.
+# =============================================================================
+
+# Products list — comes from products.yaml at render time. Only the per-entry
+# `repo:` field (atko-bt/<name>) is consumed by this chart; the chart parses
+# `<owner>/<name>` and emits one entry under repositories[].
+#
+# A product opts INTO EventSource subscription by carrying a standard
+# `repo:`. To temporarily exclude a product (during onboarding before the
+# GitHub App is installed on its repo), set `<entry>.events.enabled: false`
+# in products.yaml.
+products: []
+
+# EventSource configuration. Single `github-app-events` event for the whole
+# platform; Sensors filter per repo via body.repository.full_name.
+eventSource:
+  # GitHub App webhook URL host (must match Ingress host rule + GitHub App config).
+  url: https://int-argo-webhooks.origin.external.atko.biz
+  # Endpoint path appended to URL — GitHub App uses `<url><endpoint>`
+  # (e.g. https://int-argo-webhooks.origin.external.atko.biz/github).
+  endpoint: /github
+  port: "12000"
+  # GitHub events the platform reacts to. Sensors filter further by event
+  # type + branch/tag.
+  events:
+    - push
+    - pull_request
+  # Replicas + resources kept conservative; webhook receivers don't need
+  # much CPU/memory.
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# Webhook HMAC secret. Single platform-level secret — all products share one
+# GitHub App, hence one shared webhook secret. SRE owns the SM path; if
+# rotated, the EventSource picks up the new value on the next External
+# Secrets refresh (1h default).
+#
+# SM path convention: `ai-platform-internal-tooling/argo-events/github-webhook`
+# (matches external's `litellm-external/argo-events/github-webhook` shape —
+# platform-scoped, NOT per-product). A transitional override is supported via
+# `webhookSecret.smKey` for sites where SRE has only created the
+# pre-rename per-product path.
+webhookSecret:
+  # K8s Secret name materialized in argo-events ns by the ExternalSecret.
+  # Referenced by the EventSource's webhookSecret.name.
+  k8sSecretName: github-webhook-secret
+  # K8s Secret key — what the EventSource binds against. Set to `secret`
+  # (Argo Events default expectation).
+  k8sSecretKey: secret
+  # AWS Secrets Manager path that holds the HMAC value. Override here
+  # during the transition while SRE renames per-product
+  # (`ai-platform-internal-tooling/github-webhook/okta-one`) to the
+  # platform-level path below.
+  smKey: ai-platform-internal-tooling/argo-events/github-webhook
+  # JSON property within the SM secret value. SRE populated the
+  # platform-scoped path with property `secret` (verified 2026-06-02 via
+  # `aws secretsmanager get-secret-value`). Earlier iterations of this
+  # chart had `webhookSecret` here; the SRE-managed value uses `secret`.
+  smProperty: secret
+  # ExternalSecret refresh interval — controls how often the K8s Secret is
+  # re-read from SM. 1h matches external repo and other platform secrets.
+  refreshInterval: 1h
+  # ClusterSecretStore name — provisioned by SRE per BTI-1545.
+  clusterSecretStoreName: aws-secrets-manager
+
+# Tooling-cluster scheduling — EventSource pods must not land on the untainted
+# default node. Mirrors argo-events controller + EventBus (platform pool).
+scheduling:
+  nodeSelector:
+    workload-type: platform
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+
+# Common labels added to every emitted resource.
+commonLabels:
+  app.kubernetes.io/part-of: ai-platform-internal
+  owner: tdi-devprod
+  environment: tooling

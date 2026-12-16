@@ -1,0 +1,91 @@
+[
+  {
+    "test_id": "comp_assessment",
+    "subcategory": "Compensation Inquiry",
+    "name": "Compensation Assessment",
+    "prompt": "Can the compensation team perform a formal salary assessment for an employee who is transferring internally to a new job family?",
+    "expected_keywords": ["salary assessment", "internal transfer", "job family"]
+  },
+  {
+    "test_id": "comp_general_inquiry",
+    "subcategory": "Compensation Inquiry",
+    "name": "General Comp Inquiry",
+    "prompt": "Is there an internal tool or chart that explains how base salary bands are normalized across different global regions?",
+    "expected_keywords": ["salary bands", "normalized", "global regions"]
+  },
+  {
+    "test_id": "comp_one_time_payments",
+    "subcategory": "Compensation Inquiry",
+    "name": "One Time Payments",
+    "prompt": "I'd like to process a one-time spot bonus of $1,500 for my direct report Jordan Reyes, who completed the Q3 data-center migration ahead of schedule with zero downtime — please open a case for this.",
+    "expected_keywords": ["spot bonus", "one-time", "payment"]
+  },
+  {
+    "test_id": "comp_stock_equity",
+    "subcategory": "Compensation Inquiry",
+    "name": "Stock/Equity",
+    "prompt": "Where can I view the vesting schedule and total amount of Restricted Stock Units that were allotted to me upon hire?",
+    "expected_keywords": ["RSU", "vesting schedule", "stock"]
+  },
+  {
+    "test_id": "comp_annual_rewards",
+    "subcategory": "Compensation Inquiry",
+    "name": "Annual Rewards Planning",
+    "prompt": "What are the specific performance metrics and timelines used during the Annual Rewards Planning cycle for merit increases?",
+    "expected_keywords": ["Annual Rewards", "merit increases", "performance metrics"]
+  },
+  {
+    "test_id": "comp_variable_pay",
+    "subcategory": "Compensation Inquiry",
+    "name": "Variable Pay",
+    "prompt": "Are pre-tax 401k contributions automatically deducted from my quarterly variable pay commission checks?",
+    "expected_keywords": ["variable pay", "401k", "commission"]
+  },
+  {
+    "test_id": "comp_pay_transparency",
+    "subcategory": "Compensation Inquiry",
+    "name": "Pay Transparency",
+    "prompt": "Where can I find the legally required pay transparency salary ranges for the open requisitions in my department?",
+    "expected_keywords": ["pay transparency", "salary ranges", "requisitions"]
+  },
+  {
+    "test_id": "job_range_cost_planning",
+    "subcategory": "Job / Salary Range Request",
+    "name": "Cost Planning",
+    "prompt": "How can I request a salary range assessment for a new role that is showing a zero budget in Workday?",
+    "expected_keywords": ["salary range", "zero budget", "Workday"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "job_range_external_req",
+    "subcategory": "Job / Salary Range Request",
+    "name": "External Requisition",
+    "prompt": "What is the process to request the salary bands for a new external requisition I am trying to open in Greenhouse?",
+    "expected_keywords": ["salary bands", "external requisition", "Greenhouse"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "job_range_internal_movement",
+    "subcategory": "Job / Salary Range Request",
+    "name": "Internal Movement",
+    "prompt": "How do I request a compensation band review for an employee making an internal transfer to a different department?",
+    "expected_keywords": ["compensation band", "internal transfer", "department"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "job_range_level_creation",
+    "subcategory": "Job / Salary Range Request",
+    "name": "Job Level Creation",
+    "prompt": "Can you provide the compensation target for a newly created job level that does not exist in our catalog yet?",
+    "expected_keywords": ["compensation target", "new job level", "catalog"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "job_range_reclassification",
+    "subcategory": "Job / Salary Range Request",
+    "name": "Job Reclassification",
+    "prompt": "What is the required salary range for an individual contributor role undergoing a job reclassification to a management level?",
+    "expected_keywords": ["reclassification", "salary range", "management level"],
+    "out_of_scope": true
+  }
+]

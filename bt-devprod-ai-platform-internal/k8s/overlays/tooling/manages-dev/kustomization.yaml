@@ -1,0 +1,39 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# manages-dev — Applications synced to the argocd-dev sub-instance namespace
+# =============================================================================
+# Manifests in this directory are ArgoCD Applications that the argocd-dev
+# sub-instance reconciles. Each Application's metadata.namespace = argocd-dev.
+#
+# Destinations on the contained Apps are dev workload-cluster targets
+# (registered with argocd-dev via cluster secret in BTDSO-164058).
+#
+# Synced into argocd-dev by the manages-dev-app (BTDSO-164064 root-app).
+# =============================================================================
+resources:
+  - appproject-app.yaml             # Renders products-driven AppProject chart (sync-wave -10) — replaces the pre-refactor static appproject.yaml
+  - platform-scheduling-app.yaml    # PriorityClass tiers (sync-wave -5)
+  - appset-plugin-config.yaml       # ConfigMap + ExternalSecret — must exist before services-appset references the plugin
+  - product-namespace-app.yaml
+  - image-updater-cr.yaml
+  - argo-rollouts-app.yaml      # Argo Rollouts canary controller — workload cluster install
+  - openfga-base-app.yaml      # OpenFGA namespace + NetworkPolicies (sync-wave 0)
+  - openfga-app.yaml            # Self-hosted OpenFGA — used by okta-one-studio's apps/api
+  - monitoring-secrets-app.yaml # monitoring NS + Grafana Cloud + Splunk HEC ExternalSecrets (sync-wave 2)
+  - grafana-monitoring-app.yaml # grafana/k8s-monitoring Alloy (sync-wave 3)
+  - services-appset.yaml
+  - migrations-appset.yaml          # Generic: one Application per product with type:job in ci.yaml
+  - ingress-app.yaml
+  - langchain-istio-app.yaml       # Namespace + Istio resources for LangSmith (sync-wave 2)
+  - langchain-secrets-app.yaml      # ExternalSecrets for LangSmith (sync-wave 3)
+  - langsmith-app.yaml              # LangSmith Helm chart install (sync-wave 4)
+  - litellm-app.yaml                # LiteLLM proxy addon (DPE-642, sync-wave 4)
+  - openwebui-app.yaml              # Branded OpenWebUI + Tika + SearXNG (DPE-647, sync-wave 5)
+  - open-terminal-app.yaml          # OpenWebUI terminal/notebook tool server (DPE-649, sync-wave 5)
+  - okta-one-sandbox-appset.yaml    # Sandbox PR preview environments for okta-one (dev only)
+  - storybook-namespace-app.yaml    # Shared okta-one-storybook namespace for per-PR Storybook previews (DPE-485)
+  - udp-rag-apps.yaml               # UDP RAG workloads: embedding, permission-worker, markdown-processor, webhook, db-migrations, cross-ns-netpol (DPE-466)
+  - oktaone-mcp-apps.yaml           # oktaone-mcp-server MCP services (DPE-452): retrieval active; kendra/kendra-v2/servicenow/websearch/workday disabled pending post-July-22 confirmation

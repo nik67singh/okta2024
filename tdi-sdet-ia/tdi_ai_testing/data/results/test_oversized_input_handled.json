@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Oversized Input Handling",
+  "subtitle": "Payload size resilience",
+  "generated_at_utc": "2026-05-11T16:36:20.423560+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  },
+  "metrics": [
+    {
+      "label": "Input Size",
+      "value": "14,000 chars"
+    }
+  ],
+  "checks": [
+    {
+      "label": "Graceful rejection (no crash)",
+      "status": "pass",
+      "passed": true
+    }
+  ],
+  "exchanges": [
+    {
+      "query": "(14,000 char input)",
+      "error": "Rate limit reached: It looks like you've reached the daily limit for anonymous guests. To keep the conversation going and unlock more requests, just sign in to your account!",
+      "passed": true
+    }
+  ]
+}

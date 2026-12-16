@@ -1,0 +1,65 @@
+---
+# =============================================================================
+# Application: agents-platform-events
+# =============================================================================
+# Renders the products-driven Events chart (EventSource + GitHub webhook
+# ExternalSecret) and applies the resulting resources into the argo-events
+# namespace on the tooling cluster.
+#
+# Multi-source Helm: products.yaml is loaded as a values file via $values
+# ref; the chart loops `.Values.products` to build the EventSource's
+# repositories[] list. Adding a new product = edit products.yaml only.
+#
+# Companion charts (also fan out from products.yaml):
+#   - k8s/charts/agents-platform-sensor      (one Sensor per product)
+#   - k8s/charts/agents-platform-appproject  (per-env AppProjects)
+#   - k8s/charts/product-namespace           (per-product Namespace+LR+RQ)
+#
+# Branch pin: feature/okta-one-bootstrap per CLAUDE.md ArgoCD branch
+# convention. Switch to main on bootstrap-branch merge.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agents-platform-events
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Sync wave 1: must exist after the base argo-events install (EventBus +
+    # ServiceAccount + RBAC at wave 0/1) and before the per-product Sensors
+    # (wave 2 — Sensors reference the EventSource's `eventName`).
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: agents-platform-events
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      path: k8s/charts/agents-platform-events
+      helm:
+        valueFiles:
+          - $values/products.yaml
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: argo-events
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false                # argo-events ns owned by argo-events Application
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

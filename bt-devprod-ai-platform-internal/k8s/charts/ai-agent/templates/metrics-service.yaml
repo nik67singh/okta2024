@@ -1,0 +1,24 @@
+{{- if .Values.metricsService.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai-agent.name" . }}-metrics
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+    k8s.grafana.com/scrape: "true"
+    k8s.grafana.com/metrics.portName: "metrics"
+    k8s.grafana.com/metrics.path: {{ .Values.metricsService.path | quote }}
+    k8s.grafana.com/metrics.scrapeInterval: {{ .Values.metricsService.scrapeInterval | quote }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.metricsService.port }}
+      targetPort: {{ .Values.metricsService.port }}
+      protocol: TCP
+      name: metrics
+  selector:
+    {{- include "ai-agent.selectorLabels" . | nindent 4 }}
+{{- end }}

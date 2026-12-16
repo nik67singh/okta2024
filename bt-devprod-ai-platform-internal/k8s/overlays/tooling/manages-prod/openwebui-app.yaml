@@ -1,0 +1,57 @@
+---
+# =============================================================================
+# Application: openwebui (argocd-prod) — DPE-647 addon
+# =============================================================================
+# Hostname chat.atko.ai. Do not enable auto-sync or DNS weight until EFS
+# history is copied or a clean cutover is agreed (CUTOVER-STATE §5).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openwebui
+  namespace: argocd-prod
+  labels:
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: kustomize-addon
+    app.kubernetes.io/part-of: litellm-addon
+    environment: prod
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/prod/openwebui
+  destination:
+    name: platform-pipeline-eks-cluster-prod
+    namespace: litellm
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+    # ESO admission webhook injects defaults onto spec.data[*].remoteRef;
+    # same block as dest-dev addons and dest-prod litellm-app.
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.data[].remoteRef.conversionStrategy
+        - .spec.data[].remoteRef.decodingStrategy
+        - .spec.data[].remoteRef.metadataPolicy
+        - .spec.data[].remoteRef.nullBytePolicy
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

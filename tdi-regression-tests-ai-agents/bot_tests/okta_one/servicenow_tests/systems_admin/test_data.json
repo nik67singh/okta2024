@@ -1,0 +1,242 @@
+[
+  {
+    "test_id": "lms_security_roles",
+    "subcategory": "LMS Administration",
+    "name": "Security Roles & Permissions",
+    "prompt": "Please grant me Cornerstone Admin access so I can upload SCORM files and manage the learning portal content for my department.",
+    "expected_keywords": ["Cornerstone Admin", "SCORM", "learning portal"]
+  },
+  {
+    "test_id": "lms_integrations",
+    "subcategory": "LMS Administration",
+    "name": "Integrations",
+    "prompt": "Can you investigate the integration between Workday and Cornerstone, as the new hire demographic data does not seem to be flowing into the learning system?",
+    "expected_keywords": ["Workday", "Cornerstone", "integration"]
+  },
+  {
+    "test_id": "lms_reports_dashboards",
+    "subcategory": "LMS Administration",
+    "name": "Reports & Dashboards",
+    "prompt": "I need a dashboard showing the list of inactive trainings and incomplete compliance modules for the APJ region.",
+    "expected_keywords": ["dashboard", "inactive trainings", "APJ"]
+  },
+  {
+    "test_id": "lms_user_ou_feed",
+    "subcategory": "LMS Administration",
+    "name": "User & OU Feed",
+    "prompt": "The automated user feed missed updating the organizational unit mapping for several employees who recently transferred departments.",
+    "expected_keywords": ["user feed", "organizational unit", "transferred"]
+  },
+  {
+    "test_id": "lms_ou_management",
+    "subcategory": "LMS Administration",
+    "name": "OU Management",
+    "prompt": "We need to create a new Organizational Unit in the learning platform to house the recently acquired Axiom Security employees.",
+    "expected_keywords": ["Organizational Unit", "Axiom Security", "learning platform"]
+  },
+  {
+    "test_id": "lms_learning_assignments",
+    "subcategory": "LMS Administration",
+    "name": "Learning Assignments",
+    "prompt": "Please create a dynamic assignment group to assign the Developer-First Security training module to all active engineers.",
+    "expected_keywords": ["assignment group", "Developer-First Security", "engineers"]
+  },
+  {
+    "test_id": "lms_ilt_roster",
+    "subcategory": "LMS Administration",
+    "name": "ILT & Roster Management",
+    "prompt": "I need to manually add three new users to the instructor-led roster for the upcoming virtual Behavioral Interviewing Training session.",
+    "expected_keywords": ["instructor-led", "roster", "Behavioral Interviewing"]
+  },
+  {
+    "test_id": "lms_certifications",
+    "subcategory": "LMS Administration",
+    "name": "Certifications & Accreditation",
+    "prompt": "Can you please manually mark the AI Pitch Certification as complete for the employee since they finished the curriculum outside the platform?",
+    "expected_keywords": ["AI Pitch Certification", "manually mark", "complete"]
+  },
+  {
+    "test_id": "lms_user_record",
+    "subcategory": "LMS Administration",
+    "name": "User Record Management",
+    "prompt": "Could you please reactivate the user records for the former employees in Cornerstone so they can download their past compliance certificates?",
+    "expected_keywords": ["reactivate", "Cornerstone", "compliance certificates"]
+  },
+  {
+    "test_id": "lms_transcript",
+    "subcategory": "LMS Administration",
+    "name": "Transcript Management",
+    "prompt": "I need to restore the High Trust Role Training module from the archived transcript back to the active transcript for the affected learners.",
+    "expected_keywords": ["restore", "transcript", "High Trust Role"]
+  },
+  {
+    "test_id": "lms_custom_fields",
+    "subcategory": "LMS Administration",
+    "name": "Custom Fields Management",
+    "prompt": "We need to add a custom field parameter to track the specific geographical region code for learners completing the anti-harassment module.",
+    "expected_keywords": ["custom field", "region code", "anti-harassment"]
+  },
+  {
+    "test_id": "lms_email",
+    "subcategory": "LMS Administration",
+    "name": "Email Management",
+    "prompt": "Can you turn off the automated reminder emails for the Board of Directors group regarding their annual compliance training deadlines?",
+    "expected_keywords": ["reminder emails", "Board of Directors", "compliance"]
+  },
+  {
+    "test_id": "lms_content",
+    "subcategory": "LMS Administration",
+    "name": "Content Management",
+    "prompt": "Please upload the completion records and new SCORM files for the upcoming Burn the Churn enablement module.",
+    "expected_keywords": ["SCORM", "Burn the Churn", "completion records"]
+  },
+  {
+    "test_id": "lms_partner_access",
+    "subcategory": "LMS Administration",
+    "name": "Partner Access Management",
+    "prompt": "We need to grant external partner access to the learning portal so the vendor can complete the mandatory security certification.",
+    "expected_keywords": ["partner access", "vendor", "security certification"]
+  },
+  {
+    "test_id": "lms_edge_import",
+    "subcategory": "LMS Administration",
+    "name": "Edge Import Load",
+    "prompt": "The Edge Import load for the historical transcript data failed with a validation error on the employee identification numbers.",
+    "expected_keywords": ["Edge Import", "validation error", "transcript"]
+  },
+  {
+    "test_id": "lms_preference",
+    "subcategory": "LMS Administration",
+    "name": "Preference Management",
+    "prompt": "How do I update the system preferences to ensure that archived trainings no longer appear on the default user view?",
+    "expected_keywords": ["preferences", "archived trainings", "default view"]
+  },
+  {
+    "test_id": "digital_solutions_enhancement",
+    "subcategory": "Digital Solutions Intake Form",
+    "name": "Enhancement",
+    "prompt": "We would like to request an enhancement to add the Category and Sub-Category fields directly to the HR Agent Workspace interface.",
+    "expected_keywords": ["enhancement", "Category", "HR Agent Workspace"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "digital_solutions_ktlo",
+    "subcategory": "Digital Solutions Intake Form",
+    "name": "KTLO",
+    "prompt": "Please deactivate the obsolete Relocation catalog form in the production environment to keep the service catalog clean.",
+    "expected_keywords": ["deactivate", "Relocation", "catalog form"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "digital_solutions_training",
+    "subcategory": "Digital Solutions Intake Form",
+    "name": "Systems Training Request",
+    "prompt": "I am a new HR agent and need to request systems training on how to properly use the Case Resolution features in ServiceNow.",
+    "expected_keywords": ["systems training", "Case Resolution", "ServiceNow"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "knowledge_article_create",
+    "subcategory": "Knowledge Article Request",
+    "name": "Create New Article",
+    "prompt": "I need to submit a request to create a new knowledge article detailing the upcoming Italy New Hire Benefits onboarding process.",
+    "expected_keywords": ["knowledge article", "create", "Italy"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "knowledge_article_update",
+    "subcategory": "Knowledge Article Request",
+    "name": "Update Existing Article",
+    "prompt": "Could you please update the Onboarding article? There are some changes in the Oktavate program.",
+    "expected_keywords": ["update", "Onboarding article", "Oktavate"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "knowledge_article_owner",
+    "subcategory": "Knowledge Article Request",
+    "name": "Update Article Owner",
+    "prompt": "Could you please change the author name on the standard template article since the previous owner has left the company?",
+    "expected_keywords": ["author name", "owner", "left the company"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "knowledge_article_group",
+    "subcategory": "Knowledge Article Request",
+    "name": "Update Ownership Group Participants",
+    "prompt": "Please add our new COE to the Onboarding COE Knowledge Group.",
+    "expected_keywords": ["COE", "Knowledge Group", "Onboarding"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "servicenow_hr_role_provisioning",
+    "subcategory": "ServiceNow HR Inquiry",
+    "name": "Role Provisioning & Permissions",
+    "prompt": "Please grant our new contractor access to the Employee Relations assignment group in ServiceNow so they can handle investigation cases.",
+    "expected_keywords": ["Employee Relations", "assignment group", "ServiceNow"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "servicenow_hr_integrations",
+    "subcategory": "ServiceNow HR Inquiry",
+    "name": "Integrations",
+    "prompt": "The Slack integration with ServiceNow is not triggering notifications to the channel when a new case is submitted.",
+    "expected_keywords": ["Slack", "ServiceNow", "notifications"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "servicenow_hr_ktlo",
+    "subcategory": "ServiceNow HR Inquiry",
+    "name": "KTLO",
+    "prompt": "Can you update the routing rules to ensure that all Hourly Pay category cases are assigned to the Payroll AMER assignment group?",
+    "expected_keywords": ["routing rules", "Hourly Pay", "Payroll AMER"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "servicenow_hr_bug",
+    "subcategory": "ServiceNow HR Inquiry",
+    "name": "System Bug / Error",
+    "prompt": "There is a bug in the Voluntary Termination workflow where the Initiate Separation task is stuck in a Ready state despite the HR review being completed.",
+    "expected_keywords": ["bug", "Voluntary Termination", "stuck"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workday_security_permissions",
+    "subcategory": "Workday Request",
+    "name": "Security & Permissions",
+    "prompt": "I am a new People Business Partner and need HR Partner constrained access in Workday for the Customer Success Management cost centers.",
+    "expected_keywords": ["HR Partner", "constrained access", "Workday"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workday_integrations",
+    "subcategory": "Workday Request",
+    "name": "Integrations",
+    "prompt": "The Workday API integration to the EEO system is failing because it requires a field override to obtain the full country name.",
+    "expected_keywords": ["Workday API", "EEO", "integration"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workday_reporting",
+    "subcategory": "Workday Request",
+    "name": "Reporting & Dashboards",
+    "prompt": "Can you create a custom Workday report that refreshes live and shows all edit position change transactions since the beginning of the fiscal year?",
+    "expected_keywords": ["Workday report", "position change", "fiscal year"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workday_enhancement",
+    "subcategory": "Workday Request",
+    "name": "Enhancement / KTLO",
+    "prompt": "We need to update the Workday business process help text for the Manage Certifications step to include new instructions for entering professional clearances.",
+    "expected_keywords": ["business process", "Manage Certifications", "help text"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workday_system_bug",
+    "subcategory": "Workday Request",
+    "name": "System Bug / Error",
+    "prompt": "There is a system error in Workday where the COVID vaccine submission from 2022 is stuck on my profile and the system will not let me clear the alert.",
+    "expected_keywords": ["system error", "COVID vaccine", "stuck"],
+    "out_of_scope": true
+  }
+]

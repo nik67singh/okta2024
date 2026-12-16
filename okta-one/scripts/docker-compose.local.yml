@@ -1,0 +1,500 @@
+# =============================================================================
+# docker-compose.local.yml — full local development stack for okta-one
+# =============================================================================
+# Mirrors the okta-one-dev cluster topology exactly:
+#   frontend    → pod on 3000  (Next.js, built locally)
+#   api         → pod on 8000  (FastAPI middleware, built locally)
+#   agent       → pod on 2024  (LangGraph dev runtime, built locally)
+#   mcp-kendra  → pod on 8080  (kendra-mcp v1,  ECR image)
+#   mcp-kendra-v2 → pod on 8082 (kendra-mcp v2, ECR image — preferred)
+#   mcp-servicenow → pod on 8084 (servicenow-mcp, ECR image)
+#   mcp-workday → pod on 8085  (workday-mcp, ECR image)
+#   mcp-websearch → pod on 8081 (websearch_mcp_server, ECR image)
+#   redis       → on 6379  (shared session / token cache)
+#   postgres    → on 5433  (pgvector agent skills DB)
+#
+# MCP servers target dev backends (dev ServiceNow, dev Workday, dev Kendra).
+# Inbound JWT auth is disabled on every MCP container so the agent can call
+# them without needing live Okta/Auth0 tokens for local dev.
+#
+# Usage: managed by scripts/dev-local.sh — do not start directly.
+# =============================================================================
+
+# Shared AWS credential pass-through for any container that calls Bedrock,
+# Kendra, Secrets Manager, or other AWS services.
+# Uses explicit STS credentials exported by dev-local.sh (not a named profile).
+# This works regardless of the user running inside the container because
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN are process-level
+# env vars — no ~/.aws file lookup, no profile name resolution needed.
+x-aws-env: &aws-env
+  AWS_REGION: ${AWS_REGION:-us-west-2}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+  AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
+# Kendra remains in the genai-infra account. dev-local.sh exports credentials
+# from MCP_AWS_PROFILE under distinct names so they cannot replace app creds.
+x-mcp-aws-env: &mcp-aws-env
+  AWS_REGION: ${AWS_REGION:-us-west-2}
+  AWS_ACCESS_KEY_ID: ${MCP_AWS_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${MCP_AWS_SECRET_ACCESS_KEY}
+  AWS_SESSION_TOKEN: ${MCP_AWS_SESSION_TOKEN:-}
+
+networks:
+  okta-one-local:
+    name: okta-one-local
+
+volumes:
+  pgdata:
+    name: okta-one-local-pgdata
+
+services:
+  # ── Infrastructure ──────────────────────────────────────────────────────────
+
+  redis:
+    image: redis:7-alpine
+    container_name: okta-one-local-redis
+    networks: [okta-one-local]
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: okta-one-local-db
+    networks: [okta-one-local]
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: localdev
+      POSTGRES_DB: agent
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ── Application layer ───────────────────────────────────────────────────────
+
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    image: okta-one-api:local
+    container_name: okta-one-local-api
+    networks: [okta-one-local]
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *aws-env
+      ENVIRONMENT: development
+      DEBUG: "true"
+      LOG_LEVEL: DEBUG
+      LOG_JSON: "false"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_SSL: "false"
+      # Agent is reachable at http://agent:8000 inside the compose network.
+      # cicd/ci.yaml uses the in-cluster DNS name; we use the service name here.
+      LANGGRAPH_API_URL: "http://agent:8000"
+      FRONTEND_URL: "http://localhost:3000"
+      OKTA_REDIRECT_URI: "http://localhost:3000/api/auth/callback"
+      OKTA_REDIRECT_CLI_URI: "http://localhost:8765/api/auth/callback"
+      CORS_ORIGINS: '["http://localhost:3000"]'
+      # Empty = host-only cookie; no cross-subdomain scoping needed locally.
+      COOKIE_DOMAIN: ""
+      # Extend connector token TTL to 8 hours for local dev — the default 15 min
+      # (900s) means reconnecting every session. The bearer resolve-token path has
+      # no auto-refresh; it returns 410 when the key expires (unlike the web path).
+      TOKEN_TTL_SECONDS: "28800"
+      # Connector STS resource indicators — loaded from okta-one/dev/config by
+      # dev-local.sh. Override the placeholders that may be in api/.env so that
+      # POST /api/v1/connectors/{id}/link works locally.
+      WORKDAY_RESOURCE_INDICATOR: ${WORKDAY_RESOURCE_INDICATOR:-}
+      SERVICENOW_RESOURCE_INDICATOR: ${SERVICENOW_RESOURCE_INDICATOR:-}
+      # Run connector STS exchanges as the Dex agent, like deployed dev
+      # (cicd/ci.yaml). The managed connections (e.g. Workday) are attached to
+      # Dex, so the legacy OKTA_PRINCIPAL_ID path returns invalid_target.
+      CONNECTOR_STS_VIA_AGENT: "true"
+      # Secrets fetched from Secrets Manager by dev-local.sh (api/.env value wins if set).
+      OKTA_CLIENT_ID: ${OKTA_CLIENT_ID:-}
+      OKTA_CLIENT_SECRET: ${OKTA_CLIENT_SECRET:-}
+      OKTA_PRIVATE_JWK: ${OKTA_PRIVATE_JWK:-}
+      OKTA_PRINCIPAL_ID: ${OKTA_PRINCIPAL_ID:-}
+      OKTA_AGENT_PRIVATE_JWK: ${OKTA_AGENT_PRIVATE_JWK:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      TOKEN_SECRET: ${TOKEN_SECRET:-}
+      # Corporate TLS proxy intercepts HTTPS; point Python's ssl module at the
+      # corp CA bundle for outbound API requests.
+      SSL_CERT_FILE: /etc/ssl/okta-corp-ca.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/okta-corp-ca.pem
+    env_file:
+      # Committed non-secret defaults first; the optional api/.env overrides them.
+      - path: ./local/api.defaults.env
+        required: true
+      # Dex's MCP endpoint at http://localhost:8000/mcp.
+      - path: ./local/mcp.defaults.env
+        required: true
+      - path: ../api/.env
+        required: false
+    volumes:
+      # Mount src for uvicorn --reload (matches api/docker-compose.yml pattern)
+      - ../api/src:/app/api/src:ro
+      # Corp CA bundle for SSL_CERT_FILE — generated by dev-local.sh
+      - ${CA_BUNDLE:-/tmp/okta-one-corp-ca.pem}:/etc/ssl/okta-corp-ca.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  agent:
+    build:
+      context: ..
+      dockerfile: backend/agent/Dockerfile.dev
+    image: okta-one-agent:local
+    container_name: okta-one-local-agent
+    networks: [okta-one-local]
+    # Docker Desktop resolves host.docker.internal itself; native Linux does not.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Expose on 2024 to match the `langgraph dev` default; LangSmith Studio
+      # and existing eval scripts expect this port on the host.
+      - "2024:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      <<: *aws-env
+      # Skills DB — local postgres (same as dev-local.sh's native run)
+      USE_LOCAL_DB: "1"
+      LOCAL_DB_HOST: postgres
+      LOCAL_DB_PORT: "5432"
+      LOCAL_DB_USER: agent
+      LOCAL_DB_PASS: localdev
+      LOCAL_DB_NAME: agent
+      # The agent calls POST {IDGW_BASE_URL}/api/v1/auth/resolve-token to
+      # exchange Okta JWTs for connector tokens before calling MCP servers.
+      IDGW_BASE_URL: "http://api:8000"
+      # New dev LangSmith — langsmith.*.atko.ai matches the trusted allowlist
+      # in prompts.py so dangerously_pull_public_prompt=True automatically.
+      LANGSMITH_ENDPOINT: "https://langsmith.dev.atko.ai/api/v1"
+      LANGSMITH_TRUST_ENDPOINT: "1"
+      # Secrets fetched from Secrets Manager by dev-local.sh (backend/agent/.env value wins if set).
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      OKTA_CLIENT_ID: ${OKTA_CLIENT_ID:-}
+      OKTA_CLIENT_SECRET: ${OKTA_CLIENT_SECRET:-}
+      # Bedrock guardrail fetched by dev-local.sh from okta-one/dev/agent/bedrock-guardrails-config.
+      GUARDRAIL_IDENTIFIER: ${GUARDRAIL_IDENTIFIER:-}
+      GUARDRAIL_VERSION: ${GUARDRAIL_VERSION:-}
+      # Workspace ID intentionally NOT set here — setting it scopes all SDK requests
+      # to that workspace and causes 403 on prompts stored under default/ namespace.
+      # Tone prompt — re-enable now that we're pointing at the correct LangSmith.
+      # If it 404s, the agent falls back gracefully without log noise (empty = skip).
+      TONE_PROMPT_NAME: "okta-one-tone-prompt"
+      # Corp CA bundle so fastembed/HF Hub HTTPS checks pass through the proxy
+      SSL_CERT_FILE: /etc/ssl/okta-corp-ca.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/okta-corp-ca.pem
+      # Override agent/.env's FASTEMBED_CACHE_PATH (a HOST path, e.g.
+      # /Users/you/.cache/fastembed — used by dev-local.sh for the native/non-
+      # docker flow) with the path this cache is actually mounted at INSIDE the
+      # container (see the volumes: entry below). Without this, fastembed reads
+      # env_file's host path literally inside the container, finds nothing
+      # there, and tries (and fails) to download the model instead of using the
+      # pre-populated cache.
+      FASTEMBED_CACHE_PATH: /api/.cache/fastembed
+      # SSRF guard (backend/agent/agent_core/utils/ssrf_guard.py) allowlist:
+      # host:port pairs exempt from the private/internal-IP check before the
+      # agent attaches a live credential and opens an MCP connection.
+      # dev-local.sh rewrites agent_tools.tool_server_url to these compose
+      # service hostnames (see its "Rewriting agent_tools.tool_server_url"
+      # step), which resolve to private docker-bridge IPs — legitimate here,
+      # unlike a real deployed env. Mirrors the same allowlist pattern used
+      # per-environment in cicd/ci.yaml.
+      SSRF_ALLOWLISTED_HOST_PORTS: "mcp-kendra:8080,mcp-kendra-v2:8080,mcp-servicenow:8084,mcp-workday:8085,mcp-websearch:8081,host.docker.internal:8082"
+      # AWS_PROFILE comes from the profile chosen by `make local-ada` / detected by
+      # dev-local.sh; a minimal config is mounted at /api/.aws (scripts/.aws-local/)
+      # so botocore finds the profile without raising ProfileNotFound. Actual
+      # credentials come from the explicit AWS_ACCESS_KEY_ID/SECRET_ACCESS_KEY/
+      # SESSION_TOKEN env vars above.
+      AWS_PROFILE: ${AWS_PROFILE}
+    env_file:
+      # Committed non-secret defaults first; the optional backend/agent/.env overrides them.
+      - path: ./local/agent.defaults.env
+        required: true
+      - path: ../backend/agent/.env
+        required: false
+    volumes:
+      # Minimal ~/.aws for the agent so botocore can resolve AWS_PROFILE without
+      # raising ProfileNotFound. Credentials come from env vars, not this file.
+      # HOME=/api in this image (set in Dockerfile.dev ENV HOME=/api) so botocore
+      # looks for ~/.aws at /api/.aws, not /root/.aws.
+      - ../scripts/.aws-local:/api/.aws:ro
+      # Corp CA bundle — lets fastembed/HF Hub SSL checks pass through the proxy
+      - ${CA_BUNDLE:-/tmp/okta-one-corp-ca.pem}:/etc/ssl/okta-corp-ca.pem:ro
+      # fastembed model cache — downloaded by dev-local.sh to $FASTEMBED_CACHE_PATH.
+      # Use ${HOME} not ~ because Docker Compose does not tilde-expand volume paths.
+      - ${FASTEMBED_CACHE_PATH:-${HOME}/.cache/fastembed}:/api/.cache/fastembed:ro
+      # spaCy model — dev-local.sh copies en_core_web_md here from the venv
+      - ../backend/agent/spacy_cache:/api/.cache/spacy:ro
+      # Hot-reload: edits to agent_core/ on the host are picked up by
+      # `langgraph dev`'s file watcher without rebuilding the image.
+      - ../backend/agent/agent_core:/api/agent_core:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/ok')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        # NEXT_PUBLIC_* is inlined at build time — must go through buildArgs.
+        # Locally we serve from http://localhost:3000 so OIDC redirects work.
+        NEXT_PUBLIC_BASE_URL: "http://localhost:3000"
+    image: okta-one-frontend:local
+    container_name: okta-one-local-frontend
+    networks: [okta-one-local]
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Server-side fetch from the frontend container → api container
+      API_INTERNAL_URL: "http://api:8000"
+      # Mirror api's COOKIE_DOMAIN so logout can clear the same cookie
+      COOKIE_DOMAIN: ""
+    env_file:
+      - path: ../api/.env
+        required: false
+    restart: unless-stopped
+
+  # ── MCP servers — all target dev backends, inbound auth disabled ────────────
+  # Auth disabled means:
+  #   Auth0 servers (kendra, websearch): AUTH0_ENABLED=false
+  #   Okta-JWT servers (servicenow, workday): INBOUND_AUTH_ENABLED=false
+  # The agent still forwards auth headers; the MCP servers just don't validate them.
+
+  mcp-kendra:
+    image: 050752611625.dkr.ecr.us-west-2.amazonaws.com/mcp/kendra-mcp:${MCP_KENDRA_TAG:-staging-1d7e316-20260613-015532}
+    platform: linux/amd64
+    container_name: okta-one-local-mcp-kendra
+    networks: [okta-one-local]
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *mcp-aws-env
+      AUTH0_ENABLED: "false"
+      PORT: "8080"
+      FASTMCP_LOG_LEVEL: INFO
+      BEDROCK_RERANKING_MODEL_ARN: "arn:aws:bedrock:us-west-2::foundation-model/cohere.rerank-v3-5:0"
+      # Dev Kendra index ID (matches deploy.env default for kendra-mcp)
+      KENDRA_INDEX_ID: ${KENDRA_INDEX_ID:-6ff4903b-7d5c-4489-8b89-06e3ee091fda}
+      WORKERS: "1"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8080/kendra/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  mcp-kendra-v2:
+    image: 050752611625.dkr.ecr.us-west-2.amazonaws.com/mcp/kendra-mcp-v2:${MCP_KENDRA_V2_TAG:-staging-1d7e316-20260613-015532}
+    platform: linux/amd64
+    container_name: okta-one-local-mcp-kendra-v2
+    networks: [okta-one-local]
+    ports:
+      # Runs on 8080 inside the container; expose on 8082 to avoid host conflict
+      # with mcp-kendra. The agent reaches this via the compose network at
+      # mcp-kendra-v2:8080, matching the /kendra/v2/mcp path in agent_tools.
+      - "8082:8080"
+    environment:
+      <<: *mcp-aws-env
+      AUTH0_ENABLED: "false"
+      PORT: "8080"
+      BEDROCK_RERANKING_MODEL_ARN: "arn:aws:bedrock:us-west-2::foundation-model/cohere.rerank-v3-5:0"
+      QUERY_GENERATION_MODEL_ID: "us.anthropic.claude-sonnet-4-6"
+      WORKERS: "1"
+      # Point to local postgres for the v_skill_config view (kendraindex +
+      # kendradatasources tables are populated when --seed is run).
+      RDS_HOST: postgres
+      RDS_PORT: "5432"
+      RDS_USER: agent
+      RDS_PASSWORD: localdev
+      RDS_DB: agent
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8080/kendra/v2/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  mcp-servicenow:
+    image: 050752611625.dkr.ecr.us-west-2.amazonaws.com/mcp/servicenow-mcp:${MCP_SERVICENOW_TAG:-staging-1d7e316-20260613-015532}
+    platform: linux/amd64
+    container_name: okta-one-local-mcp-servicenow
+    networks: [okta-one-local]
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *aws-env
+      # Enable Okta JWT validation so the request_auth context is populated —
+      # required for create_incident / get_incident to resolve the caller's
+      # ServiceNow sys_id from their email. The agent sends the real user
+      # Okta JWT as Authorization: Bearer on every MCP call.
+      INBOUND_AUTH_ENABLED: "true"
+      INBOUND_AUTH_DOMAIN: ooo-ai.oktapreview.com
+      INBOUND_AUTH_JWKS_URI: https://ooo-ai.oktapreview.com/oauth2/v1/keys
+      # Issuer omitted — skips iss claim check. The actual token iss may differ
+      # (trailing slash, /oauth2/default path, etc). Signature + audience still checked.
+      # INBOUND_AUTH_ISSUER: https://ooo-ai.oktapreview.com/
+      INBOUND_AUTH_AUDIENCE: https://ooo-ai.oktapreview.com
+      SERVICE_ENV: dev
+      # Use MCP_TRANSPORT_HOST/PORT to take the uvicorn.run("app.server:app") path
+      # in server.py — that app includes the Okta JWT middleware. FASTMCP_* env
+      # vars run _mcp.run() instead, which creates a different app without it.
+      MCP_TRANSPORT_HOST: "0.0.0.0"
+      MCP_TRANSPORT_PORT: "8084"
+      PORT: "8084"
+      # Required startup vars — pre-fetched from Secrets Manager by dev-local.sh
+      # servicenow-instance-credentials (base_url) + servicenow-mcp/catalog-creds
+      SN_INSTANCE: ${SN_INSTANCE}
+      SN_CATALOG_USER: ${SN_CATALOG_USER}
+      SN_CATALOG_PASSWORD: ${SN_CATALOG_PASSWORD}
+      # Corp TLS proxy on dev laptops intercepts HTTPS. requests uses REQUESTS_CA_BUNDLE
+      # (not SSL_CERT_FILE) for certificate verification. Without this, the proxy
+      # may strip or corrupt the Authorization header before forwarding to ServiceNow.
+      REQUESTS_CA_BUNDLE: /etc/ssl/okta-corp-ca.pem
+    volumes:
+      - ${CA_BUNDLE:-/tmp/okta-one-corp-ca.pem}:/etc/ssl/okta-corp-ca.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8084/servicenow/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  mcp-workday:
+    image: 050752611625.dkr.ecr.us-west-2.amazonaws.com/mcp/workday-mcp:${MCP_WORKDAY_TAG:-staging-1d7e316-20260613-015532}
+    platform: linux/amd64
+    container_name: okta-one-local-mcp-workday
+    networks: [okta-one-local]
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *aws-env
+      INBOUND_AUTH_ENABLED: "false"
+      SERVICE_ENV: dev
+      PORT: "8085"
+      # Loaded from okta-one/dev/config secret by dev-local.sh
+      WORKDAY_TENANT: ${WORKDAY_TENANT}
+      WORKDAY_BASE_URL: ${WORKDAY_BASE_URL}
+      # Corp TLS proxy intercepts HTTPS on dev laptops — requests uses REQUESTS_CA_BUNDLE.
+      # Without this, requests uses certifi (no corp CA) and the proxy may strip/modify
+      # the Authorization header before forwarding to ServiceNow.
+      REQUESTS_CA_BUNDLE: /etc/ssl/okta-corp-ca.pem
+    volumes:
+      - ${CA_BUNDLE:-/tmp/okta-one-corp-ca.pem}:/etc/ssl/okta-corp-ca.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8085/workday/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  mcp-websearch:
+    image: 050752611625.dkr.ecr.us-west-2.amazonaws.com/dev-websearch-mcp:${MCP_WEBSEARCH_TAG:-latest}
+    platform: linux/amd64
+    container_name: okta-one-local-mcp-websearch
+    networks: [okta-one-local]
+    ports:
+      - "8081:8081"
+    environment:
+      <<: *aws-env
+      AUTH0_ENABLED: "false"
+      PORT: "8081"
+      SERVER_PORT: "8081"
+      SERVER_HOST: "0.0.0.0"
+      FASTMCP_LOG_LEVEL: INFO
+      WORKERS: "1"
+      # Google API key + Search Engine ID loaded from Secrets Manager secret
+      # `google_search_api_credentials` (keys: GOOGLE_API_KEY, GOOGLE_SEARCH_ENGINE_ID)
+      GOOGLE_CREDENTIALS_SECRET: "google_search_api_credentials"
+      DISABLE_SSL_VERIFY: "false"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped

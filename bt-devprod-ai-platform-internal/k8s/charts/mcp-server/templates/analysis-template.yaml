@@ -1,0 +1,75 @@
+{{- if .Values.rollout.analysis.enabled }}
+# AnalysisTemplate: background canary health gate using Istio metrics from Grafana Cloud Prometheus.
+# mcp-server always has Istio traffic routing so no ingress.enabled guard needed.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "mcp-server.name" . }}-canary-analysis
+  namespace: {{ include "mcp-server.namespace" . }}
+  labels:
+    {{- include "mcp-server.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: grafana-auth
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-prometheus-auth
+          key: authorization
+  metrics:
+    - name: success-rate
+      initialDelay: {{ .Values.rollout.analysis.initialDelay }}
+      interval: {{ .Values.rollout.analysis.interval }}
+      successCondition: result[0] >= {{ .Values.rollout.analysis.successRateThreshold }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      # Tolerate transient Grafana Cloud Prometheus query errors. Default is 4; with
+      # interval=2m, 10 means ~20 min of continuous query failures before aborting.
+      consecutiveErrorLimit: {{ default 10 .Values.rollout.analysis.consecutiveErrorLimit }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          # Default Argo Rollouts Prometheus timeout is 30s; bump so slow Grafana Cloud
+          # responses don't count as errors.
+          timeout: {{ default 60 .Values.rollout.analysis.prometheusTimeoutSeconds }}
+          headers:
+            - key: Authorization
+              value: "{{`{{args.grafana-auth}}`}}"
+          query: |
+            (
+              sum(rate(istio_requests_total{
+                destination_service_name="{{ include "mcp-server.name" . }}-canary",
+                destination_service_namespace="{{ include "mcp-server.namespace" . }}",
+                cluster="{{ .Values.cluster }}",
+                response_code!~"5.*"
+              }[5m]))
+              /
+              (sum(rate(istio_requests_total{
+                destination_service_name="{{ include "mcp-server.name" . }}-canary",
+                destination_service_namespace="{{ include "mcp-server.namespace" . }}",
+                cluster="{{ .Values.cluster }}"
+              }[5m])) > 0)
+            ) or vector(1)
+
+    - name: p99-latency
+      initialDelay: {{ .Values.rollout.analysis.initialDelay }}
+      interval: {{ .Values.rollout.analysis.interval }}
+      successCondition: result[0] < {{ .Values.rollout.analysis.latencyP99ThresholdMs }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      consecutiveErrorLimit: {{ default 10 .Values.rollout.analysis.consecutiveErrorLimit }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          timeout: {{ default 60 .Values.rollout.analysis.prometheusTimeoutSeconds }}
+          headers:
+            - key: Authorization
+              value: "{{`{{args.grafana-auth}}`}}"
+          query: |
+            (
+              histogram_quantile(0.99, sum(rate(
+                istio_request_duration_milliseconds_bucket{
+                  destination_service_name="{{ include "mcp-server.name" . }}-canary",
+                  destination_service_namespace="{{ include "mcp-server.namespace" . }}",
+                  cluster="{{ .Values.cluster }}"
+                }[5m]
+              )) by (le))
+            ) or vector(0)
+{{- end }}

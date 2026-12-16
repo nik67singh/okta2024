@@ -1,0 +1,51 @@
+---
+# =============================================================================
+# Kyverno PolicyException — ArgoCD wildcard RBAC
+# =============================================================================
+# The cluster's `restrict-rbac-wildcards` ClusterPolicy blocks ClusterRoles
+# with wildcard `resources` or `verbs`. ArgoCD's controller / server / appset
+# ClusterRoles fundamentally need wildcards to manage arbitrary GitOps-tracked
+# resources across the cluster — there is no narrower set that works.
+#
+# Mirrors the pattern SRE uses for k8s-monitoring, fluent-bit, etc. (see
+# `kubectl get policyexceptions -n kyverno`). Applied via kubectl until SRE
+# absorbs it into their managed Kyverno bundle.
+#
+# Covers all sub-instances (dev/uat/prod). Notifications controller is also
+# included — it inherits broad read access from the same chart.
+# =============================================================================
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: argocd-rbac-wildcards
+  namespace: kyverno
+  annotations:
+    description: ArgoCD sub-instance ClusterRoles require wildcard RBAC for GitOps reconciliation
+  labels:
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/name: argo-cd
+    owner: tdi-devprod
+spec:
+  exceptions:
+    - policyName: restrict-rbac-wildcards
+      ruleNames:
+        - restrict-wildcard-resources
+        - restrict-wildcard-verbs
+  match:
+    any:
+      - resources:
+          kinds:
+            - ClusterRole
+          names:
+            - argocd-dev-application-controller
+            - argocd-dev-server
+            - argocd-dev-applicationset-controller
+            - argocd-dev-notifications-controller
+            - argocd-uat-application-controller
+            - argocd-uat-server
+            - argocd-uat-applicationset-controller
+            - argocd-uat-notifications-controller
+            - argocd-prod-application-controller
+            - argocd-prod-server
+            - argocd-prod-applicationset-controller
+            - argocd-prod-notifications-controller

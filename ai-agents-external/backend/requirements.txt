@@ -1,0 +1,19 @@
+fastapi==0.135.1
+langchain==1.2.12
+langchain-aws==1.4.0
+langchain-openai==1.1.16
+langchain-mcp-adapters==0.2.2
+langsmith==0.7.31
+psycopg==3.3.3
+psycopg_pool==3.3.0
+psycopg-binary==3.3.3
+
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.11.0
+sentence-transformers==5.3.0
+
+presidio_analyzer==2.2.357
+presidio_anonymizer==2.2.357
+spacy==3.8.13
+
+lingua-language-detector==2.2.0

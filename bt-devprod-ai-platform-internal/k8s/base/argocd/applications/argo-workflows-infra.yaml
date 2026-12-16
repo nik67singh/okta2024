@@ -1,0 +1,78 @@
+---
+# =============================================================================
+# Application: argo-workflows-infra
+# =============================================================================
+# Sibling to `argo-workflows.yaml` (which installs the Helm chart only).
+# This Application owns the supporting resources under
+# k8s/overlays/tooling/argo-workflows/ (tooling overlay; patches image refs
+# via ecr.env). Base manifests live in k8s/base/argo-workflows/ —
+# sso-rbac, GitHub-app ExternalSecret, helm-oci-rotate CronWorkflow.
+#
+# Mirrors external (litellm-infra-external/k8s/base/argocd/applications/
+# argo-workflows-infra.yaml). values.yaml in the source dir is consumed by
+# the helm chart Application as $values; exclude it here so kustomize
+# doesn't render it as a manifest.
+#
+# Sync wave 3: after the helm chart Application (wave 1), before
+# argo-events-infra (wave 5) which references workflows-side RBAC.
+#
+# ServiceAccount conflict note: the argo-workflows Helm chart can also
+# create an `argo-admin` ServiceAccount. We disabled the chart's default
+# (values.yaml: serviceAccount.create=false, name=argo-admin) so SSO RBAC
+# (sso-rbac.yaml in this dir) owns it cleanly. ignoreDifferences below
+# suppresses any residual tracking-id / label drift if the chart ever
+# adopts the SA back.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-workflows-infra
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  labels:
+    app.kubernetes.io/name: argo-workflows-infra
+    app.kubernetes.io/part-of: argo
+    component: infrastructure
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/argo-workflows
+    # Default path; tooling ArgoCD overlay (k8s/overlays/tooling/argocd/
+    # kustomization.yaml) retargets this Application to
+    # k8s/overlays/tooling/argo-workflows for ECR image replacements.
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-workflows
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: ClusterWorkflowTemplate
+      jsonPointers: [/status]
+    # ServiceAccount argo-admin may be re-adopted by argo-workflows-helm; avoid
+    # tracking-id / label conflict during sync.
+    - kind: ServiceAccount
+      name: argo-admin
+      namespace: argo-workflows
+      jqPathExpressions:
+        - .metadata.annotations."argocd.argoproj.io/tracking-id"
+        - .metadata.labels

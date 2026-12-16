@@ -1,0 +1,97 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Auth & Middleware" />
+
+# Auth & Middleware
+
+There are **two distinct auth concerns** in this codebase. Do not conflate them:
+
+1. **Okta One session auth** — logging into the app itself. Gated by `middleware.ts`, backed by the `okta1_session` cookie.
+2. **Connector linking** — a per-service OAuth flow (ServiceNow, Google, Jira, Workday) that a signed-in user runs from within the app to let FastAPI act on their behalf against a third-party service. This has nothing to do with whether the user can access Okta One.
+
+A signed-in user can have zero, some, or all connectors linked. Linking a connector never establishes or replaces the `okta1_session` cookie, and having a valid session never implies any connector is linked.
+
+## The session model
+
+**Cookie:** `okta1_session` — `HttpOnly`, `Secure`, `SameSite=Lax`. Set by FastAPI, read by both `middleware.ts` and every BFF route that needs to call FastAPI on the user's behalf.
+
+**Set** — `src/app/api/auth/callback/route.ts`: Okta redirects the browser here after login with `?code=&state=`. This route forwards those to FastAPI (`callCallbackRaw`), which validates `state`, exchanges the code, creates a Redis-backed session, and responds with a `Set-Cookie` header plus a `redirect_url`. The route relays every `Set-Cookie` header from the FastAPI response onto its own response via `headers.getSetCookie()` (not `headers.get()`, which only returns the first value) — the browser never talks to FastAPI directly, so if this relay is dropped, the cookie never reaches the browser.
+
+**Checked** — `src/middleware.ts`, on every request (see [Middleware route protection](#middleware-route-protection) below). Presence-only check; middleware does not verify the cookie's contents or HMAC. Any actual validation (session lookup in Redis, expiry, signature) happens inside FastAPI when the cookie is used, e.g. by `/api/auth/me`.
+
+**Cleared** — `src/app/api/auth/logout/route.ts`. `POST` calls FastAPI to revoke the Redis session, then clears the cookie regardless of whether FastAPI succeeded (a stale cookie is worse than an incomplete server-side cleanup). `GET` just clears the cookie and redirects to `/login` without calling FastAPI — used when a Server Component needs to force a logout (e.g. the dashboard layout redirects to `GET /api/auth/logout` on a 401/403 from `/me`), since Server Components can only issue `GET` redirects.
+
+Logout only ends the Okta One session — it does **not** terminate the Okta org-level SSO session, so other apps the user signed into via the same Okta org stay signed in. Forcing a fresh login on this app specifically is handled by `prompt=login` on the authorize URL, not by killing the org session.
+
+Clearing the cookie emits **two** `Set-Cookie` headers, not one — a host-only clear and, if `COOKIE_DOMAIN` is set, a domain-scoped clear. Browsers treat the same cookie name with a different `Domain` attribute as a different cookie, so a single clear can silently no-op against whichever variant it doesn't match, leaving the old cookie in place and causing a `/login` ↔ dashboard redirect loop (middleware keeps seeing a cookie it doesn't recognize as absent). This also means `res.cookies.set()` cannot be used here — it dedupes by name and the second call would overwrite the first. Both clear headers are appended directly via `res.headers.append('set-cookie', ...)`.
+
+## The login flow
+
+```text
+GET /api/auth/login
+  → FastAPI returns the Okta authorize URL and a one-time browser_binding (getLoginUrl)
+  → Set-Cookie: okta1_login_binding (HttpOnly, Secure, SameSite=None, Path=/api/auth/callback, 10 min)
+  → 302 to Okta
+
+Okta authenticates the user, redirects to:
+
+GET /api/auth/callback?code=&state=
+  → forwarded to FastAPI /api/v1/auth/callback with X-Login-Binding: <okta1_login_binding cookie>
+  → FastAPI checks the binding against the state's nonce, validates state, exchanges code, creates Redis session
+  → Set-Cookie: okta1_session relayed to the browser; okta1_login_binding cleared (only on success)
+  → 302 to the dashboard (or an external_redirect_url if FastAPI supplied one)
+```
+
+The Okta app's redirect URI in production points at this Next.js `/api/auth/callback` route, never at FastAPI directly — FastAPI is only reachable over the internal network.
+
+### Login binding
+
+The OIDC `nonce` sent to Okta is `base64url(sha256(binding))`, where `binding` is a random secret that exists only in the `okta1_login_binding` cookie of the browser that started the login. FastAPI rejects a callback (400, before the code is exchanged) unless the `X-Login-Binding` header hashes to the stored nonce, so a callback URL replayed in a different browser cannot complete a login. `SameSite=None` is deliberate: Studio's silent-login iframe reaches the callback through a cross-site redirect from Okta, where a `Lax` cookie is not sent. The cookie is a fixed name, so starting a second login in the same browser replaces the first; the first tab's callback then fails and must be retried. The callback route clears the cookie only after FastAPI accepts it, never on a rejected or unvalidated callback, so the first tab's failure does not delete the newer login's cookie.
+
+After leg 1 of the agent-delegation login, FastAPI returns a new `browser_binding` for the agent leg, and the callback route sets it before redirecting to Okta. The CLI flow (`app=cli`) has no browser cookie and is not bound; `/auth/callback` rejects CLI states and `/auth/exchange-code` rejects bound states.
+
+`callback/route.ts` also handles the `prompt=none` (silent) case: Okta can redirect here with `?error=...` and no `code` when a silent re-auth attempt fails (`login_required`, `interaction_required`). That's an expected outcome for a hidden-iframe caller with no login page to redirect to, so the route responds `{ ok: false, error }` in place instead of redirecting.
+
+## Middleware route protection
+
+`src/middleware.ts` runs on every request before any page or API route renders. Its `matcher` config excludes `_next/static`, `_next/image`, and static file extensions, so it still runs for everything else, including API routes.
+
+Logic, in order:
+
+1. If the path is `/login` and the session cookie **is** present, redirect to `/` — an already-authenticated user shouldn't see the login page.
+2. If the path matches `PUBLIC_PATHS` (exact match or prefix), let it through with no cookie check.
+3. Otherwise, require the cookie. If absent, redirect to `/login?next=<pathname>` so the app can send the user back to where they were headed after they sign in.
+
+`PUBLIC_PATHS`:
+
+| Path                                                        | Why it's public                                                                                                                                                                          |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/login`                                                    | The login page itself — can't require a session to reach the page that starts a session.                                                                                                 |
+| `/api/auth/login`, `/api/auth/callback`, `/api/auth/logout` | The auth flow's own endpoints — a not-yet-authenticated browser must be able to reach these to _become_ authenticated, and logout must work even with an expired/invalid cookie.         |
+| `/api/v1`                                                   | All FastAPI routes proxied under this prefix have their own auth enforced inside FastAPI. Middleware deliberately does not gate them a second time — see the comment in `middleware.ts`. |
+| `/_next`                                                    | Next.js internals.                                                                                                                                                                       |
+| `/favicon.svg`                                              | Static asset.                                                                                                                                                                            |
+
+Because `/api/v1` is exempt here, **do not assume a request reaching a FastAPI-proxied route has already been checked by this middleware** — FastAPI's own auth is the actual gate for those routes, and BFF routes under `/api/auth/*` and `/api/connectors/*` forward the cookie precisely so FastAPI can do that check (see below).
+
+## Where the session cookie gets forwarded to FastAPI
+
+Middleware only decides whether the _browser_ gets past the edge. Every server-side call to FastAPI still needs to carry the session cookie itself, since that's what FastAPI actually validates.
+
+`src/lib/serverFetch.ts` is the shared machinery for this. Its `buildInit()` takes the raw `Cookie` header from the incoming Next.js request and calls `extractSessionCookie()`, which pulls out only the `okta1_session=...` pair and drops everything else (analytics cookies, `isFirstTimeLoggingIn`, any third-party cookies) before it's set as the outgoing `Cookie` header to FastAPI — FastAPI never sees cookies it has no business seeing. Server-to-server requests are also sent with `cache: 'no-store'`, since they carry session state.
+
+Every BFF route that needs an authenticated FastAPI call reads `req.headers.get('cookie')` and passes it through `apiClient.ts` (which wraps `serverFetch`/`serverFetchRaw`) — see `api/auth/me/route.ts`, `api/auth/logout/route.ts`, and both connector-linking routes below. `src/lib/apiFetch.ts` is the unrelated browser-side counterpart (browser → this app's own `/api/*` routes) and doesn't touch the session cookie at all — the browser sends it automatically as part of same-origin `fetch`.
+
+## Connector linking (a separate OAuth flow)
+
+`src/app/api/connectors/[id]/link/route.ts` and `.../link/complete/route.ts` implement per-connector OAuth (Okta One's `Connector` type: `'google' | 'jira' | 'servicenow' | 'workday'`, from `src/global.d.ts`). Both routes forward the caller's `okta1_session` cookie to FastAPI (`postConnectorLink` / `postConnectorLinkComplete`) so FastAPI knows _which already-authenticated user_ is linking the connector — but the connector's own OAuth tokens are stored and used by FastAPI independently of the Okta One session. Losing a connector link (e.g. `connected: false` with an `error` in `MeResponse.connectors`) does not sign the user out, and signing out does not unlink connectors.
+
+This is the flow that has to succeed before connector-backed hooks like `useServiceNowTickets` can return real data — if you're debugging one of those hooks returning empty/error and the user is clearly logged in, check connector link status, not session auth.
+
+## Where authenticated user data becomes available
+
+`src/app/(dashboard)/layout.tsx` is a Server Component and the single place that calls `getMe(cookieHeader)` (via `apiClient.ts`, which uses `serverFetch`) to fetch `MeResponse`. It redirects to `/login` if `authenticated` is false, and to `GET /api/auth/logout` if `getMe` throws a 401/403 `ApiError` — this is what actually enforces "authenticated" beyond middleware's cookie-presence check, since it hits FastAPI's real session validation.
+
+The resolved `me.user` is passed down as a prop into `DashboardLayout`, which is where `UserProvider` (`src/app/(dashboard)/_context/UserContext.tsx`) puts it into React context as `MeResponse['user']`, consumed via `useUser()`. There is no client-side `/api/auth/me` fetch on mount for this — the user object arrives already resolved from the server render. `api/auth/me/route.ts` exists as a BFF proxy for cases where a client component needs to re-check auth state directly (e.g. after a background 401), not for the initial load. See `StateManagement.mdx` for how `UserContext` itself is structured and consumed.
+
+Note that `src/lib/cookies.ts` is unrelated to session auth despite the name — it manages a client-only `isFirstTimeLoggingIn` cookie used to show first-run UI, not anything involved in authentication.

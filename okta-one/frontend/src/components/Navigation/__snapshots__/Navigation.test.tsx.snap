@@ -1,0 +1,1841 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Navigation should match is loaded snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-5tkmyj"
+  >
+    <nav
+      aria-label="Main navigation"
+      class="css-1mfwpj5"
+      id="side-nav-expandable"
+    >
+      <div
+        class="css-o3ihhy"
+      >
+        <div
+          class="css-jgrqx3"
+          data-se="collapsible-region"
+        >
+          <div
+            class="css-1nj2941"
+          >
+            <div
+              class="css-6su6fj"
+            >
+              <div
+                class="css-u19jib"
+              >
+                <div
+                  class="css-pb99dl"
+                  data-se="sidenav-header-logo-container"
+                >
+                  <a
+                    aria-label="Okta One logo"
+                    class="css-1wmhn76"
+                    data-se="sidenav-header-logo"
+                    href="/"
+                  >
+                    <img
+                      alt="Okta One"
+                      height="41"
+                      src="/navigation-logo.svg"
+                      width="213"
+                    />
+                  </a>
+                </div>
+              </div>
+            </div>
+            <div
+              class="css-59srtl"
+              data-se="scrollable-region"
+            >
+              <ul
+                class="css-1x0g1rp"
+                role="none"
+              >
+                <li
+                  class="css-120ox8n"
+                  id="new-chat"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        fill="none"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        width="16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <circle
+                          cx="8"
+                          cy="8"
+                          fill="#D9D9D9"
+                          r="8"
+                        />
+                        <path
+                          d="M8.66699 7.33398H12.666V8.66797H8.66699V12.667H7.33301V8.66797H3.33301V7.33398H7.33301V3.33398H8.66699V7.33398Z"
+                          fill="#272727"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      New Chat
+                    </div>
+                  </div>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="connect-tools"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M12.333 1.333a2.333 2.333 0 1 0 0 4.667 2.333 2.333 0 0 0 0-4.667m-1 2.334a1 1 0 1 1 2 0 1 1 0 0 1-2 0m-5.5 0c-.82 0-1.5.68-1.5 1.666v3.334H3V5.333c0-1.613 1.173-3 2.833-3s2.834 1.387 2.834 3v5.334c0 .969.695 1.666 1.5 1.666.786 0 1.5-.73 1.5-1.719v-3.28H13v3.28c0 1.577-1.17 3.053-2.833 3.053-1.645 0-2.834-1.403-2.834-3V5.333c0-.985-.68-1.666-1.5-1.666m-4.5 8.666a2.333 2.333 0 1 1 4.667 0 2.333 2.333 0 0 1-4.667 0m2.334-1a1 1 0 1 0 0 2 1 1 0 0 0 0-2"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Connect Tools
+                    </div>
+                    <span
+                      class="MuiBox-root css-1sw7jvr"
+                    >
+                      New
+                    </span>
+                  </div>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="my-tickets"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        fill="none"
+                        height="21"
+                        viewBox="0 0 21 21"
+                        width="21"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="M13.9234 1.02547L13.9318 1.0326C14.1208 1.194 14.2924 1.38174 14.4722 1.55406C14.8555 1.92143 15.2917 2.31977 15.08 2.94317C14.9589 3.29964 14.822 3.52925 14.8448 3.92445C14.8651 4.27534 15.0404 4.67099 15.3021 4.89062C15.6904 5.21977 16.2344 5.31448 16.7425 5.14134C16.9576 5.06742 17.1171 4.96888 17.3501 4.94141C17.9205 4.87416 18.2646 5.36606 18.6178 5.70008C19.0294 6.08939 19.3911 6.48412 19.4069 7.09829C19.4191 7.57514 19.2556 7.97677 18.9149 8.33205C18.6661 8.59647 18.4043 8.85226 18.1462 9.10958L16.8174 10.4372L12.6211 14.634L9.69616 17.56L8.83097 18.4252C8.36558 18.8904 7.98646 19.35 7.30385 19.3932C6.76496 19.4273 6.4321 19.298 6.04425 18.9557C5.87818 18.7973 5.70632 18.6176 5.54435 18.4627C4.95052 17.8948 4.60751 17.5396 5.08534 16.6712C5.72997 15.4995 4.5652 14.1528 3.3167 14.6659C3.09479 14.757 2.87461 14.885 2.64143 14.9353C2.11102 15.054 1.77957 14.7118 1.46112 14.3795C1.12059 14.034 0.762486 13.6961 0.698993 13.1744C0.650953 12.7797 0.74058 12.3183 0.977744 11.9711C1.06218 11.8539 1.33029 11.5974 1.44015 11.4874L2.27391 10.6536L5.17439 7.75374L9.68429 3.24313L11.0862 1.84143C11.1911 1.7366 11.3035 1.62525 11.4052 1.5225C11.8124 1.11124 12.0637 0.803632 12.6535 0.70932C13.1796 0.625223 13.5182 0.734597 13.9234 1.02547ZM13.8279 2.72103C13.7547 2.63579 13.662 2.54893 13.5905 2.4667C12.7978 1.55484 12.7027 1.83279 11.9134 2.62435L10.86 3.68087C10.6525 3.8889 10.4264 4.12602 10.2107 4.31892L10.5112 4.62937C10.5238 4.65167 10.5726 4.72756 10.564 4.73795C10.413 4.92091 9.94481 5.41089 9.76274 5.51276L9.69912 5.48819L9.69494 5.49478L9.72871 5.54097L9.71059 5.55551C9.64369 5.49286 9.39112 5.24215 9.32419 5.23429C9.29251 5.26082 9.26136 5.28799 9.23077 5.31577C8.8526 5.65986 8.39629 6.14253 8.02371 6.51514L5.72891 8.81046L3.35146 11.1877C2.93765 11.6013 2.52342 12.0168 2.11244 12.4325C1.75112 12.798 1.88061 13.0064 2.18971 13.3103C2.30208 13.4208 2.418 13.5378 2.52875 13.6486C2.7354 13.5254 3.08146 13.4068 3.31337 13.3557C5.54463 12.8631 7.24695 15.1501 6.11434 17.2059C6.30404 17.4381 6.53701 17.6376 6.73734 17.8565C6.91691 18.0527 7.21068 18.2637 7.48263 18.0295C7.75198 17.7976 8.02356 17.5064 8.27731 17.2526L9.80016 15.7288L14.7863 10.7398C14.633 10.6037 14.4738 10.4055 14.324 10.2921C14.6174 9.98457 14.9446 9.66484 15.2477 9.36727C15.3911 9.49707 15.5658 9.68177 15.7061 9.82121L17.2943 8.23564C18.2374 7.29454 18.5202 7.24626 17.4543 6.34611C17.4232 6.31989 17.3708 6.25858 17.3416 6.22528C16.621 6.52517 15.8308 6.5413 15.137 6.27028C14.5745 6.05394 13.9775 5.42699 13.7623 4.86643C13.496 4.19069 13.5197 3.41788 13.8279 2.72103Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M7.23402 10.0441L9.06357 11.8707C9.38123 12.1883 9.70948 12.5052 10.0135 12.8357C10.082 12.9102 10.1965 13.0916 10.202 13.1914C10.2209 13.5315 9.92479 13.8607 9.58607 13.9059C9.38506 13.9328 9.2653 13.8434 9.12713 13.7329C8.58475 13.2358 7.96999 12.5828 7.44085 12.055L6.72779 11.3438C6.55854 11.175 6.19792 10.8582 6.14272 10.6239C6.05954 10.2708 6.42058 9.87908 6.77573 9.84763C6.97293 9.83015 7.09564 9.92768 7.23402 10.0441Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M8.68356 8.47592C8.88872 8.65961 9.09062 8.87278 9.28578 9.06876C10.0283 9.81439 10.7791 10.5525 11.5141 11.3054C11.7256 11.522 11.7985 11.7309 11.6254 12.0322C11.5362 12.1874 11.391 12.3047 11.2221 12.3582C11.0197 12.4221 10.8808 12.3671 10.715 12.2765C10.5156 12.1078 10.2927 11.8735 10.1054 11.6866L9.15498 10.7365L8.33159 9.91577C8.10964 9.69426 7.71297 9.36186 7.65722 9.04281C7.60089 8.72041 7.96507 8.36522 8.27583 8.32811C8.46225 8.30585 8.55311 8.36966 8.68356 8.47592Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M12.6052 6.72956C12.832 6.92926 13.1525 7.26567 13.361 7.48489C13.1993 7.62572 12.5419 8.3466 12.4257 8.35974C12.1573 8.12591 11.9099 7.85006 11.6576 7.59894C11.8139 7.45649 12.441 6.78991 12.56 6.71722L12.6052 6.72956Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M13.9314 8.05716C14.194 8.31097 14.4525 8.56888 14.707 8.83084C14.5209 8.99945 13.9391 9.63159 13.7812 9.72754C13.6005 9.54566 13.1804 9.10523 13.0046 8.9584C13.1844 8.79012 13.7831 8.15617 13.9314 8.05716Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M11.2147 5.34678C11.4104 5.50797 11.6646 5.77923 11.8433 5.96144L11.8987 6.05309C11.8666 6.15759 11.1656 6.85325 11.0321 6.87322C10.8976 6.76213 10.4353 6.2835 10.3257 6.22947C10.592 5.98982 10.9536 5.60847 11.2147 5.34678Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M11.8436 5.96112C11.8911 6.00565 11.9554 6.05557 11.9738 6.11664C11.9497 6.2105 11.2194 6.90869 11.0945 7.02497C10.9828 6.92721 10.3342 6.32361 10.326 6.22915C10.4356 6.28318 10.898 6.7618 11.0324 6.8729C11.1659 6.85293 11.8669 6.15727 11.899 6.05277L11.8436 5.96112Z"
+                          fill="currentColor"
+                        />
+                        <path
+                          d="M10.5111 4.62819C10.5583 4.67277 10.6224 4.72309 10.6415 4.78378C10.6182 4.87682 9.88717 5.57596 9.76207 5.69206C9.61704 5.56362 9.4119 5.40082 9.32403 5.2331C9.39095 5.24097 9.64353 5.49168 9.71042 5.55433L9.72855 5.53979L9.69477 5.4936L9.69896 5.48701L9.76258 5.51157C9.94464 5.4097 10.4128 4.91973 10.5638 4.73677C10.5724 4.72637 10.5236 4.65048 10.5111 4.62819Z"
+                          fill="currentColor"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      My Tickets
+                    </div>
+                  </div>
+                </li>
+                <li
+                  class="css-9ou1lk"
+                  id="recents"
+                >
+                  <h3
+                    class="MuiTypography-root MuiTypography-overline css-1vwigqf-MuiTypography-root"
+                    tabindex="-1"
+                  >
+                    Recents
+                  </h3>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="a1b2c3d4e5f6"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Update Firewall Rules
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="g7h8i9j0k1l2"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Suspicious Login Alert
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="m3n4o5p6q7r8"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Malware Execution Detected
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="s9t0u1v2w3x4"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Quarterly IAM Audit
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="y5z6a7b8c9d0"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Hardware Key Request
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="e1f2g3h4i5j6"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Critical Vulnerability Patch
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="k7l8m9n0o1p2"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      User Onboarding
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="q3r4s5t6u7v8"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Revoke Contractor Access
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="w9x0y1z2a3b4"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      SIEM Log Integration
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="c5d6e7f8g9h0"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      IR Playbook Update
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="i1j2k3l4m5n6"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Phishing Campaign Review
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="o7p8q9r0s1t2"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Badge Reader Repair
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="u3v4w5x6y7z8"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Pen-Test Remediation
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="a9b0c1d2e3f4"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      SSL Certificate Renewal
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="g5h6i7j8k9l0"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      EDR Fleet Deployment
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="m1n2o3p4q5r6"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Privacy Impact Assessment
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="s7t8u9v0w1x2"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      DLP Leak Investigation
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="y3z4a5b6c7d8"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Zero-Day Response
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="e9f0g1h2i3j4"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      SOC2 Compliance Audit
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+                <li
+                  class="css-120ox8n"
+                  id="k5l6m7n8o9p0"
+                >
+                  <div
+                    class="css-14oavlf"
+                    data-se="tb--sidenav-text-container"
+                    role="button"
+                    tabindex="0"
+                  >
+                    <div
+                      class="MuiBox-root css-6p7h5"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          clip-rule="evenodd"
+                          d="M4.133 1.333h-.025c-.352 0-.655 0-.905.02-.263.022-.525.07-.778.198a2 2 0 0 0-.874.874 2 2 0 0 0-.197.778c-.02.25-.02.553-.02.905v7.044l.998-.574 2.046-1.174H6v1.757c0 .26 0 .493.016.687.017.208.055.429.166.645.16.314.414.57.728.729.217.11.438.149.646.166.194.015.427.015.687.015h3.379l2.046 1.175.999.574V7.576c0-.26 0-.493-.016-.687a1.7 1.7 0 0 0-.166-.646 1.67 1.67 0 0 0-.728-.728 1.7 1.7 0 0 0-.646-.166c-.194-.016-.428-.016-.687-.016H10v-4zM10 6.667c0 .335 0 .626-.02.867-.022.263-.07.525-.198.777a2 2 0 0 1-.874.875 2 2 0 0 1-.778.197c-.224.018-.49.02-.797.02v1.734c0 .29 0 .469.012.602a1 1 0 0 0 .023.144q.001.006.002.005a.33.33 0 0 0 .15.148l.022.006a1 1 0 0 0 .122.017c.133.01.312.011.603.011h3.711l.154.089 1.201.69V7.6c0-.291 0-.47-.011-.603a1 1 0 0 0-.025-.148.33.33 0 0 0-.15-.148l-.022-.006a1 1 0 0 0-.123-.017 8 8 0 0 0-.602-.011zM3.03 2.739c.034-.016.1-.042.282-.056.189-.016.437-.016.821-.016h4.534v3.937c0 .384 0 .632-.016.82-.015.182-.04.25-.057.282a.67.67 0 0 1-.291.292c-.033.016-.1.041-.282.056a11 11 0 0 1-.821.016H4.022l-.154.089-1.201.69V4.132c0-.384 0-.632.016-.821.014-.181.04-.248.056-.281a.67.67 0 0 1 .292-.292"
+                          fill="currentColor"
+                          fill-rule="evenodd"
+                        />
+                      </svg>
+                    </div>
+                    <div
+                      class="css-1fjje4a"
+                    >
+                      Threat Intel Sync
+                    </div>
+                    <span
+                      style="display: none;"
+                    />
+                    <span
+                      style="display: inline-flex; width: 28px; height: 28px;"
+                    />
+                  </div>
+                  <button
+                    aria-expanded="false"
+                    aria-label="More options"
+                    style="position: fixed; top: 0px; left: 0px; width: 0px; height: 0px; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(141, 141, 141); opacity: 0; pointer-events: none; z-index: 1000;"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0m0 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-1 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+              </ul>
+            </div>
+            <div
+              class="css-185i0c9"
+            >
+              <footer
+                class="MuiBox-root css-j7qwjs"
+              >
+                <div
+                  role="button"
+                  style="display: flex; align-items: center; gap: 0.85714286rem; width: 100%; padding: 12px 16px; line-height: 1.2; background: none; cursor: pointer; border-radius: 6px; text-align: left; font-size: inherit; font-family: inherit; color: inherit;"
+                  tabindex="0"
+                >
+                  <div
+                    class="MuiBox-root css-6p7h5"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      fill="none"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      width="16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <rect
+                        fill="#E01D5A"
+                        height="3"
+                        rx="1.5"
+                        width="6.5"
+                        x="1"
+                        y="4"
+                      />
+                      <circle
+                        cx="6.5"
+                        cy="2.5"
+                        fill="#E01D5A"
+                        r="1.5"
+                      />
+                      <rect
+                        fill="#ECB109"
+                        height="6.5"
+                        rx="1.5"
+                        width="3"
+                        x="9"
+                        y="1"
+                      />
+                      <circle
+                        cx="13.5"
+                        cy="6.5"
+                        fill="#ECB109"
+                        r="1.5"
+                      />
+                      <rect
+                        fill="#2CA35D"
+                        height="3"
+                        rx="1.5"
+                        width="6.5"
+                        x="8.5"
+                        y="9"
+                      />
+                      <circle
+                        cx="9.5"
+                        cy="13.5"
+                        fill="#2CA35D"
+                        r="1.5"
+                      />
+                      <rect
+                        fill="#36A7BC"
+                        height="6.5"
+                        rx="1.5"
+                        width="3"
+                        x="4"
+                        y="8.5"
+                      />
+                      <circle
+                        cx="2.5"
+                        cy="9.5"
+                        fill="#36A7BC"
+                        r="1.5"
+                      />
+                    </svg>
+                  </div>
+                  <span
+                    style="flex: 1 1 0%; overflow: hidden; min-width: 0; max-width: 161px; display: flex; flex-direction: column;"
+                  >
+                    Try Dex on Slack
+                  </span>
+                  <svg
+                    aria-hidden="true"
+                    class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-8yj9lh-MuiSvgIcon-root"
+                    fill="none"
+                    focusable="false"
+                    viewBox="0 0 16 16"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      clip-rule="evenodd"
+                      d="m5.529 9.529 6.861-6.862H6.667V1.333h6.815c.08 0 .174 0 .258.007.097.008.235.028.38.102a1 1 0 0 1 .438.437c.074.146.094.284.102.381.007.084.007.178.007.258v6.815h-1.334V3.61l-6.862 6.862zm5.163 3.827V8.124l1.333-1.361v7.926H1.349V3.977h7.886L7.874 5.311H2.683v8.045z"
+                      fill="currentColor"
+                      fill-rule="evenodd"
+                    />
+                  </svg>
+                </div>
+                <div
+                  data-contact-row="true"
+                  style="display: flex; align-items: center; gap: 0.85714286rem; width: 100%; padding: 12px 16px; line-height: 1.2; background: none; cursor: pointer; border-radius: 6px; text-align: left; font-size: inherit; font-family: inherit; color: inherit;"
+                >
+                  <div
+                    class="MuiBox-root css-6p7h5"
+                  >
+                    <svg
+                      fill="none"
+                      height="1.3em"
+                      viewBox="0 0 17 15"
+                      width="1.3em"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M2.61072 0.829102L1.1427 2.29712L0.408691 9.63721L2.61072 11.5247H4.07874V12.9927L5.12732 13.517L8.37793 11.5247L12.7124 10.8955L13.9707 9.63721V3.55542L13.516 1.85828L11.7334 0.829102H2.61072Z"
+                        fill="white"
+                        stroke="black"
+                        stroke-width="0.209717"
+                      />
+                      <path
+                        d="M4.78166 0.00604075L8.45483 0.00180111C9.41897 0.00204233 10.3751 -0.0207198 11.3297 0.0890268C13.1104 0.293737 14.4715 1.7598 14.594 3.53734C14.6829 4.82675 14.6531 6.09871 14.6546 7.38958C14.6551 7.79667 14.6493 8.2343 14.5939 8.63709C14.5465 8.98893 14.4454 9.33143 14.2942 9.65266C14.0145 10.2579 13.5851 10.7819 13.0466 11.1751C11.8772 12.031 10.904 11.9273 9.54479 11.9361C8.93026 11.9401 8.5789 11.937 7.99145 12.1557C7.60032 12.3185 7.28198 12.568 6.94001 12.8125L6.0195 13.4717C5.81959 13.6146 5.63612 13.759 5.41467 13.8737C4.55831 14.3171 3.47533 13.5237 3.63803 12.5749C3.70715 12.1719 3.89126 11.9179 3.28848 11.9394C3.16849 11.9437 2.93881 11.9318 2.81271 11.9214C2.66902 11.9093 2.52636 11.8868 2.3859 11.8542C1.85257 11.7302 1.36225 11.4654 0.965939 11.0876C0.352319 10.4991 0.00193903 9.71996 0.00117385 8.8636C2.52834e-05 7.57888 -0.00161374 6.29165 0.00368181 5.00727C0.00685435 4.23777 0.0185078 3.40994 0.223185 2.66602C0.372885 2.12192 0.723302 1.59191 1.10973 1.18939C2.13817 0.0838398 3.37624 0.0310089 4.78166 0.00604075ZM7.90859 11.0954C9.06636 10.7172 10.3259 11.0574 11.504 10.8005C11.8266 10.7302 12.2174 10.5155 12.4799 10.3172C12.8287 10.0549 13.1136 9.71705 13.3133 9.32901C13.4455 9.06978 13.5529 8.7734 13.5818 8.48276C13.6456 7.83891 13.6326 7.16501 13.6324 6.5182C13.6319 5.59336 13.6448 4.66683 13.5841 3.74445C13.556 3.4662 13.518 3.13072 13.4269 2.87016C13.2023 2.22767 12.6288 1.61522 12.014 1.32359C11.4527 1.05737 10.6461 1.06071 10.0331 1.04801C9.46311 1.03589 8.89298 1.03153 8.32288 1.03491C7.14624 1.02921 5.96959 1.03231 4.793 1.04419C3.64915 1.07073 2.69127 1.01605 1.83179 1.9161C1.04362 2.74147 1.05431 3.60221 1.03159 4.67939C1.02115 5.26 1.01751 5.84072 1.02068 6.42143C1.0202 7.21871 1.01861 8.01856 1.02255 8.81602C1.02548 9.4048 1.24088 9.94085 1.67524 10.3489C1.93781 10.5979 2.26269 10.7716 2.61564 10.8516C3.31038 11.0042 3.95367 10.7082 4.49217 11.4001C4.6549 11.6105 4.74649 11.8672 4.75371 12.133C4.75657 12.2259 4.75077 12.3221 4.73176 12.4131C4.70056 12.5625 4.58578 12.7673 4.72104 12.8962C4.75733 12.9307 4.82244 12.9649 4.87363 12.963C5.07305 12.9556 6.67734 11.7185 7.00338 11.5142C7.26321 11.3514 7.60524 11.1575 7.90859 11.0954Z"
+                        fill="black"
+                      />
+                      <path
+                        d="M7.13772 3.14339C7.40075 3.10301 7.66029 3.24797 7.81684 3.52269C7.97338 3.79743 8.00266 4.15929 7.89342 4.46957C7.7842 4.77983 7.55341 4.99036 7.28955 5.02043C6.89011 5.06595 6.53619 4.69085 6.49472 4.17804C6.45324 3.66522 6.73955 3.20453 7.13772 3.14339Z"
+                        fill="black"
+                      />
+                      <path
+                        d="M9.86428 3.14339C10.1273 3.10301 10.3869 3.24797 10.5434 3.52269C10.6999 3.79743 10.7292 4.15929 10.62 4.46957C10.5108 4.77983 10.28 4.99036 10.0161 5.02043C9.61668 5.06595 9.26276 4.69085 9.22128 4.17804C9.1798 3.66522 9.46612 3.20453 9.86428 3.14339Z"
+                        fill="black"
+                      />
+                      <path
+                        d="M8 8H15.8766V13.2164C15.8766 13.6299 15.5414 13.9651 15.1278 13.9651H8.74874C8.33522 13.9651 8 13.6299 8 13.2164V8Z"
+                        fill="white"
+                      />
+                      <path
+                        d="M15.8766 8V13.2164C15.8766 13.6299 15.5414 13.9651 15.1278 13.9651H8.74874C8.33522 13.9651 8 13.6299 8 13.2164V8H15.8766ZM8 8L12.1235 11.6681L15.8766 8"
+                        stroke="#272727"
+                      />
+                    </svg>
+                  </div>
+                  <span
+                    style="flex: 1 1 0%; overflow: hidden; min-width: 0; max-width: 161px; display: flex; flex-direction: column;"
+                  >
+                    Contact Us
+                  </span>
+                  <span
+                    style="display: inline-flex; width: 28px; height: 28px;"
+                  >
+                    <button
+                      aria-expanded="false"
+                      aria-label="Contact options"
+                      style="position: relative; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(75, 75, 75); opacity: 1; pointer-events: auto; z-index: 1000;"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="m11.138 8.471-4.333 4.334-.943-.943L9.724 8 5.862 4.138l.943-.943 4.333 4.334a.667.667 0 0 1 0 .942"
+                          fill="currentColor"
+                        />
+                      </svg>
+                    </button>
+                  </span>
+                </div>
+                <div
+                  data-account-row="true"
+                  style="display: flex; align-items: center; gap: 0.85714286rem; width: 100%; padding: 12px 16px; line-height: 1.2; background: none; cursor: pointer; border-radius: 6px; text-align: left; font-size: inherit; font-family: inherit; color: inherit;"
+                >
+                  <div
+                    class="MuiBox-root css-6p7h5"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                      fill="none"
+                      focusable="false"
+                      viewBox="0 0 16 16"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        clip-rule="evenodd"
+                        d="M10.333 4.333a2.333 2.333 0 1 1-4.666 0 2.333 2.333 0 0 1 4.666 0m1.334 0a3.667 3.667 0 1 1-7.334 0 3.667 3.667 0 0 1 7.334 0m-8.334 11c0-1.571.463-2.908 1.258-3.84C5.376 10.57 6.52 10 8 10c1.477 0 2.622.575 3.409 1.5.795.935 1.258 2.273 1.258 3.833H14c0-1.814-.538-3.477-1.575-4.697C11.378 9.404 9.857 8.666 8 8.666c-1.855 0-3.376.732-4.424 1.961C2.537 11.846 2 13.51 2 15.334z"
+                        fill="currentColor"
+                        fill-rule="evenodd"
+                      />
+                    </svg>
+                  </div>
+                  <span
+                    style="flex: 1 1 0%; overflow: hidden; min-width: 0; max-width: 161px; display: flex; flex-direction: column;"
+                  >
+                    <span
+                      style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                    >
+                      Oktanaut
+                    </span>
+                    <span
+                      style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.857rem; color: rgb(110, 110, 110);"
+                    >
+                      oktanaut@okta.com
+                    </span>
+                  </span>
+                  <span
+                    style="display: inline-flex; width: 28px; height: 28px;"
+                  >
+                    <button
+                      aria-expanded="false"
+                      aria-label="Account options"
+                      style="position: relative; background: none; cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: rgb(75, 75, 75); opacity: 1; pointer-events: auto; z-index: 1000;"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        class="MuiSvgIcon-root MuiSvgIcon-fontSizeInherit css-6cbkjc-MuiSvgIcon-root"
+                        fill="none"
+                        focusable="false"
+                        viewBox="0 0 16 16"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="m11.138 8.471-4.333 4.334-.943-.943L9.724 8 5.862 4.138l.943-.943 4.333 4.334a.667.667 0 0 1 0 .942"
+                          fill="currentColor"
+                        />
+                      </svg>
+                    </button>
+                  </span>
+                </div>
+              </footer>
+            </div>
+          </div>
+        </div>
+      </div>
+    </nav>
+  </div>
+</DocumentFragment>
+`;
+
+exports[`Navigation should match is loading snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-5tkmyj"
+  >
+    <nav
+      aria-label="Main navigation"
+      class="css-1mfwpj5"
+      id="side-nav-expandable"
+    >
+      <div
+        class="css-o3ihhy"
+      >
+        <div
+          class="css-jgrqx3"
+          data-se="collapsible-region"
+        >
+          <div
+            class="css-1nj2941"
+          >
+            <div
+              class="css-6su6fj"
+            >
+              <div
+                class="css-u19jib"
+              >
+                <div
+                  class="css-pb99dl"
+                  data-se="sidenav-header-logo-container"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 67px; height: 24px;"
+                  />
+                </div>
+              </div>
+            </div>
+            <div
+              class="css-59srtl"
+              data-se="scrollable-region"
+            >
+              <ul
+                class="css-1x0g1rp"
+                role="none"
+              >
+                <div
+                  class="css-14bbzc2"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-circular MuiSkeleton-pulse css-1kkorje-MuiSkeleton-root"
+                    style="width: 1.14285714rem; height: 1.14285714rem;"
+                  />
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 100%;"
+                  />
+                </div>
+                <div
+                  class="css-14bbzc2"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-circular MuiSkeleton-pulse css-1kkorje-MuiSkeleton-root"
+                    style="width: 1.14285714rem; height: 1.14285714rem;"
+                  />
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 100%;"
+                  />
+                </div>
+                <div
+                  class="css-14bbzc2"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-circular MuiSkeleton-pulse css-1kkorje-MuiSkeleton-root"
+                    style="width: 1.14285714rem; height: 1.14285714rem;"
+                  />
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 100%;"
+                  />
+                </div>
+                <div
+                  class="css-14bbzc2"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-circular MuiSkeleton-pulse css-1kkorje-MuiSkeleton-root"
+                    style="width: 1.14285714rem; height: 1.14285714rem;"
+                  />
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 100%;"
+                  />
+                </div>
+                <div
+                  class="css-14bbzc2"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-circular MuiSkeleton-pulse css-1kkorje-MuiSkeleton-root"
+                    style="width: 1.14285714rem; height: 1.14285714rem;"
+                  />
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 100%;"
+                  />
+                </div>
+                <div
+                  class="css-14bbzc2"
+                >
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-circular MuiSkeleton-pulse css-1kkorje-MuiSkeleton-root"
+                    style="width: 1.14285714rem; height: 1.14285714rem;"
+                  />
+                  <span
+                    class="MuiSkeleton-root MuiSkeleton-rounded MuiSkeleton-pulse css-10d8l31-MuiSkeleton-root"
+                    style="width: 100%;"
+                  />
+                </div>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </nav>
+  </div>
+</DocumentFragment>
+`;

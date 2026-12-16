@@ -1,0 +1,19 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`OrbitLoader should match snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-mdmlig"
+  >
+    <span
+      class="MuiBox-root css-9ka7b2"
+    />
+    <span
+      class="MuiBox-root css-1rzwv9i"
+    />
+    <span
+      class="MuiBox-root css-rew8tr"
+    />
+  </div>
+</DocumentFragment>
+`;

@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "react_agent": "./graph.py:compiled_graph"
+  },
+  "env": ".env",
+  "image_distro": "wolfi"
+}

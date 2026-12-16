@@ -1,0 +1,506 @@
+name: HITL FLOW TEST
+
+# ============================================================================
+# HITL FLOW TEST — ServiceNow form_verification suite (soft category/form
+# check + hard ticket-creation check), 110 cases total (47 in-scope — 63
+# flagged out_of_scope in test_data.json, see catalog_test_runner.load_test_data).
+#
+# Runs only 20 in-scope cases per day, rotating through the in-scope set on a
+# deterministic cycle (day-of-year mod ceil(47/20)=3, so every ~3 days) so
+# every case gets covered periodically without keeping any cursor/state file.
+# The cycle length adjusts automatically as cases are added/retired — it's
+# computed from len(ids) at run time, not hardcoded. Each day's
+# ~20 cases are split into 3 parallel matrix shards to keep wall-clock time
+# short, followed by an aggregation job that merges all 3 shards' results into
+# one HTML report, publishes it to S3/CloudFront, and posts one combined Slack
+# summary + GitHub job summary so business stakeholders can review pass/fail
+# without digging through logs or multiple report links.
+#
+# The DAILY run of this suite now lives in okta-one-ui-tests.yml (jobs
+# hitl-form-verification-test / -merge), alongside the ServiceNow and
+# edge-cases daily rotations, so all 3 merge into one report + one Slack
+# digest instead of 3 separate messages. This file is manual-dispatch-only —
+# use it for an ad-hoc/on-demand form_verification run, which still posts its
+# own immediate Slack message below as before.
+# ============================================================================
+
+on:
+  # Manual trigger
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Target environment'
+        required: true
+        default: 'uat'
+        options:
+          - dev
+          - uat
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  TEST_ENV: ${{ github.event.inputs.environment || 'uat' }}
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  form-verification-test:
+    name: "HITL Flow Test — Shard ${{ matrix.shard }} [${{ github.event.inputs.environment || 'uat' }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      # Serialized rather than the default full-parallel matrix: each shard
+      # independently clears its cookie cache and does a fresh Playwright
+      # login as the same shared Okta_One_{ENV}_Credentials test user. If the
+      # backend enforces one active session per user, running all 3 shards'
+      # logins at once means whichever logs in last evicts the others
+      # mid-run — the same session-collision class already confirmed and
+      # fixed between ui-tests/security-tests in okta-one-regression.yml.
+      max-parallel: 1
+      matrix:
+        shard: [0, 1, 2]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          for attempt in 1 2 3; do
+            if uv pip install --system -r requirements.txt; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "❌ uv pip install failed after 3 attempts (likely a transient PyPI CDN issue)"
+              exit 1
+            fi
+            echo "⚠️  uv pip install failed (attempt $attempt/3) — retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+
+      - name: Install Playwright browsers
+        run: playwright install chromium --with-deps
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Verify AWS credentials
+        run: |
+          aws sts get-caller-identity --profile "${AWS_PROFILE}" \
+            || echo "⚠️  AWS credential check failed"
+        continue-on-error: true
+
+      - name: Copy env config
+        run: cp config/.env.example config/.env
+
+      - name: Set environment-specific secret
+        run: |
+          ENV_UPPER="$(echo '${{ github.event.inputs.environment || 'uat' }}' | tr '[:lower:]' '[:upper:]')"
+          echo "SECRET_NAME_LOCATOR=Okta_One_${ENV_UPPER}_Credentials" >> $GITHUB_ENV
+
+      - name: Clear cached cookies (force fresh login)
+        run: |
+          rm -f /tmp/okta_one_ui_test_cookies.json
+          echo "✓ Cleared cached cookies - tests will perform fresh login"
+
+      - name: Determine today's rotation slice and shard test IDs
+        run: |
+          python3 -c '
+          import datetime
+          import json
+
+          DAILY_BATCH_SIZE = 20
+
+          d = json.load(open("bot_tests/okta_one/servicenow_tests/form_verification/test_data.json"))
+          # Exclude out_of_scope entries — test_form_verification.py's @pytest.mark.parametrize
+          # (via catalog_test_runner.load_test_data) no longer collects these node IDs at all,
+          # so rotating one into today's slice would fail pytest collection outright rather
+          # than just running a case we didn't want.
+          ids = [c["test_id"] for c in d if not c.get("out_of_scope")]
+          n = len(ids)
+
+          num_slots = -(-n // DAILY_BATCH_SIZE)
+          day_slot = datetime.date.today().timetuple().tm_yday % num_slots
+          today_ids = ids[day_slot * DAILY_BATCH_SIZE:(day_slot + 1) * DAILY_BATCH_SIZE]
+
+          shard = ${{ matrix.shard }}
+          shard_size = -(-len(today_ids) // 3)
+          chunk = today_ids[shard * shard_size:(shard + 1) * shard_size]
+
+          path = "bot_tests/okta_one/servicenow_tests/form_verification/test_form_verification.py"
+          node_ids = " ".join(f"\"{path}::test_form_verification[{t}]\"" for t in chunk)
+          with open("/tmp/shard_ids.txt", "w") as f:
+              f.write(node_ids)
+          first = chunk[0] if chunk else None
+          last = chunk[-1] if chunk else None
+          print(f"Rotation day {day_slot + 1}/{num_slots} — {len(today_ids)} cases today")
+          print(f"Shard ${{ matrix.shard }}: {len(chunk)} tests ({first} .. {last})")
+          '
+
+      - name: Run form_verification tests (shard ${{ matrix.shard }})
+        env:
+          CI: "true"
+          BASE_URL: "https://one.${{ github.event.inputs.environment || 'uat' }}.atko.ai/"
+        run: |
+          mkdir -p reports
+
+          echo "=========================================="
+          echo "HITL FLOW TEST — Shard ${{ matrix.shard }}"
+          echo "Environment: ${TEST_ENV}"
+          echo "Base URL: ${BASE_URL}"
+          echo "=========================================="
+
+          if [ ! -s /tmp/shard_ids.txt ]; then
+            echo "No test IDs assigned to this shard today — skipping (not running bare pytest)."
+            exit 0
+          fi
+
+          # eval is required here — a bare "$(cat /tmp/shard_ids.txt)" does
+          # not strip the embedded quotes each node ID needs (for the
+          # brackets in "test[test_id]"), which causes pytest to receive
+          # literal quote characters as part of the path and fail collection
+          # instantly. eval re-parses the substituted text as a fresh shell
+          # command line, correctly splitting each quoted node ID.
+          eval "python3 -m pytest $(cat /tmp/shard_ids.txt) \
+            -v \
+            --tb=short \
+            --junitxml=reports/junit_fv_shard_${{ matrix.shard }}.xml" || EXIT_CODE=$?
+
+          # servicenow_tests/conftest.py's pytest_sessionfinish always writes this
+          # same filename regardless of shard — rename per-shard so the aggregate
+          # job can merge all 3 shards' rows into one report without collisions.
+          if [ -f reports/okta_one_servicenow_report.json ]; then
+            mv reports/okta_one_servicenow_report.json "reports/okta_one_servicenow_report_shard_${{ matrix.shard }}.json"
+          fi
+
+          exit ${EXIT_CODE:-0}
+
+      - name: Upload shard test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: form-verification-shard-${{ matrix.shard }}-${{ env.TEST_ENV }}
+          path: |
+            reports/okta_one_servicenow_report_shard_${{ matrix.shard }}.json
+            reports/junit_fv_shard_${{ matrix.shard }}.xml
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload shard screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: form-verification-screenshots-${{ matrix.shard }}-${{ env.TEST_ENV }}
+          path: reports/screenshots/form_verification/**/*.png
+          retention-days: 30
+          if-no-files-found: ignore
+
+  aggregate-and-notify:
+    name: "HITL Flow Test — Aggregate & Notify [${{ github.event.inputs.environment || 'uat' }}]"
+    needs: form-verification-test
+    if: always()
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          for attempt in 1 2 3; do
+            if uv pip install --system -r requirements.txt; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "❌ uv pip install failed after 3 attempts (likely a transient PyPI CDN issue)"
+              exit 1
+            fi
+            echo "⚠️  uv pip install failed (attempt $attempt/3) — retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Set environment-specific secret
+        run: |
+          ENV_UPPER="$(echo '${{ github.event.inputs.environment || 'uat' }}' | tr '[:lower:]' '[:upper:]')"
+          echo "SECRET_NAME_LOCATOR=Okta_One_${ENV_UPPER}_Credentials" >> $GITHUB_ENV
+
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${SECRET_NAME_LOCATOR}" \
+            --region "${AWS_REGION}" \
+            --profile "${AWS_PROFILE}"
+        continue-on-error: true
+
+      - name: Download all shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: form-verification-shard-*-${{ env.TEST_ENV }}
+          path: reports
+          merge-multiple: true
+
+      - name: Merge shard results
+        run: |
+          # Download all shard artifacts (above) only creates reports/ as a side
+          # effect of finding at least one matching artifact. If all 3 shards'
+          # uploads found nothing (their own if-no-files-found: ignore treats
+          # that as fine), reports/ never gets created and the open(..., "w")
+          # below would crash with FileNotFoundError.
+          mkdir -p reports
+          python3 -c '
+          import glob
+          import json
+          import xml.etree.ElementTree as ET
+
+          from bot_tests.okta_one._reporting import write_report_from_results
+
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          failed_tests = []
+
+          for xml_path in sorted(glob.glob("reports/junit_fv_shard_*.xml")):
+              shard = xml_path.rsplit("_", 1)[-1].replace(".xml", "")
+              try:
+                  tree = ET.parse(xml_path)
+                  root = tree.getroot()
+                  suite = root.find("testsuite") if root.tag == "testsuites" else root
+                  for key in totals:
+                      totals[key] += int(suite.get(key, 0))
+                  for testcase in suite.iter("testcase"):
+                      if testcase.find("failure") is not None or testcase.find("error") is not None:
+                          failed_tests.append(f"shard {shard}: {testcase.get('name', '')}")
+              except Exception as e:
+                  print(f"⚠️  Could not parse {xml_path}: {e}")
+
+          totals["passed"] = totals["tests"] - totals["failures"] - totals["errors"] - totals["skipped"]
+          summary = {**totals, "failed_tests": failed_tests}
+          with open("reports/merged_summary.json", "w") as f:
+              json.dump(summary, f, indent=2)
+          print(json.dumps(summary, indent=2))
+
+          # One merged HTML report across all 3 shards (same shared card layout
+          # every other Okta One suite uses) instead of 3 separate shard reports.
+          rows = []
+          for json_path in sorted(glob.glob("reports/okta_one_servicenow_report_shard_*.json")):
+              try:
+                  rows.extend(json.load(open(json_path)))
+              except Exception as e:
+                  print(f"⚠️  Could not load {json_path}: {e}")
+
+          write_report_from_results(
+              rows,
+              "hitl_form_verification",
+              title="Okta One — HITL Form Verification Report",
+              filename="okta_one_hitl_form_verification_report.html",
+          )
+          '
+
+      - name: Upload HITL form verification report
+        # Same reasoning as the other pipelines' final-report artifact — this
+        # is the one report devs actually want, previously only reachable via
+        # a signed, expiring CloudFront URL.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okta-one-hitl-form-verification-report-${{ env.TEST_ENV }}
+          path: reports/okta_one_hitl_form_verification_report.html
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload merged report to S3 and generate CloudFront URL
+        run: |
+          REPORT_FILE="reports/okta_one_hitl_form_verification_report.html"
+          if [ ! -f "$REPORT_FILE" ]; then
+            echo "⚠️  $REPORT_FILE not found — no results to upload"
+          else
+            python3 -m tdi_ai_testing.tools.upload_report_to_s3 \
+              --file "$REPORT_FILE" \
+              --bucket "tdi-ai-test-report-sample" \
+              --category "okta-one/hitl-flow-test" \
+              --cloudfront-secret-name "Test_Automation_Cloudfront" \
+              --region "${AWS_REGION}" \
+              --output-json "reports/upload_result.json" \
+              || echo "⚠️  S3 upload failed (non-blocking)"
+
+            if [ -f "reports/upload_result.json" ]; then
+              REPORT_URL=$(python3 -c "
+          import json
+          try:
+              with open('reports/upload_result.json') as f:
+                  data = json.load(f)
+              print(data.get('cloudfront_signed_url') or data.get('signed_url', ''))
+          except: pass
+          " 2>/dev/null)
+              if [ -n "$REPORT_URL" ]; then
+                echo "REPORT_URL=${REPORT_URL}" >> $GITHUB_ENV
+                echo "✅ CloudFront URL: ${REPORT_URL}"
+              fi
+            fi
+          fi
+
+      - name: Build Slack message
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 -c '
+          import json
+          import os
+
+          test_env = os.environ.get("TEST_ENV", "uat")
+
+          try:
+              with open("reports/merged_summary.json") as f:
+                  summary = json.load(f)
+          except Exception as e:
+              summary = {"tests": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "failed_tests": []}
+              print(f"⚠️  Could not load merged summary: {e}")
+
+          report_url = os.environ.get("REPORT_URL", "")
+
+          tests = summary.get("tests", 0)
+          passed = summary.get("passed", 0)
+          failures = summary.get("failures", 0)
+          errors = summary.get("errors", 0)
+          skipped = summary.get("skipped", 0)
+          failed_tests = summary.get("failed_tests", [])
+
+          emoji = ":large_green_circle:" if failures == 0 and errors == 0 else ":red_circle:"
+          run_url = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          msg = (
+              f"*HITL FLOW TEST — Form Verification [{test_env.upper()}]*\n"
+              f"{emoji} *{tests}* tests | *{passed}* passed | *{failures}* failed | "
+              f"*{errors}* errors | *{skipped}* skipped"
+          )
+          if failed_tests:
+              shown = failed_tests[:15]
+              msg += "\n\n*Failed tests:*\n" + "\n".join(f"• {t}" for t in shown)
+              if len(failed_tests) > len(shown):
+                  msg += f"\n… and {len(failed_tests) - len(shown)} more"
+
+          if failures or errors:
+              slack_tag = os.environ.get("SLACK_TAG", "")
+              if slack_tag:
+                  msg += f"\ncc: {slack_tag}"
+
+          if report_url:
+              msg += f"\n<{report_url}|View Report>"
+          msg += f"\n<{run_url}|Workflow Run>"
+
+          github_env = os.environ["GITHUB_ENV"]
+          delim = f"SLACK_MSG_EOF_{os.environ.get(\"GITHUB_RUN_ID\", \"0\")}_{os.getpid()}"
+          with open(github_env, "a", encoding="utf-8") as f:
+              f.write(f"SLACK_MESSAGE<<{delim}\n{msg}\n{delim}\n")
+          '
+
+      # Same proven approach as okta-one-ui-tests.yml / okta-one-security-tests.yml —
+      # a CLI call gated on env.SLACK_CHANNEL_ID (populated by the per-agent secret
+      # override step above) rather than the previous hardcoded webhook secret.
+      - name: Send Slack notification
+        if: always() && env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        run: |
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${SLACK_MESSAGE}"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## 🏢 HITL FLOW TEST — Form Verification Report"
+            echo ""
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "🕒 **Triggered by**: Daily Scheduled Run (5:13 AM UTC)"
+            else
+              echo "👤 **Triggered by**: Manual Dispatch (@${{ github.actor }})"
+            fi
+            echo ""
+            echo "### Test Configuration"
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Suite | \`form_verification\` (~20/47 in-scope cases today, ~3-day rotation, 3 parallel shards) |"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Base URL | \`https://one.${TEST_ENV}.atko.ai/\` |"
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo ""
+
+            python3 -c '
+          import json
+          try:
+              with open("reports/merged_summary.json") as f:
+                  s = json.load(f)
+              print("### Combined Test Results")
+              print("")
+              print("| Metric | Count |")
+              print("|---|---|")
+              print(f"| Total Tests | {s.get('tests', 0)} |")
+              print(f"| ✅ Passed | {s.get('passed', 0)} |")
+              print(f"| ❌ Failed | {s.get('failures', 0)} |")
+              print(f"| ⚠️ Errors | {s.get('errors', 0)} |")
+              print(f"| ⏭️ Skipped | {s.get('skipped', 0)} |")
+              print("")
+              failed = s.get("failed_tests", [])
+              if failed:
+                  print("### ⚠️ Failed Tests")
+                  for t in failed:
+                      print(f"- ❌ `{t}`")
+              else:
+                  print("### ✅ All Tests Passed!")
+          except Exception as e:
+              print(f"Could not load merged summary: {e}")
+          '
+
+            echo ""
+            echo "### 🔗 Quick Links"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "- [Consolidated Report](${REPORT_URL})"
+            fi
+            echo "- [GitHub Actions Run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail job if any test failed
+        if: always()
+        run: |
+          python3 -c '
+          import json
+          import sys
+          try:
+              with open("reports/merged_summary.json") as f:
+                  s = json.load(f)
+              if s.get("failures", 0) > 0 or s.get("errors", 0) > 0:
+                  sys.exit(1)
+          except FileNotFoundError:
+              sys.exit(1)
+          '

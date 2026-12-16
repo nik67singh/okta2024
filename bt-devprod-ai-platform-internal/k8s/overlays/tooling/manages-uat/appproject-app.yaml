@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# Application: appproject-uat
+# =============================================================================
+# UAT counterpart to ../manages-dev/appproject-app.yaml. See that file for
+# full context. Differences: namespace, env value, clusterName.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: appproject-uat
+  namespace: argocd-uat
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  labels:
+    app.kubernetes.io/name: agents-platform-appproject
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: uat
+    owner: tdi-devprod
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      path: k8s/charts/agents-platform-appproject
+      helm:
+        valueFiles:
+          - $values/products.yaml
+        valuesObject:
+          env: uat
+          clusterName: platform-pipeline-eks-cluster-uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd-uat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,137 @@
+name: Publish PyPI package to JFrog
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Semver bump from the last git tag. Ignored if 'version' is set."
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
+      version:
+        description: "Explicit version override (e.g. 0.1.3). Leave blank to use 'bump'."
+        required: false
+        default: ""
+      suffix:
+        description: "Optional pre-release suffix appended to the version (e.g. alpha, beta, rc1). Leave blank for a real release."
+        required: false
+        default: ""
+
+permissions:
+  id-token: write   # required to request the OIDC token from GitHub
+  contents: write   # required to push the release tag on success
+
+env:
+  ARTIFACTORY_URL: https://artifactory.atko.biz
+  OIDC_PROVIDER_NAME: github-atko-bt
+  AUDIENCE: https://artifactory.atko.biz
+  JFROG_PYPI_REPO: python-local
+
+jobs:
+  publish:
+    runs-on: bt-arc-runner-set
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0        # setuptools-scm needs full history + tags
+
+      - name: Set up Python virtual environment
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y python3-venv
+          python3 -m venv /tmp/pip-venv
+          echo "/tmp/pip-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: ${{ env.ARTIFACTORY_URL }}
+        with:
+          oidc-provider-name: ${{ env.OIDC_PROVIDER_NAME }}
+          oidc-audience: ${{ env.AUDIENCE }}
+          disable-auto-build-publish: true
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade build
+
+      - name: Resolve version
+        id: resolve
+        env:
+          INPUT_BUMP: ${{ github.event.inputs.bump }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_SUFFIX: ${{ github.event.inputs.suffix }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            BASE="$INPUT_VERSION"
+          else
+            # Latest semver tag (vX.Y.Z), default 0.0.0 if none exist yet
+            LAST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1 | sed 's/^v//')
+            LAST=${LAST:-0.0.0}
+            IFS='.' read -r MAJ MIN PATCH <<< "$LAST"
+            case "$INPUT_BUMP" in
+              major) MAJ=$((MAJ+1)); MIN=0; PATCH=0 ;;
+              minor) MIN=$((MIN+1)); PATCH=0 ;;
+              patch) PATCH=$((PATCH+1)) ;;
+              *) echo "Unknown bump: $INPUT_BUMP" >&2; exit 1 ;;
+            esac
+            BASE="${MAJ}.${MIN}.${PATCH}"
+            echo "Last tag: v${LAST} -> bumped (${INPUT_BUMP}): ${BASE}"
+          fi
+          if [ -n "$INPUT_SUFFIX" ]; then
+            CLEAN_SUFFIX="${INPUT_SUFFIX#-}"
+            # PEP 440 pre-release qualifiers (a/b/c/rc/alpha/beta/pre/preview,
+            # optionally followed by digits) attach directly with NO separator
+            # e.g. 0.0.3rc1 -- packaging.version rejects anything else here,
+            # including "0.0.3.rc1" or "0.0.3-rc1". Anything that isn't one of
+            # these recognized words (e.g. an ad hoc tag like "n1") becomes a
+            # PEP 440 local version label instead ("+n1"), which accepts
+            # arbitrary alphanumeric text and is exactly what plain build
+            # metadata (not a real pre-release) should use.
+            if [[ "$CLEAN_SUFFIX" =~ ^(a|b|c|rc|alpha|beta|pre|preview)[0-9]*$ ]]; then
+              VERSION="${BASE}${CLEAN_SUFFIX}"
+            else
+              VERSION="${BASE}+${CLEAN_SUFFIX}"
+            fi
+          else
+            VERSION="$BASE"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $VERSION"
+
+      - name: Build sdist + wheel
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ steps.resolve.outputs.version }}
+        run: python -m build
+
+      - name: Publish to JFrog PyPI
+        run: |
+          jf rt upload \
+            "dist/(*)" \
+            "${JFROG_PYPI_REPO}/tdi_ai_testing/{1}" \
+            --flat=true
+
+      - name: Tag release commit
+        if: github.event.inputs.suffix == ''
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v${VERSION}" -m "Release v${VERSION}"
+          git push origin "v${VERSION}"
+
+      - name: Notify Slack
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL: ${{ vars.SLACK_RELEASE_CHANNEL }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TEXT=":package: *tdi-ai-testing v${VERSION}* published to JFrog \`python-local\`\n\
+          Install: \`pip install tdi-ai-testing==${VERSION}\`\n\
+          Tag: <${{ github.server_url }}/${REPO}/releases/tag/v${VERSION}|v${VERSION}> · Run: <${RUN_URL}|#${{ github.run_number }}>"
+          curl -sS -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            --data "$(jq -n --arg ch "$SLACK_CHANNEL" --arg t "$TEXT" '{channel:$ch, text:$t}')"

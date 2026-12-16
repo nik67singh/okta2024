@@ -1,0 +1,168 @@
+---
+# =============================================================================
+# Application: argo-rollouts (uat sub-instance)
+# =============================================================================
+# See manages-dev/argo-rollouts-app.yaml for full rationale + SRE prerequisite.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts-uat
+  namespace: argocd-uat
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: argo-rollouts
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: uat
+    owner: tdi-devprod
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: "2.43.6"
+    helm:
+      releaseName: argo-rollouts
+      valuesObject:
+        installCRDs: true
+
+        controller:
+          replicas: 2
+          podLabels:
+            owner: tdi-devprod
+            environment: uat
+
+        dashboard:
+          enabled: true
+          podLabels:
+            owner: tdi-devprod
+            environment: uat
+
+        extraObjects:
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: default-deny-all
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress, Egress]
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-intra-namespace
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress, Egress]
+              ingress:
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: argo-rollouts
+              egress:
+                - to:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: argo-rollouts
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-ingress-from-monitoring
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress]
+              ingress:
+                - from:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: monitoring
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-ingress-kubelet-probes
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress]
+              ingress:
+                - from:
+                    - ipBlock:
+                        cidr: 172.27.0.0/16
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-egress-dns
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Egress]
+              egress:
+                - to:
+                    - namespaceSelector:
+                        matchLabels:
+                          kubernetes.io/metadata.name: kube-system
+                  ports:
+                    - {port: 53, protocol: UDP}
+                    - {port: 53, protocol: TCP}
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-egress-k8s-api
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Egress]
+              egress:
+                - to:
+                    - ipBlock: {cidr: 172.27.0.0/16}
+                    - ipBlock: {cidr: 10.96.0.0/12}
+                  ports:
+                    - {port: 443, protocol: TCP}
+          - apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: allow-egress-https
+              namespace: argo-rollouts
+              labels: {owner: tdi-devprod, environment: uat}
+              annotations: {"argocd.argoproj.io/sync-wave": "-1"}
+            spec:
+              podSelector: {}
+              policyTypes: [Egress]
+              egress:
+                - ports:
+                    - {port: 443, protocol: TCP}
+
+  destination:
+    name: platform-pipeline-eks-cluster-uat
+    namespace: argo-rollouts
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

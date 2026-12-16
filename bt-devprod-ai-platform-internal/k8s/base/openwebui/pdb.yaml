@@ -1,0 +1,22 @@
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: openwebui
+  namespace: litellm
+  labels:
+    # 1.1: Asset Management - Required metadata tags
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: pdb
+  annotations:
+    # Strategy 3: Sync wave 2 - PDB created after service
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  # Limit voluntary disruptions from Karpenter/node drains to one OpenWebUI pod
+  # at a time so users are less likely to hit terminating upstreams.
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openwebui
+      app.kubernetes.io/component: web-interface

@@ -1,0 +1,125 @@
+---
+# default-deny in the openfga namespace. Kyverno's `require-network-policy`
+# enforce policy demands at least one NP per namespace before any pod
+# schedules; this baseline plus the named allow-* policies below satisfies it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: openfga
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# DNS egress (kube-dns).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: openfga
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Egress to istiod for sidecar bootstrap. The openfga namespace has
+# `istio-injection: enabled`, so every pod gets an istio-proxy sidecar
+# (init container when holdApplicationUntilProxyStarts is true) that must
+# reach istiod in istio-system for xDS config + workload certs. Without
+# this, the sidecar startup probe on :15021 fails with connection refused
+# and the pod stays Init:N/M forever. Same pattern as langchain
+# (k8s/base/langchain/network-policies.yaml allow-egress-istiod).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-istiod
+  namespace: openfga
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+      ports:
+        - port: 15012
+          protocol: TCP
+        - port: 15010
+          protocol: TCP
+        - port: 15014
+          protocol: TCP
+        - port: 15017
+          protocol: TCP
+---
+# Allow ingress to openfga's HTTP gRPC-gateway from any platform namespace
+# (label: agents-platform=true). Currently used by okta-one-studio's
+# apps/api at port 8080 — but kept open across the platform so future
+# products' permission checks can hit OpenFGA without per-product NP edits.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-platform
+  namespace: openfga
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: openfga
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              agents-platform: "true"
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8081     # grpc port (some clients use it directly)
+---
+# Istio sidecar metrics scraping by k8s-monitoring (Alloy DaemonSet in
+# kube-system). Same pattern as other platform namespaces.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-metrics
+  namespace: openfga
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: 15020   # Istio sidecar prometheus port
+        - protocol: TCP
+          port: 2112    # OpenFGA's metrics port

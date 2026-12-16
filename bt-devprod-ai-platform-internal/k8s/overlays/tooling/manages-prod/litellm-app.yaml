@@ -1,0 +1,58 @@
+---
+# =============================================================================
+# Application: litellm (argocd-prod) — DPE-642 addon, not a products.yaml product
+# =============================================================================
+# Syncs k8s/overlays/prod/litellm. Reachable as llm.prod.atko.ai until DPE-648.
+# Automated sync off until BTSRE-4160; same rationale as manages-dev.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: litellm
+  namespace: argocd-prod
+  labels:
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: kustomize-addon
+    app.kubernetes.io/part-of: litellm-addon
+    environment: prod
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/prod/litellm
+  destination:
+    name: platform-pipeline-eks-cluster-prod
+    namespace: litellm
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+    # ESO admission webhook injects defaults onto spec.data[*].remoteRef;
+    # silence the resulting OutOfSync drift under ServerSideApply.
+    # Same block as langchain-secrets-app; include nullBytePolicy (live drift).
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.data[].remoteRef.conversionStrategy
+        - .spec.data[].remoteRef.decodingStrategy
+        - .spec.data[].remoteRef.metadataPolicy
+        - .spec.data[].remoteRef.nullBytePolicy
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

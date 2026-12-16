@@ -1,0 +1,99 @@
+:root {
+  --bg: #1a1a2e;
+  --bg-card: #16213e;
+  --bg-hover: #1e2a4a;
+  --border: #0f3460;
+
+  --rps: #4ecca3;
+  --bg-rps: #1a3a4a;
+  --stress: #e94560;
+  --bg-stress: #3a1a2e;
+
+  --accent: #4ecca3;
+  --bg-accent: #1a3a4a;
+  --danger: #e94560;
+  --bg-danger: #3a1a2e;
+  --warning: #f0a500;
+
+  --text: #eee;
+  --text-dim: #aaa;
+  --text-faint: #8a8a99;
+  --text-muted: #888;
+
+  --purple: #c48fe0;
+  --blue: #56b4e9;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.nav { text-align: center; margin-top: 1.5rem; }
+.nav a { color: var(--accent); text-decoration: none; margin: 0 1rem; font-size: 0.9rem; }
+.nav a:hover { text-decoration: underline; }
+.stats-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: .75rem; margin-bottom: 1.5rem; }
+.stat-tile { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+             padding: .6rem .9rem; flex: 1 1 130px; }
+.stat-tile-wide { flex: 3 1 260px; }
+.stat-label { font-size: .68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em;
+              margin-bottom: .35rem; }
+.stat-value { font-size: .85rem; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.stat-value a { color: var(--accent); text-decoration: none; }
+.stat-value a:hover { text-decoration: underline; }
+.mode-tag { display: inline-block; padding: .2rem .6rem; border-radius: 4px;
+            font-size: .75rem; font-weight: 600; }
+.mode-rps { background: var(--bg-rps); color: var(--rps); border: 1px solid var(--rps); }
+.mode-stress { background: var(--bg-stress); color: var(--stress); border: 1px solid var(--stress); }
+.good { color: var(--accent); }
+.warn { color: var(--warning); }
+.bad { color: var(--danger); }
+.empty-state { text-align: center; color: var(--text-faint); }
+table { width: 100%; border-collapse: collapse; background: var(--bg-card); border-radius: 8px; overflow: hidden; }
+th { background: var(--border); padding: .6rem .8rem; text-align: left; font-size: .8rem; color: var(--accent); }
+td { padding: .5rem .8rem; font-size: .85rem; border-bottom: 1px solid var(--border); }
+tr:hover td { background: var(--bg-hover); }
+.add-row-btn { width: auto; padding: .5rem 1rem; font-size: .8rem; font-weight: 600;
+               background: var(--border); color: var(--accent); border: 1px solid var(--accent);
+               border-radius: 6px; cursor: pointer; font-family: inherit; transition: background .2s; }
+.add-row-btn:hover { background: #164066; }
+.danger-btn { background: var(--bg-danger); color: var(--danger); border: 1px solid var(--danger); }
+.danger-btn:hover { background: #4a1a1a; }
+.dialog-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex;
+                   align-items: center; justify-content: center; z-index: 100000; }
+.dialog-box { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+              padding: 1.5rem; max-width: 420px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.dialog-message { color: var(--text); font-size: .9rem; line-height: 1.5; margin-bottom: 1.25rem;
+                   white-space: pre-line; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; }
+/* Tooltips (Stats + History detail — table headers and cells, e.g. the Fails column's error
+   breakdown): a single shared, JS-positioned element (see initTooltips() in CHARTS_JS below)
+   rather than the browser's native title="" tooltip (which would otherwise show up alongside
+   this one) or a CSS ::after anchored under each element (which has no way to avoid
+   overflowing off the left/right edge of the viewport for cells near either edge of a wide
+   table). */
+[data-tooltip] { cursor: help; }
+.th-tooltip { display: none; position: fixed; background: #222; color: var(--text);
+  padding: 6px 10px; border-radius: 4px; font-size: .72rem; font-weight: normal;
+  max-width: 280px; white-space: normal; line-height: 1.4; z-index: 9999;
+  box-shadow: 0 2px 8px rgba(0,0,0,.4); pointer-events: none; }
+select, textarea, input[type="text"], input[type="number"] { width: 100%; padding: .6rem; border-radius: 6px; border: 1px solid var(--border);
+            background: #0d1b2a; color: var(--text); font-family: monospace; font-size: 0.85rem;
+            resize: vertical; }
+select { font-family: inherit; cursor: pointer; }
+.one-shot-tag { display: inline-block; padding: .2rem .6rem; border-radius: 4px;
+            font-size: .75rem; font-weight: 600; }
+.on { background: var(--bg-accent); color: var(--accent); border: 1px solid var(--accent); }
+.off { background: var(--bg-danger); color: var(--danger); border: 1px solid var(--danger); }
+.endpoint-toggle { width: auto; display: inline-block; margin-left: .6rem; padding: .1rem .5rem;
+                   font-size: .68rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+                   background: var(--border); color: var(--text-dim); border: 1px solid var(--border);
+                   border-radius: 4px; cursor: pointer; font-family: inherit; vertical-align: middle; }
+.endpoint-toggle:hover { background: #164066; color: var(--text); }
+tr.endpoint-row td { background: #161d33; color: var(--text-dim); }
+tr.endpoint-row:hover td { background: #1a2340; }
+.endpoint-name { padding-left: 1.4rem; font-weight: 600; }
+.endpoint-name::before { content: "↳ "; color: #555; }
+.status-breakdown-table { table-layout: fixed; }
+.status-breakdown-table th:nth-child(1), .status-breakdown-table td:nth-child(1) { width: 10%; }
+.status-breakdown-table th:nth-child(2), .status-breakdown-table td:nth-child(2) {
+  width: 45%; overflow-wrap: break-word;
+}
+.status-breakdown-table th:nth-child(3), .status-breakdown-table td:nth-child(3) { width: 15%; }
+.status-breakdown-table th:nth-child(4), .status-breakdown-table td:nth-child(4) { width: 15%; }
+.status-breakdown-table th:nth-child(5), .status-breakdown-table td:nth-child(5) { width: 15%; }

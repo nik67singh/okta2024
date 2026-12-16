@@ -1,0 +1,19 @@
+alembic==1.14.1
+# SQLAlchemy 2.1 defaults a bare postgresql:// URL to the psycopg 3 driver.
+# Pin the 2.1 line so a later minor cannot change that default out from under
+# an unattended image rebuild. The dialect is also set explicitly in
+# migrations/env.py.
+sqlalchemy>=2.1.1,<2.2
+psycopg[binary]==3.3.6
+# boto3 is required by the platform's IAM auth init container that runs as
+# part of the migration-job chart in bt-devprod-ai-platform-internal.
+# The init container reuses this image (so it inherits these deps) and
+# imports boto3 to call generate_db_auth_token against the okta-one Aurora
+# cluster. The token is written to a shared volume; the alembic container
+# reads it as DATABASE_URL before invoking `alembic upgrade head`.
+# See: bt-devprod-ai-platform-internal/k8s/charts/migration-job/templates/job.yaml
+boto3==1.43.25
+# ONNX-only embedding runtime (no torch) — used by the utterance embedding
+# backfill migration (202607310000). Model weights (~90MB for
+# sentence-transformers/all-MiniLM-L6-v2) download on each Job pod cold-start.
+fastembed==0.8.0

@@ -1,0 +1,47 @@
+---
+# =============================================================================
+# Application: ingress-uat
+# =============================================================================
+# Deploys the single ALB Ingress into the istio-ingress namespace on the
+# uat workload cluster. The Ingress backend (istio-ingressgateway:80) is
+# in the same namespace, resolving the cross-namespace service issue.
+# All Istio-proxied hostnames are covered here; VirtualServices handle routing.
+# Sync wave 2 — after External Secrets (1), before services (4).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ingress-uat
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/name: ingress
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: uat
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/uat/ingress
+  destination:
+    name: platform-pipeline-eks-cluster-uat
+    namespace: istio-ingress
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

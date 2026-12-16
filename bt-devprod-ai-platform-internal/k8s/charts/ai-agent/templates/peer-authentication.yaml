@@ -1,0 +1,33 @@
+{{- /*
+Service-specific PeerAuthentication.
+
+The namespace-wide `default` PA (STRICT mTLS for the whole namespace) is
+owned by the product-namespace chart so a single Application owns it
+across multi-service products (avoids ArgoCD SharedResourceWarning when
+multiple service charts cohabit a namespace).
+
+Only the metrics-permissive port-level PA stays here — it has a
+podSelector that matches THIS service's pods and a unique
+`<svc>-metrics-permissive` name, so each service Application owns its
+own without conflict.
+*/ -}}
+{{- if .Values.metricsService.enabled }}
+# Allow plain HTTP scraping of the metrics port from Alloy (no Istio sidecar in monitoring namespace).
+# Port-level PERMISSIVE overrides the namespace-wide STRICT only for this port on these pods.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: {{ include "ai-agent.name" . }}-metrics-permissive
+  namespace: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  selector:
+    matchLabels:
+      {{- include "ai-agent.selectorLabels" . | nindent 6 }}
+  portLevelMtls:
+    {{ .Values.metricsService.port }}:
+      mode: PERMISSIVE
+{{- end }}

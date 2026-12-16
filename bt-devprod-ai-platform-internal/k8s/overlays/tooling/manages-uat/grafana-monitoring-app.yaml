@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# Application: grafana-monitoring (argocd-uat)
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana-monitoring
+  namespace: argocd-uat
+  labels:
+    app.kubernetes.io/name: grafana-monitoring
+    app.kubernetes.io/component: helm-addon
+    app.kubernetes.io/part-of: monitoring-platform
+    helm.sh/values-source: git
+    environment: uat
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io/cleanup
+spec:
+  project: ai-platform-internal
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: k8s-monitoring
+      targetRevision: "3.8.4"
+      helm:
+        releaseName: grafana-k8s-monitoring
+        valueFiles:
+          - $values/k8s/base/addons/k8s-monitoring-values.yaml
+          - $values/k8s/overlays/uat/addons/k8s-monitoring-values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+  destination:
+    name: platform-pipeline-eks-cluster-uat
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

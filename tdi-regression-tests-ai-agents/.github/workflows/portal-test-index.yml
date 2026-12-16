@@ -1,0 +1,98 @@
+name: Portal - Test Index
+
+# Publishes the list of this repo's tests to S3 for the TDI portal's Run tests
+# tab (atko-bt/tdi-test-automation-portal), the way portal-github-actions-snapshot
+# publishes the runs: the portal's GitHub App has no Contents: read, so it can't
+# list the tests itself, but it can read the reports bucket.
+#
+# Output: s3://tdi-ai-regression-tests/_portal/test_index.json (gzip-encoded
+# JSON, ~15 KB): every test's node id, project, labels (markers), docstring and
+# parametrized case count, from scripts/portal/test_index.py (an `ast` read of
+# the source: no imports, no secrets). The portal also reads per-branch copies,
+# _portal/test_index/<branch>.json, published when a branch is pushed.
+#
+# Not a test suite: it carries none of the suite env: keys, so it's on the
+# IGNORE_LIST in validate-workflow-env-pattern.yml.
+
+on:
+  push:
+    paths:
+      - 'bot_tests/**'
+      - 'pytest.ini'
+      - 'scripts/portal/test_index.py'
+  schedule:
+    - cron: '17 */6 * * *'   # in case a push was missed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portal-test-index-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  S3_PREFIX: s3://tdi-ai-regression-tests/_portal
+
+jobs:
+  index:
+    name: Publish test index
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          # Cone mode takes folders; files at the repo root (pytest.ini) are always included.
+          sparse-checkout: |
+            bot_tests
+            scripts/portal
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Build index
+        run: python scripts/portal/test_index.py --out test_index.json
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "✅ AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+          fi
+
+      - name: Configure AWS credentials
+        env:
+          AWS_CONFIG_DATA: ${{ secrets.aws_config_data }}
+        run: |
+          mkdir -p ~/.aws
+          printf '%s\n' "${AWS_CONFIG_DATA}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Upload to S3
+        env:
+          BRANCH: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gzip -9 -c test_index.json > test_index.json.gz
+          # One copy per branch (slashes kept: they're folder levels in S3), and
+          # the default branch's also at the top, which the portal opens with.
+          KEYS=("${S3_PREFIX}/test_index/${BRANCH}.json")
+          [ "${BRANCH}" = "${DEFAULT_BRANCH}" ] && KEYS+=("${S3_PREFIX}/test_index.json")
+          for key in "${KEYS[@]}"; do
+            aws s3 cp test_index.json.gz "${key}" \
+              --profile "${AWS_PROFILE}" --region "${AWS_REGION}" \
+              --content-type application/json --content-encoding gzip \
+              --cache-control no-cache --only-show-errors
+            echo "✅ Uploaded $(stat -c%s test_index.json.gz) bytes to ${key}"
+          done

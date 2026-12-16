@@ -1,0 +1,9 @@
+.git/
+.venv/
+.web/
+# reflex.lock/
+terraform/
+__pycache__/
+*.py[cod]
+.states/
+*.md

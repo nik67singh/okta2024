@@ -1,0 +1,27 @@
+fastapi>=0.115.0
+langsmith>=0.8.0
+langchain-core>=1.3.3
+uvicorn[standard]>=0.30.0
+sqlalchemy==2.0.49
+greenlet>=3.0.0
+asyncpg>=0.30.0
+pydantic==2.12.5
+python-dotenv>=1.0.0
+boto3==1.42.84
+httpx==0.28.1
+python-multipart>=0.0.9
+PyJWT[crypto]==2.12.0
+cryptography>=42.0.0
+pdfplumber>=0.11.0
+python-docx>=1.1.0
+pyyaml>=6.0.0
+langgraph-sdk==0.3.13
+sse-starlette>=2.1.0
+opensearch-py>=2.4.0
+fastembed==0.8.0
+
+# ── Observability (shared package) ────────────────────
+# observability is installed separately (Dockerfile: COPY + pip install from
+# vendor/observability, staged by Studio/cicd/ci.yaml's stageLibs). Local dev:
+#   pip install --no-cache-dir ../../../libs/python/observability
+# structlog is a transitive dependency of observability — no need to pin here.

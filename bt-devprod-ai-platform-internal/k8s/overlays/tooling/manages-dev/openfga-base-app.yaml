@@ -1,0 +1,55 @@
+---
+# =============================================================================
+# Application: openfga-base-dev (namespace + NetworkPolicies)
+# =============================================================================
+# Companion to openfga-dev (the chart Application). Owns:
+#   - openfga namespace with platform labels (agents-platform: "true",
+#     istio-injection: enabled)
+#   - default-deny + allow-* NetworkPolicies (Kyverno require-network-policy
+#     enforce-mode demands at least one NP exist before any pod schedules,
+#     and the openfga upstream chart doesn't render any).
+#
+# Synced at wave 0; openfga-dev (the chart Application) syncs at wave 1
+# so the namespace exists and Kyverno's policy is satisfied before chart
+# pods schedule.
+#
+# Source: k8s/base/apps/openfga/ — same kustomize base used by uat + prod
+# (no per-env divergence today; if openfga ever needs env-specific NPs,
+# add overlays/<env>/apps/openfga/).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openfga-base-dev
+  namespace: argocd-dev
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: openfga-base
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    owner: tdi-devprod
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/apps/openfga
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+    namespace: openfga
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false   # namespace.yaml in the kustomize base owns it
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

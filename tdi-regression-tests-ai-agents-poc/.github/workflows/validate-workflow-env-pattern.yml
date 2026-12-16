@@ -1,0 +1,97 @@
+name: Validate Workflow Env Pattern
+
+# Guards the shared env: pattern (see .github/actions/validate-workflow-env-pattern) on
+# EVERY workflow .yml under .github/workflows/, old and new, except the files in
+# IGNORE_LIST below. Runs on every PR that touches any workflow file, so drift in a file
+# the PR didn't even edit still gets caught. New suite workflows should copy the env:
+# block from an existing okta-one-*/external-cs-*/udp-* file rather than hand-rolling one.
+#
+# Orchestrators (okta-one-regression.yml, external-cs-regression.yml, udp-regression.yml)
+# are intentionally NOT in the ignore list — they still run a "Regression Summary" job
+# that shells out to resolve_slack_overrides, so they carry the baseline env: keys too
+# (see each orchestrator's env: block for its SECRET_NAME_LOCATOR expression).
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/*.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  list-workflows:
+    name: List workflow files to check
+    runs-on: bt-arc-runner-set
+    outputs:
+      files: ${{ steps.list.outputs.files }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: List workflow files (minus ignore list)
+        id: list
+        run: |
+          # Files that don't carry the suite test-run env: shape by design — the ECR
+          # build/publish workflow, the portal's GitHub Actions snapshot job, this
+          # check itself, and README.md (kept here for
+          # documentation even though the *.yml glob wouldn't match it).
+          IGNORE_LIST=(
+            "build-and-publish-image.yml"
+            "portal-github-actions-snapshot.yml"
+            "validate-workflow-env-pattern.yml"
+            "README.md"
+          )
+
+          ALL_FILES="$(find .github/workflows -maxdepth 1 -name '*.yml' -type f | sort)"
+
+          FILES=""
+          for f in ${ALL_FILES}; do
+            base="$(basename "${f}")"
+            skip=false
+            for ignored in "${IGNORE_LIST[@]}"; do
+              if [ "${base}" = "${ignored}" ]; then
+                skip=true
+                break
+              fi
+            done
+            if [ "${skip}" = false ]; then
+              FILES="${FILES}${f}"$'\n'
+            fi
+          done
+
+          echo "Workflow files to check:"
+          echo "${FILES}"
+
+          {
+            echo "files<<EOF"
+            echo "${FILES}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+  validate-env-pattern:
+    name: "Check required env: keys"
+    needs: list-workflows
+    runs-on: bt-arc-runner-set
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+
+      - name: "Validate shared env: pattern"
+        uses: ./.github/actions/validate-workflow-env-pattern
+        with:
+          files: ${{ needs.list-workflows.outputs.files }}

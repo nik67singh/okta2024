@@ -1,0 +1,523 @@
+[
+  {
+    "test_id": "hitl_accommodation_adhd_rto",
+    "subcategory": "Leave & Accommodation",
+    "name": "Mental Health / ADHD RTO Accommodation",
+    "prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+    "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"]
+  },
+  {
+    "test_id": "hitl_badge_travel_sf",
+    "subcategory": "Workplace",
+    "name": "New Badge for SF Office Travel",
+    "prompt": "I'm traveling to the SF office on 7/1 and need a new badge.",
+    "expected_keywords": ["badge", "SF office", "travel"]
+  },
+  {
+    "test_id": "hitl_badge_lost_chicago",
+    "subcategory": "Workplace",
+    "name": "Lost Badge Replacement - Chicago",
+    "prompt": "I lost my badge and need a replacement one for the Chicago office.",
+    "expected_keywords": ["badge", "lost", "Chicago", "replacement"]
+  },
+  {
+    "test_id": "hitl_benefits_dependent_manulife",
+    "subcategory": "Benefits",
+    "name": "Add Dependent Child - Manulife Policy",
+    "prompt": "I have called Manulife in regards to adding my dependant child to my policy and they have insisted they cannot do that and it has to be done through my HR department. I would appreciate your advice as we are coming close to our 31 days period.",
+    "expected_keywords": ["Manulife", "dependent", "child", "31 days"]
+  },
+  {
+    "test_id": "hitl_benefits_prior_carrier_accum",
+    "subcategory": "Benefits",
+    "name": "Prior Carrier Accumulations Transfer",
+    "prompt": "I recently joined Okta and signed up for the Blue Shield high deductible plan a couple of days ago. While working for my previous employer I've already met the deductible and maximum out-of-pocket for this year. The insurance provide was United Health Care. I just called Blue Shield to see if I can transfer my deductible and maximum out-of-pocket, and they said it's called a Prior Carrier Accumulations, and said that I'll need to put in a request with my HR to see if that's possible. Does Okta support such a thing? If so, what information is required?",
+    "expected_keywords": ["Prior Carrier Accumulations", "Blue Shield", "deductible", "out-of-pocket"]
+  },
+  {
+    "test_id": "hitl_payroll_paycheck_mismatch",
+    "subcategory": "Payroll",
+    "name": "Paycheck Discrepancy",
+    "prompt": "My paycheck for the pay period ending August 15, 2026 shows $2,340.00 net, but Xactly shows my commission for that period as $3,100.00 — a $760 shortfall. Please open a case to investigate the discrepancy.",
+    "expected_keywords": ["paycheck", "discrepancy", "mismatch"],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "01a066a2-1aba-71b3-86f4-7c47997275b2",
+    "last_run_at": "2026-09-03T15:09:22"
+  },
+  {
+    "test_id": "hitl_comp_parental_leave_commission",
+    "subcategory": "Compensation Inquiry",
+    "name": "Commission/Quota Attainment During Parental Leave",
+    "prompt": "I've been on parental leave since August 1, 2026 and there is a large opportunity I've been working that might close/win before I return on November 1, 2026. I'm asking for information as to my compensation if the opportunity were to close/win while I'm on parental leave and quota attainment/commission payment if this were to close while I'm on parental leave.",
+    "expected_keywords": ["parental leave", "commission", "quota attainment", "compensation"]
+  },
+  {
+    "test_id": "hitl_comp_range_inquiry",
+    "subcategory": "Compensation Inquiry",
+    "name": "Comp Range for SE Director Role",
+    "prompt": "Hello, I'd like to know what is the comp rang of the SE Director role I'm in?",
+    "expected_keywords": ["comp range", "SE Director", "role"]
+  },
+  {
+    "test_id": "hitl_comp_rsu_missing",
+    "subcategory": "Compensation Inquiry",
+    "name": "RSU Section Missing in Workday",
+    "prompt": "I am a new hire, joined Okta on 25/05/2026. I was checking Workday and under the Compensation section I was able to see my Annual Salary + Variable pay. However, I am not able to see the RSU section under Compensation on Workday. Do I need to check it somewhere else or what's the process?",
+    "expected_keywords": ["RSU", "Compensation section", "Workday", "new hire"]
+  },
+  {
+    "test_id": "hitl_contractor_change_manager",
+    "subcategory": "Contractor",
+    "name": "Change Contractor's Manager",
+    "prompt": "I need to change the manager of a new contractor I've hired",
+    "expected_keywords": ["contractor", "manager", "change"]
+  },
+  {
+    "test_id": "hitl_contractor_add_magnit",
+    "subcategory": "Contractor",
+    "name": "Add Building Manager to Magnit",
+    "prompt": "Hi Team, Could you pleas add X to Magnit? I need to onboard the building manager to give him a badge and X isn't on the list. Thanks!",
+    "expected_keywords": ["Magnit", "onboard", "building manager", "badge"]
+  },
+  {
+    "test_id": "hitl_contractor_high_trust_training",
+    "subcategory": "Contractor",
+    "name": "Contractor High Trust Roles Training Confirmation",
+    "prompt": "Hello, our team has a contractor, X, who states that he completed his High Trust Roles training. I wanted to confirm that you are seeing the same thing and that he will not lose access. He is currently in the middle of our FedRAMP Audit penetration test and the delay could delay our final report.",
+    "expected_keywords": ["High Trust Roles", "training", "contractor", "access"]
+  },
+  {
+    "test_id": "hitl_payroll_signed_payslip",
+    "subcategory": "Payroll",
+    "name": "Signed Payslip for Loan Purposes",
+    "prompt": "May I request for a signed copy of my payslip for May 1-31 2026? This is for loan purposes and the firm is requiring a 1 month payslip with a signature from HR or payroll representative.",
+    "expected_keywords": ["signed payslip", "loan", "HR signature"]
+  },
+  {
+    "test_id": "hitl_payroll_holiday_pay_correction",
+    "subcategory": "Payroll",
+    "name": "Statutory Holiday Pay Correction - Victoria Day",
+    "prompt": "Hello, I have noticed that the pay for the previous statutory holiday (Victoria Day) was counted only for half. I am wondering if a correction could be made.",
+    "expected_keywords": ["Victoria Day", "statutory holiday", "pay correction"]
+  },
+  {
+    "test_id": "hitl_lifecycle_designation_correction",
+    "subcategory": "Employee Lifecycle",
+    "name": "Incorrect Designation on Slack/Workday",
+    "prompt": "My designation seems incorrect on Slack/Workday. This may create a problem ahead. Can you please check if this can be changed soon?",
+    "expected_keywords": ["designation", "Slack", "Workday", "correction"]
+  },
+  {
+    "test_id": "hitl_lifecycle_org_position_change",
+    "subcategory": "Employee Lifecycle",
+    "name": "Adjust Org Position Reporting Line",
+    "prompt": "I'd like to adjust an Org position (new hire) that currently reports to me, but should report instead to one of my (reports) Managers.",
+    "expected_keywords": ["org position", "reporting line", "manager"]
+  },
+  {
+    "test_id": "hitl_comp_spot_bonus_team",
+    "subcategory": "Compensation Inquiry",
+    "name": "Spot Bonuses for Design Team",
+    "prompt": "I would like to inquire about allocating spot bonuses for three employees within the Design team, at $1,000 USD each, under the Product Design budget. Please find attached the written confirmation from the VP. Do not hesitate to reach out if any additional information is needed.",
+    "expected_keywords": ["spot bonus", "Design team", "budget", "VP confirmation"]
+  },
+  {
+    "test_id": "hitl_payroll_salary_cert_mortgage",
+    "subcategory": "Payroll",
+    "name": "Salary Certificate for Mortgage",
+    "prompt": "I need a salary certificate for Mortgage with Bank of Ireland.",
+    "expected_keywords": ["salary certificate", "mortgage", "Bank of Ireland"]
+  },
+  {
+    "test_id": "hitl_payroll_salary_cert_correction",
+    "subcategory": "Payroll",
+    "name": "Salary Certificate Correction - Car Allowance",
+    "prompt": "Hi, I want a new salary cert as the previous salary cert had incorrect details about car allowance.",
+    "expected_keywords": ["salary certificate", "correction", "car allowance"]
+  },
+  {
+    "test_id": "hitl_benefits_intern_401k_roth",
+    "subcategory": "Benefits",
+    "name": "Intern Roth vs 401k Eligibility",
+    "prompt": "For interns is a Roth applicable instead of a 401k? And if not how much can you contribute to the 401k for interns?",
+    "expected_keywords": ["Roth", "401k", "intern"]
+  },
+  {
+    "test_id": "hitl_benefits_rrsp_matching",
+    "subcategory": "Benefits",
+    "name": "RRSP Matching Setup",
+    "prompt": "Hello, how can I setup my RRSP matching with Okta?",
+    "expected_keywords": ["RRSP", "matching", "setup"]
+  },
+  {
+    "test_id": "hitl_benefits_hsa_card",
+    "subcategory": "Benefits",
+    "name": "HSA Card for Flex Spending",
+    "prompt": "how do i get a hold of my HSA card for flex spending?",
+    "expected_keywords": ["HSA card", "flex spending"]
+  },
+  {
+    "test_id": "hitl_travel_medical_exception",
+    "subcategory": "Travel",
+    "name": "Travel Medical Exception - Doctor's Note",
+    "prompt": "Reaching out on behalf of X - submitting her doctors note for a Travel Medical Exception",
+    "expected_keywords": ["Travel Medical Exception", "doctor's note"]
+  },
+  {
+    "test_id": "hitl_workplace_service_animal",
+    "subcategory": "Workplace",
+    "name": "Service Animal in Office Request",
+    "prompt": "Hi Team - I have a service animal that would need to come into the office with me, how do i submit that request?",
+    "expected_keywords": ["service animal", "office", "request"]
+  },
+  {
+    "test_id": "hitl_wfh_equipment_budget_extension",
+    "subcategory": "Workplace",
+    "name": "WFH Equipment Budget Remaining Use",
+    "prompt": "Hi there, I haven't been able to use my entire work from home equipment budget yet - I've recently submitted a receipt for a desktop monitor but have yet to use the rest of the budget, is is possible for me to use the rest of it before end of month? Thank you so much!",
+    "expected_keywords": ["WFH equipment budget", "receipt", "remaining budget"]
+  },
+  {
+    "test_id": "hitl_wfh_budget_exec_limit",
+    "subcategory": "Workplace",
+    "name": "WFH Budget Limit for SVP/C-Suite",
+    "prompt": "Hi, with new employees joining Okta, there is a one-time $500 assistance with work from home purchases. Is it the same $500 limit for SVP and C-Suite executives as well? Thank you!",
+    "expected_keywords": ["$500", "WFH purchases", "SVP", "C-Suite"]
+  },
+  {
+    "test_id": "hitl_benefits_insurance_info_early",
+    "subcategory": "Benefits",
+    "name": "Insurance Info Before Cards Arrive",
+    "prompt": "I'm a new employee and enrolled in benefits last week. Would it be possible to get my insurance info (group number, ID etc.) now while I wait for the cards to come in the mail?",
+    "expected_keywords": ["insurance info", "group number", "ID card"]
+  },
+  {
+    "test_id": "hitl_peopleops_csm_anniversaries",
+    "subcategory": "People Ops",
+    "name": "CSM EMEA Anniversaries List",
+    "prompt": "Hi! Could I please request an updated list of CSM EMEA anniversaries?",
+    "expected_keywords": ["CSM EMEA", "anniversaries", "list"]
+  },
+  {
+    "test_id": "hitl_peopleops_oktane_cost_centers",
+    "subcategory": "People Ops",
+    "name": "Cost Centers and Work Locations for Oktane",
+    "prompt": "I am working on employee registration, housing and staffing this year for Oktane and require a current list of Cost Centers as well as Okta Work Locations so that we can accurately and quickly route employee attendance nominations to the appropriate approvers in our registration platform.",
+    "expected_keywords": ["Oktane", "Cost Centers", "Work Locations"]
+  },
+  {
+    "test_id": "hitl_travel_visa_pending_mexico",
+    "subcategory": "Travel",
+    "name": "Visa Document Pending - Mexico",
+    "prompt": "I made my process for the VISA in Mexico starting February, but till now I have not received my visa yet, and there is an offsite in dallas next monday, my question is if you know if there is something I can get to make the travel, I have my visa approved but not yet the document.",
+    "expected_keywords": ["visa", "Mexico", "offsite", "Dallas"]
+  },
+  {
+    "test_id": "hitl_recruiting_comp_range_toronto",
+    "subcategory": "Recruiting",
+    "name": "Comp Range for Toronto Candidate",
+    "prompt": "I'm working on a role with X to hire a Director, Stock Administration P13096 and there's a candidate in Toronto we're interested in, but we don't have compensation ranges for that location. Would someone be able to provide that data?",
+    "expected_keywords": ["compensation range", "Toronto", "Director, Stock Administration"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_kb_article_update",
+    "subcategory": "Systems Admin",
+    "name": "Update Knowledge Article in People Portal",
+    "prompt": "I want to update a knowledge article for my team\n\nI need to make an update to an existing article in the People Portal called KB#",
+    "expected_keywords": ["knowledge article", "People Portal", "KB"]
+  },
+  {
+    "test_id": "hitl_contractor_hire_kickoff",
+    "subcategory": "Contractor",
+    "name": "New Contractor Hire Kickoff",
+    "prompt": "I want to hire a new contractor for my team, starting on July 1 for a 6 month contract. What do I need to do to kick-off this role?",
+    "expected_keywords": ["hire contractor", "kickoff", "6 month contract"]
+  },
+  {
+    "test_id": "hitl_perf_extend_goals_deadline",
+    "subcategory": "Performance & Learning",
+    "name": "Extend Individual Goals Entry Deadline",
+    "prompt": "Team, could you please extend the time to enter individual goals?",
+    "expected_keywords": ["extend deadline", "individual goals"]
+  },
+  {
+    "test_id": "hitl_perf_rating_demotion_dispute",
+    "subcategory": "Performance & Learning",
+    "name": "Performance Rating Demotion Dispute",
+    "prompt": "Seeking clarity on why the proposed performance level (High) for myself was demoted to (Strong). Raised this question previously however I have yet to receive an explanation. So creating a ticket here to be able to properly track until resolved.",
+    "expected_keywords": ["performance level", "demoted", "rating dispute"]
+  },
+  {
+    "test_id": "hitl_perf_assign_hightrust_training",
+    "subcategory": "Performance & Learning",
+    "name": "Assign High Trust Roles Training to Reports",
+    "prompt": "I have 3 direct reports that are not assigned the 2026 High Trust Roles training and need to be.",
+    "expected_keywords": ["High Trust Roles", "training", "direct reports"]
+  },
+  {
+    "test_id": "hitl_perf_manager_accelerator_registration",
+    "subcategory": "Performance & Learning",
+    "name": "Manager Accelerator Program Registration",
+    "prompt": "Is it still possible to register for the manager accelerator program?",
+    "expected_keywords": ["manager accelerator program", "registration"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_oar_results_missing",
+    "subcategory": "Systems Admin",
+    "name": "Missing OAR Results for Delegated Admin Team",
+    "prompt": "In my Organisations, all of the results are missing for one of my Teams, Delegated Admin with manager and it is important I am able to retrieve these and compare across my managers to support OAR Reviews.",
+    "expected_keywords": ["OAR Reviews", "Delegated Admin", "missing results"]
+  },
+  {
+    "test_id": "hitl_recognition_points_project_launch",
+    "subcategory": "Engagement & Recognition",
+    "name": "Additional Oktappreciate Points - Project Launch",
+    "prompt": "I want to allocate additional Oktappreciate points to a project team for a successful project launch. How can I request additional Oktappreciate points be allocated to them?",
+    "expected_keywords": ["Oktappreciate", "points", "project launch"]
+  },
+  {
+    "test_id": "hitl_recognition_points_monthly_deliverables",
+    "subcategory": "Engagement & Recognition",
+    "name": "Additional Oktappreciate Points - Monthly Deliverables",
+    "prompt": "I want to submit a request to give additional Oktappreciate points to my team for hitting their monthly deliverables.",
+    "expected_keywords": ["Oktappreciate", "points", "monthly deliverables"]
+  },
+  {
+    "test_id": "hitl_recognition_points_recurring_schedule",
+    "subcategory": "Engagement & Recognition",
+    "name": "Recurring Monthly Points Schedule for Year",
+    "prompt": "I want to schedule a monthly recurring point request for my team that is working on X project. I want to allocate an additional 15 points per person for the entire year.",
+    "expected_keywords": ["recurring", "points", "monthly", "entire year"]
+  },
+  {
+    "test_id": "hitl_recognition_points_monthly_request",
+    "subcategory": "Engagement & Recognition",
+    "name": "Recurring Team Points Request",
+    "prompt": "How can I request additional points be allocated to my team every month?",
+    "expected_keywords": ["points", "every month", "allocation"]
+  },
+  {
+    "test_id": "hitl_onboarding_tasks_stuck_open",
+    "subcategory": "Onboarding & Workplace",
+    "name": "Onboarding Tasks Stuck Open/Overdue",
+    "prompt": "Hi,\nI have completed the 6 Workday onboarding tasks, but they remain open. I don't have a way to mark them as complete. They're currently showing as overdue. Is it possible to clear these out?\nThanks!",
+    "expected_keywords": ["onboarding tasks", "overdue", "Workday"]
+  },
+  {
+    "test_id": "hitl_badge_boomerang_chicago",
+    "subcategory": "Workplace",
+    "name": "Badge for Boomerang Employee - Chicago",
+    "prompt": "I'm coming to Chicago on Wed, 6/15 and would like a badge. As a boomerang employee how do I do that?",
+    "expected_keywords": ["badge", "Chicago", "boomerang employee"]
+  },
+  {
+    "test_id": "hitl_comp_onetime_oncall_payment",
+    "subcategory": "Compensation Inquiry",
+    "name": "One-Time Payment for Weekend On-Call",
+    "prompt": "I want to request a one-time payment for my employee who worked on-call over the weekend",
+    "expected_keywords": ["one-time payment", "on-call", "weekend"]
+  },
+  {
+    "test_id": "hitl_comp_spiff_spot_bonus",
+    "subcategory": "Compensation Inquiry",
+    "name": "SPIFF Award Spot Bonus Submission",
+    "prompt": "I want to award an employee who won our team SPIFF with spot-bonus. Where can I submit this request?",
+    "expected_keywords": ["SPIFF", "spot-bonus", "award"]
+  },
+  {
+    "test_id": "hitl_lifecycle_i9_reverification_delay",
+    "subcategory": "Employee Lifecycle",
+    "name": "I-9 Re-verification Email Link Delay",
+    "prompt": "I opened an I-9 re-verification request through the People portal 9 days ago, but my representative hasn't received the email link to complete the process. Could you please check on the status or let me know if there are any additional steps needed from my end to move this forward?",
+    "expected_keywords": ["I-9 re-verification", "email link", "People portal"]
+  },
+  {
+    "test_id": "hitl_recruiting_relative_referral_policy",
+    "subcategory": "Recruiting",
+    "name": "Relative Referral Policy Inquiry",
+    "prompt": "Hi there! I was just curious about the general policy about referring or recommending a relative for an open position at Okta. Does the process differ at all? How can I best achieve that if it is possible? Thanks so much!",
+    "expected_keywords": ["relative referral", "policy", "open position"]
+  },
+  {
+    "test_id": "hitl_recruiting_referral_bonus_timing",
+    "subcategory": "Recruiting",
+    "name": "Referral Bonus Timing Inquiry",
+    "prompt": "Hi team, One of my referrals, X, was recently hired and started with Okta on May 11, 2026. Could you please let me know when I can expect to receive the referral bonus? Additionally, does this bonus typically get processed along with the regular salary, or is it issued as a separate transaction? Thanks!",
+    "expected_keywords": ["referral bonus", "timing", "separate transaction"]
+  },
+  {
+    "test_id": "hitl_recruiting_reschedule_interview",
+    "subcategory": "Recruiting",
+    "name": "Reschedule Double-Booked Interview",
+    "prompt": "Hi Team, please reschedule this interview (HRC0582781) the panel is double booked with another interview.",
+    "expected_keywords": ["reschedule interview", "double booked", "HRC0582781"]
+  },
+  {
+    "test_id": "hitl_leave_canada_parental_policy",
+    "subcategory": "Leave & Accommodation",
+    "name": "Canada Parental Leave Income Replacement Details",
+    "prompt": "Could you provide some more specifics around the parental leaves applicable in canada? I have checked out the rewards page. It says, \"Okta coordinates with local statutory leave laws to provide you with income replacement while you're away\". Could you provide more details on this? Is it 100% income replacement provided by Okta or a certain portion?",
+    "expected_keywords": ["Canada", "parental leave", "income replacement"]
+  },
+  {
+    "test_id": "hitl_leave_parental_new_baby_scheduling",
+    "subcategory": "Leave & Accommodation",
+    "name": "Parental Leave Scheduling for New Baby",
+    "prompt": "My wife and I are expecting our first child, due on May 18. It can happen before or after. I know that once it happens, I want to take 1-2 weeks off, and after that I will decide whether and how I want to use the rest of the days. Could you please guide me on the next steps?",
+    "expected_keywords": ["parental leave", "due date", "next steps"]
+  },
+  {
+    "test_id": "hitl_perf_underperformer_start",
+    "subcategory": "Performance & Learning",
+    "name": "Begin Managing Underperforming Employee",
+    "prompt": "I have an under-performing employee on my team, how do I begin to manage their performance?",
+    "expected_keywords": ["under-performing", "manage performance"]
+  },
+  {
+    "test_id": "hitl_perf_manage_out_next_steps",
+    "subcategory": "Performance & Learning",
+    "name": "Next Steps to Manage Out Employee",
+    "prompt": "I'm a manager and one of my team member's is not hitting their performance goals - what are next steps to begin to manage them out?",
+    "expected_keywords": ["performance goals", "manage out", "next steps"]
+  },
+  {
+    "test_id": "hitl_payroll_tax_deduction_high",
+    "subcategory": "Payroll",
+    "name": "High Tax Deduction Last 2 Months",
+    "prompt": "Tax deduction is high from last 2 months what is the reason?",
+    "expected_keywords": ["tax deduction", "high", "reason"]
+  },
+  {
+    "test_id": "hitl_payroll_hra_exemption_query",
+    "subcategory": "Payroll",
+    "name": "Higher Tax and Lower HRA Exemption - May Payout",
+    "prompt": "Higher tax for May payout as opposed to April or March and lesser HRA exemption than previous months. Why is this?",
+    "expected_keywords": ["HRA exemption", "tax", "May payout"]
+  },
+  {
+    "test_id": "hitl_payroll_ph_holiday_pay_missing",
+    "subcategory": "Payroll",
+    "name": "PH Independence Day Holiday Pay Missing",
+    "prompt": "I noticed that my holiday pay for working on June 12 (Independence Day in PH) was not included in my June 25 paycheck. Could you please look into this? I have attached my attendance summary from the last cutoff for your reference.",
+    "expected_keywords": ["holiday pay", "Independence Day", "PH", "paycheck"]
+  },
+  {
+    "test_id": "hitl_payroll_timecard_locked_late",
+    "subcategory": "Payroll",
+    "name": "Late Timecard Submission - Locked in Workday",
+    "prompt": "I forgot to submit my timecard for the week of June 15 to June 21. How can I submit my timecard in workday as it seems to be locked? Also will I be able to submit it by any chance this week will it still be included in my June 26 pay?",
+    "expected_keywords": ["timecard", "locked", "Workday", "late submission"]
+  },
+  {
+    "test_id": "hitl_leave_wellness_days_december",
+    "subcategory": "Leave & Accommodation",
+    "name": "Wellness Days Amend December Leave",
+    "prompt": "I have booked leave over December. I believe however, we get 3 wellness days off over December. Could someone please confirm this and what days those will be so I can then amend my approved leave of this time?",
+    "expected_keywords": ["wellness days", "December", "amend leave"]
+  },
+  {
+    "test_id": "hitl_leave_paternity_policy_notice",
+    "subcategory": "Leave & Accommodation",
+    "name": "Paternity Leave Policy and Notice Window",
+    "prompt": "Hi there. I am curious if there is an official policy that I can take a look at for parental leave or paternity leave. I am also curious about the reporting process for having to give notice on the fact that I am expecting a child and also any potential plans to take paternity leave. Is there a required window of notice or amount of time before the due date for this?",
+    "expected_keywords": ["paternity leave", "policy", "notice window"]
+  },
+  {
+    "test_id": "hitl_travel_letter_visa_request",
+    "subcategory": "Travel",
+    "name": "Travel Letter for Visa Request",
+    "prompt": "I'm traveling to the SF office and need a travel letter for requesting a visa",
+    "expected_keywords": ["travel letter", "visa", "SF office"]
+  },
+  {
+    "test_id": "hitl_workplace_remote_abroad_8weeks",
+    "subcategory": "Workplace",
+    "name": "8-Week Remote Work Abroad Approval",
+    "prompt": "I am traveling abroad for 8 weeks and need to submit a request for my manager to approve me not working in the office.",
+    "expected_keywords": ["remote work abroad", "8 weeks", "manager approval"]
+  },
+  {
+    "test_id": "hitl_workplace_relocation_inquiry",
+    "subcategory": "Workplace",
+    "name": "Relocation Conversation with Manager",
+    "prompt": "I'm interested in relocating, what do I need to do to initiate a conversation with my manager?",
+    "expected_keywords": ["relocating", "manager conversation"]
+  },
+  {
+    "test_id": "hitl_workplace_rto_exception_request",
+    "subcategory": "Workplace",
+    "name": "Work From Home Exception - RTO",
+    "prompt": "I'm required to be in the office two days a week and want to request a work from home exception",
+    "expected_keywords": ["work from home exception", "return to office"]
+  },
+  {
+    "test_id": "hitl_workplace_office_access_nyc",
+    "subcategory": "Workplace",
+    "name": "NYC Office Access for Onsite",
+    "prompt": "Can I have access to the NYC office? I will have an onsite there next week. Thank you!",
+    "expected_keywords": ["office access", "NYC", "onsite"]
+  },
+  {
+    "test_id": "hitl_workplace_lost_charger",
+    "subcategory": "Workplace",
+    "name": "Lost Phone Charger at Desk",
+    "prompt": "Hi Workspace Team, I think I may have left my phone charger on my desk after leaving the office today. Could you please help me check if it's still there?",
+    "expected_keywords": ["lost item", "phone charger", "desk"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_case_stuck_inprogress",
+    "subcategory": "Systems Admin",
+    "name": "Case Stuck In Progress Since February",
+    "prompt": "Hello - I've been seeing case HRC0538840 still \"In Progress\" which was created last February. Can you kindly check if there is an error? Thank you!",
+    "expected_keywords": ["case stuck", "In Progress", "HRC0538840"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_greenhouse_integration_bug",
+    "subcategory": "Systems Admin",
+    "name": "Greenhouse to Workday Federal Allowance Integration Bug",
+    "prompt": "We are experiencing an ongoing integration issue regarding the Federal allowance field within new hire profiles in Workday from Greenhouse. The system is currently defaulting to an incorrect value of 1000% bi-weekly, rather than the intended 10% annual rate. Consequently, this requires a manual intervention from our team for each onboarding profile.",
+    "expected_keywords": ["Greenhouse", "Workday", "Federal allowance", "integration"]
+  },
+  {
+    "test_id": "hitl_workplace_remote_south_africa",
+    "subcategory": "Workplace",
+    "name": "Temporary Remote Work from South Africa",
+    "prompt": "Hi there, I would like permission to work from South Africa from Monday the 2nd of February 2026 until Thursday the 19th of February 2026. This will be working remotely but wanted to make the company aware that I will be out of the UK during this time. It will also fall between a few days holiday days that I will take between this period as I am South African and my family is based there. I will be returning to the UK on Friday the 20th of February.",
+    "expected_keywords": ["remote work", "South Africa", "temporary", "UK"]
+  },
+  {
+    "test_id": "hitl_benefits_ireland_pension",
+    "subcategory": "Benefits",
+    "name": "Ireland Pension Plan Enrollment",
+    "prompt": "I would like to get started on the pension plan in Ireland. I will attach the relevant forms here. Please let me know if you need anything else from my end.",
+    "expected_keywords": ["pension plan", "Ireland", "enrollment"]
+  },
+  {
+    "test_id": "hitl_benefits_nps_contribution_india",
+    "subcategory": "Benefits",
+    "name": "NPS Employer Contribution Opt-In - India",
+    "prompt": "I want to opt in for contributing 10% of my basic salary component as Employer contribution to my NPS account under section - Section 80CCD(2)",
+    "expected_keywords": ["NPS", "Employer contribution", "80CCD(2)"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_cornerstone_admin_grant",
+    "subcategory": "Systems Admin",
+    "name": "Grant Cornerstone Admin Permissions",
+    "prompt": "I want to grant X admin permissions in Cornerstone.",
+    "expected_keywords": ["Cornerstone", "admin permissions", "grant"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_servicenow_permissions_mirror",
+    "subcategory": "Systems Admin",
+    "name": "Mirror ServiceNow Permissions to Another User",
+    "prompt": "I need to update my permissions in ServiceNow to mirror Jessica Barrett's.",
+    "expected_keywords": ["ServiceNow permissions", "mirror", "update"]
+  },
+  {
+    "test_id": "hitl_systemsadmin_workday_holiday_belgium",
+    "subcategory": "Systems Admin",
+    "name": "Add New Holiday in Workday - Belgium",
+    "prompt": "We need to add a new holiday in Workday for Belgium.",
+    "expected_keywords": ["holiday", "Workday", "Belgium"]
+  }
+]

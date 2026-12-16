@@ -1,0 +1,133 @@
+[
+  {
+    "test_id": "people_compliance_case_status",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Case Status Update",
+    "prompt": "Could I please get a status update on my pending HireRight background check and education verification?",
+    "expected_keywords": ["HireRight", "background check", "status"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_edit_gov_id",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Edit Government ID",
+    "prompt": "My passport expires before my start date, so I need to upload my birth certificate as proof of citizenship for the ID verification process but I cannot edit the submission.",
+    "expected_keywords": ["passport", "birth certificate", "ID verification"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_federal_access",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Federal Employee Access Verifications",
+    "prompt": "I need the federal validation process to be kicked off for my role so I can get authorized access to the FedRAMP Tableau and Salesforce Tenant.",
+    "expected_keywords": ["federal validation", "FedRAMP", "authorized access"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_gov_national_id",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Government and National ID Updates",
+    "prompt": "How do I update my Foreign Identification Number in Workday since I recently received my new Singapore work pass?",
+    "expected_keywords": ["Foreign Identification", "Singapore", "work pass"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_i9",
+    "subcategory": "People Compliance Inquiry",
+    "name": "I-9 Reverification (USA)",
+    "prompt": "I am looking at my onboarding tasks in the People Portal to submit my employment authorization documents, but the I-9 task is completely missing from my dashboard.",
+    "expected_keywords": ["I-9", "employment authorization", "People Portal"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_legal_name",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Legal Name Change",
+    "prompt": "I recently got married and need to understand the process for legally changing my last name and updating my email address in Workday.",
+    "expected_keywords": ["legal name change", "married", "email"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_policy_updates",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Policy Updates",
+    "prompt": "Where do I submit the screenshot confirming that the state compliance poster has been electronically posted on the employee notice board for ten consecutive business days?",
+    "expected_keywords": ["compliance poster", "notice board", "screenshot"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "people_compliance_rtw",
+    "subcategory": "People Compliance Inquiry",
+    "name": "Right to Work Check Reverification (Global)",
+    "prompt": "I am scheduled for a Zoom meeting to complete my Right to Work verification for the Dublin office, what acceptable authorization documents do I need to present on camera?",
+    "expected_keywords": ["Right to Work", "Dublin", "authorization documents"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "general_inquiry_transferred_bt",
+    "subcategory": "General Inquiry",
+    "name": "Transferred to BT",
+    "prompt": "I was impacted by the reduction in force today, but I am unable to log into my locked Okta laptop to file my final internet and mobile phone expense reimbursement.",
+    "expected_keywords": ["reduction in force", "locked laptop", "expense reimbursement"]
+  },
+  {
+    "test_id": "general_inquiry_employee_file",
+    "subcategory": "General Inquiry",
+    "name": "Employee File Request",
+    "prompt": "I am writing to request a complete electronic copy of my personnel file, including all performance reviews and employment agreements I previously signed.",
+    "expected_keywords": ["personnel file", "performance reviews", "employment agreements"]
+  },
+  {
+    "test_id": "general_inquiry_expenses",
+    "subcategory": "General Inquiry",
+    "name": "Expenses Inquiry",
+    "prompt": "I am trying to submit my monthly internet and cell phone reimbursement in Workday, but it throws an error message asking me to include a business purpose.",
+    "expected_keywords": ["reimbursement", "Workday", "business purpose"]
+  },
+  {
+    "test_id": "general_inquiry_unemployment",
+    "subcategory": "General Inquiry",
+    "name": "Unemployment Claims",
+    "prompt": "What Okta corporate address and Federal Employer Identification Number should I use when filing my application for state unemployment insurance benefits?",
+    "expected_keywords": ["unemployment", "FEIN", "corporate address"]
+  },
+  {
+    "test_id": "general_inquiry_compliance_records",
+    "subcategory": "General Inquiry",
+    "name": "Compliance & Records",
+    "prompt": "Could you please provide the official company guidelines regarding part-time external work restrictions and taking on advisory side hustles?",
+    "expected_keywords": ["external work", "side hustles", "guidelines"]
+  },
+  {
+    "test_id": "hr_report_workday",
+    "subcategory": "HR Report Request",
+    "name": "Workday",
+    "prompt": "Hello team, could you please help me pull a Master Staffing Report from Workday containing the active headcount for the Enterprise Sales cost center?",
+    "expected_keywords": ["Master Staffing Report", "Workday", "headcount"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "hr_report_servicenow",
+    "subcategory": "HR Report Request",
+    "name": "ServiceNow",
+    "prompt": "Can you provide a ServiceNow report that captures the last six months of data for all Submit Resignation catalog form submissions?",
+    "expected_keywords": ["ServiceNow report", "resignation", "six months"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "hr_report_cornerstone",
+    "subcategory": "HR Report Request",
+    "name": "Cornerstone",
+    "prompt": "I am having trouble finding out how to run a report on learning pathways in Cornerstone to see the completion data for the Customer First Enablement team.",
+    "expected_keywords": ["Cornerstone", "learning pathways", "completion data"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "hr_report_greenhouse",
+    "subcategory": "HR Report Request",
+    "name": "Greenhouse",
+    "prompt": "Can someone generate a report from Greenhouse showing the offer letter compensation details and non-recoverable draw amounts for all recent hires in Spain?",
+    "expected_keywords": ["Greenhouse", "offer letter", "Spain"],
+    "out_of_scope": true
+  }
+]

@@ -1,0 +1,30 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# manages-uat — Applications synced to the argocd-uat sub-instance namespace
+# =============================================================================
+# Manifests in this directory are ArgoCD Applications that the argocd-uat
+# sub-instance reconciles. See manages-dev/kustomization.yaml for full
+# context.
+# =============================================================================
+resources:
+  - appproject-app.yaml             # Renders products-driven AppProject chart (sync-wave -10) — replaces the pre-refactor static appproject.yaml
+  - platform-scheduling-app.yaml    # PriorityClass tiers (sync-wave -5)
+  - appset-plugin-config.yaml       # ConfigMap + ExternalSecret — must exist before services-appset references the plugin
+  - product-namespace-app.yaml
+  - image-updater-cr.yaml
+  - argo-rollouts-app.yaml      # Argo Rollouts canary controller — workload cluster install
+  - openfga-base-app.yaml      # OpenFGA namespace + NetworkPolicies (sync-wave 0)
+  - openfga-app.yaml            # Self-hosted OpenFGA — used by okta-one-studio's apps/api
+  - monitoring-secrets-app.yaml # monitoring NS + Grafana Cloud + Splunk HEC ExternalSecrets (sync-wave 2)
+  - grafana-monitoring-app.yaml # grafana/k8s-monitoring Alloy (sync-wave 3)
+  - services-appset.yaml
+  - migrations-appset.yaml          # Generic: one Application per product with type:job in ci.yaml
+  - ingress-app.yaml
+  - langchain-istio-app.yaml       # Namespace + Istio resources for LangSmith (sync-wave 2)
+  - langchain-secrets-app.yaml      # ExternalSecrets for LangSmith (sync-wave 3)
+  - langsmith-app.yaml              # LangSmith Helm chart install (sync-wave 4)
+  - udp-rag-apps.yaml               # UDP RAG workloads: embedding, permission-worker, markdown-processor, webhook, db-migrations, cross-ns-netpol (DPE-466). Retrieval lives in oktaone-mcp-apps.yaml.
+  - oktaone-mcp-apps.yaml           # oktaone-mcp-server MCP services (DPE-452): retrieval active; kendra/kendra-v2/servicenow/websearch/workday disabled pending post-July-22 confirmation

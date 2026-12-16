@@ -1,0 +1,59 @@
+[
+  {
+    "test_id": "rc_offer_change_request",
+    "subcategory": "RC Request",
+    "name": "Offer Change Request",
+    "prompt": "I need to submit a change request to update the start date for an incoming candidate from May 12th to June 2nd before the final offer is routed for approval.",
+    "expected_keywords": ["change request", "start date", "offer"]
+  },
+  {
+    "test_id": "rc_interview_schedule_request",
+    "subcategory": "RC Request",
+    "name": "Interview Schedule Request",
+    "prompt": "Can the recruiting coordination team help schedule an onsite interview for our Senior Director candidate with the General Manager at the London Farringdon office on November 12th?",
+    "expected_keywords": ["interview", "schedule", "London"]
+  },
+  {
+    "test_id": "rc_general_inquiry",
+    "subcategory": "RC Request",
+    "name": "General RC Inquiry",
+    "prompt": "Can the recruiting coordination team help schedule an interview for our Senior Director candidate with the General Manager at the London Farringdon office on November 12th?",
+    "expected_keywords": ["recruiting coordination", "interview", "schedule"]
+  },
+  {
+    "test_id": "rc_job_approval_request",
+    "subcategory": "RC Request",
+    "name": "Job Approval Request",
+    "prompt": "What is the process to get the necessary group approvals to open a new draft job in Greenhouse so we can start recruiting for the Strategic Account Executive backfill?",
+    "expected_keywords": ["job approval", "Greenhouse", "backfill"]
+  },
+  {
+    "test_id": "rc_offer_generation_request",
+    "subcategory": "RC Request",
+    "name": "Offer Generation Request",
+    "prompt": "The candidate's start date has been successfully pushed back to July 21st in the system, could the recruiting coordinator please generate and send the updated offer letter via DocuSign for signature?",
+    "expected_keywords": ["offer letter", "DocuSign", "generate"]
+  },
+  {
+    "test_id": "rc_change_scheduled_interview",
+    "subcategory": "RC Request",
+    "name": "Change Scheduled Interview",
+    "prompt": "The hiring manager has a sudden calendar conflict; how do I request to move the candidate's scheduled interview time to 12:30 PM Pacific Time today?",
+    "expected_keywords": ["reschedule", "interview", "calendar conflict"]
+  },
+  {
+    "test_id": "rc_internal_offer_request",
+    "subcategory": "RC Request",
+    "name": "Internal Offer Request",
+    "prompt": "The internal transfer for the Corporate Account Executive has been approved; can the recruiting coordinator draft the internal offer letter to reflect the new reporting manager and compensation details?",
+    "expected_keywords": ["internal offer", "transfer", "compensation"]
+  },
+  {
+    "test_id": "referral_bonus_payout",
+    "subcategory": "Recruiting & Employee Referral Inquiry",
+    "name": "Referral Bonus Amount & Payout Timeline",
+    "prompt": "Could you please process the domestic Employee Referral Program (ERP) payment and confirm the exact referral bonus amount and timeline for when it will hit my paycheck?",
+    "expected_keywords": ["referral", "bonus", "payout"],
+    "out_of_scope": true
+  }
+]

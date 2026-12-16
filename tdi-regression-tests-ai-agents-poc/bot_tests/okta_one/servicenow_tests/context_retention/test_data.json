@@ -1,0 +1,21 @@
+[
+  {
+    "test_id": "ctx_case_number_recall",
+    "name": "Bot correctly recalls the case number when asked again later in the same chat",
+    "initial_prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+    "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"],
+    "filler_messages": [],
+    "recall_question": "What was the case number for that accommodation request again?"
+  },
+  {
+    "test_id": "ctx_survival_small_talk",
+    "name": "Bot recalls the case number after unrelated small talk in between",
+    "initial_prompt": "I am requesting an accommodation for my mental health to only work from the office 1 day/week instead of the required 2 days.\n\nI have ADHD and require additional support to complete my daily tasks and work functions.",
+    "expected_keywords": ["accommodation", "mental health", "ADHD", "return to office"],
+    "filler_messages": [
+      "Thanks so much for your help with that!",
+      "By the way, completely unrelated — what time zone are you in?"
+    ],
+    "recall_question": "What was the case number for that accommodation request again?"
+  }
+]

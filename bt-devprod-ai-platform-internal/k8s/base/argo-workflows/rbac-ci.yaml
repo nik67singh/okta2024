@@ -1,0 +1,241 @@
+---
+# =============================================================================
+# ARGO WORKFLOWS CI RBAC
+# =============================================================================
+# Grants workflow runner ServiceAccounts the minimum permissions needed by
+# the agents-pipeline-* templates:
+#
+#   1. argo-workflows-ci-self          — read own workflow status (used by
+#      post-pr-comment to populate the per-step status table)
+#   2. argo-workflows-ci-submit        — create child Workflows (PR router)
+#   3. argo-workflows-ci-argocd-{env}  — get/list/watch/patch Applications
+#      in each ArgoCD sub-instance namespace, plus get/patch the
+#      products-services-{uat,prod} ApplicationSets so the update-ci-ref
+#      step can pin ciRef on tagged deploys.
+#
+# Mirrors litellm-infra-external/k8s/base/argo-workflows/rbac-ci.yaml.
+# Additional CI grants from external that aren't yet wired here (Istio
+# CRD reader for kubectl apply --dry-run; built-in `view` ClusterRole)
+# will land as the deploy pipeline starts using them. Keep this file in
+# sync with external's patterns rather than diverging.
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-ci-self
+  namespace: argo-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+rules:
+  # Allow workflows to read their own status for GitHub status updates and
+  # PR-comment per-step status table population (post-pr-comment template
+  # in agents-pipeline-pr).
+  - apiGroups: [argoproj.io]
+    resources: [workflows]
+    verbs: [get, list, watch]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-ci-submit
+  namespace: argo-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [workflows]
+    verbs: [create]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-ci-self
+  namespace: argo-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-ci-self
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sa
+    namespace: argo-workflows
+  - kind: ServiceAccount
+    name: argo-workflows-pr-sa
+    namespace: argo-workflows
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-ci-submit
+  namespace: argo-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-ci-submit
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sa
+    namespace: argo-workflows
+  - kind: ServiceAccount
+    name: argo-workflows-pr-sa
+    namespace: argo-workflows
+
+---
+# =============================================================================
+# Per-env ArgoCD Application access (mirrors external's pattern).
+# =============================================================================
+# wait-for-migrations / wait-for-sync poll an Application's
+# `spec.source.helm.parameters[image.tag]` to confirm Image Updater wrote
+# the new tag, then `kubectl patch application … operation: sync` to kick
+# the migration Job. update-ci-ref (UAT/prod only) patches the
+# `products-services-{env}` ApplicationSet so the plugin generator's
+# `ciRef` pins to the deployed git tag.
+#
+# Each ArgoCD sub-instance lives in argocd-{dev,uat,prod}; argo-workflows-sa
+# (in argo-workflows ns) reaches across with one Role+RoleBinding per env.
+# resourceNames are NOT used for `applications` because list/watch can't
+# be filtered by name (K8s limitation). The blast radius is bounded — only
+# the workload-cluster Apps each sub-instance manages live in that ns.
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-ci-argocd
+  namespace: argocd-dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-ci-argocd
+  namespace: argocd-dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-ci-argocd
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sa
+    namespace: argo-workflows
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-ci-argocd
+  namespace: argocd-uat
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch, patch]
+  # wait-for-migrations nudges products-migrations-{env} to refresh after
+  # update-ci-ref pins products-ci-refs — avoids syncing stale Job suffixes.
+  - apiGroups: [argoproj.io]
+    resources: [applicationsets]
+    resourceNames: [products-migrations-uat]
+    verbs: [get, patch]
+  # `applicationsets/patch` was the old (env-scoped) ciRef storage path —
+  # update-ci-ref now patches the per-product `products-ci-refs` ConfigMap
+  # in the appset-plugin namespace instead. The cross-namespace Role for
+  # that lives in k8s/base/appset-plugin/rbac.yaml. No applicationsets verbs
+  # are needed in this namespace anymore.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-ci-argocd
+  namespace: argocd-uat
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-ci-argocd
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sa
+    namespace: argo-workflows
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-ci-argocd
+  namespace: argocd-prod
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch, patch]
+  # wait-for-migrations nudges products-migrations-{env} to refresh after
+  # update-ci-ref pins products-ci-refs — avoids syncing stale Job suffixes.
+  - apiGroups: [argoproj.io]
+    resources: [applicationsets]
+    resourceNames: [products-migrations-prod]
+    verbs: [get, patch]
+  # `applicationsets/patch` was the old (env-scoped) ciRef storage path —
+  # update-ci-ref now patches the per-product `products-ci-refs` ConfigMap
+  # in the appset-plugin namespace instead. See manages-uat counterpart.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-ci-argocd
+  namespace: argocd-prod
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-ci-argocd
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sa
+    namespace: argo-workflows

@@ -1,0 +1,104 @@
+{
+  "_label": "MOCK DEMO acceptance criteria, transcribed from the current implementation. This is NOT an approved product specification.",
+  "demo_id": "mcp-tool-scope",
+  "feature_description": "When scope enforcement is enabled, each retrieval MCP tool may only be called by a Bearer token carrying that tool's required Okta scope. Example: a search-scoped token may search the knowledge base but must not flush the cache. Both Okta scope claim formats are supported, and the trusted ALB path (no Bearer claims) is not affected.",
+  "target_technical_stack": {
+    "language": "Python >=3.12",
+    "test_framework": "pytest",
+    "test_type": "local authorization-policy tests against the real guard function"
+  },
+  "paths": {
+    "_note": "Relative to the root of the regression-tests repository (the repo that contains this file).",
+    "dev_repo": "../oktaone-mcp-server",
+    "service_dir": "../oktaone-mcp-server/services/retrieval",
+    "source_file": "../oktaone-mcp-server/services/retrieval/src/mcp_server/access.py",
+    "existing_tests": [
+      "../oktaone-mcp-server/services/retrieval/tests/test_tool_scope.py"
+    ],
+    "generated_test": "poc/intake_to_tests/generated/test_check_tool_scope_generated.py",
+    "blueprint": "reports/intake_to_tests/mcp-tool-scope.md"
+  },
+  "symbol": {
+    "import_module": "src.mcp_server.access",
+    "function": "check_tool_scope",
+    "enable_flag_env": "ENABLE_SCOPE_CHECK"
+  },
+  "expected_tool_scopes": {
+    "search_knowledge_base": "rag:search",
+    "list_sources": "rag:search",
+    "ask_rag_agent": "rag:search",
+    "ask_rag_agent_streaming": "rag:search",
+    "get_answer_sources": "rag:audit",
+    "write_document": "rag:write",
+    "flush_cache": "rag:admin",
+    "fga_check": "rag:admin",
+    "fga_list_tuples": "rag:admin",
+    "list_recent_queries": "rag:audit",
+    "ingestion_stats": "rag:admin",
+    "list_user_prompts": "rag:search",
+    "save_user_prompt": "rag:search",
+    "delete_user_prompt": "rag:search"
+  },
+  "requirements": [
+    {
+      "id": "REQ-01",
+      "scenario": "Enforcement on. For every tool in expected_tool_scopes, the token's scp list contains exactly that tool's required scope.",
+      "expected": "Allowed: check_tool_scope returns None."
+    },
+    {
+      "id": "REQ-02",
+      "scenario": "Enforcement on. For every tool, the token carries only one of the other rag scopes (rag:search, rag:audit, rag:write, rag:admin) in scp.",
+      "expected": "Denied: ValueError that names the tool and the required scope."
+    },
+    {
+      "id": "REQ-03",
+      "scenario": "Enforcement on. The required scope is present only in the space-separated 'scope' string claim, alongside other scopes.",
+      "expected": "Allowed: returns None."
+    },
+    {
+      "id": "REQ-04",
+      "scenario": "Enforcement on. The token has both claims; the required scope is in only one of them (scp list or scope string).",
+      "expected": "Allowed: scopes from both claims are combined, returns None."
+    },
+    {
+      "id": "REQ-05",
+      "scenario": "Enforcement on. Lookalike scopes for search_knowledge_base: 'rag:search-extra', 'rag:searc', 'RAG:SEARCH'.",
+      "expected": "Denied: ValueError. Only an exact, case-sensitive match counts."
+    },
+    {
+      "id": "REQ-06",
+      "scenario": "Enforcement on. scp is given as a plain string 'rag:search' instead of a list, with no 'scope' claim.",
+      "expected": "Denied: ValueError. A non-list scp is ignored."
+    },
+    {
+      "id": "REQ-07",
+      "scenario": "Enforcement on. Token has no scp and no scope claims.",
+      "expected": "Denied: ValueError whose message names the tool, the required scope, and says the token has 'none'."
+    },
+    {
+      "id": "REQ-08",
+      "scenario": "ENABLE_SCOPE_CHECK set to 'TRUE' or 'True' and the token has the wrong scope.",
+      "expected": "Enforcement on (flag is case-insensitive): ValueError."
+    },
+    {
+      "id": "REQ-09",
+      "scenario": "ENABLE_SCOPE_CHECK set to ' true' (leading space), '1' or 'yes' and the token has the wrong scope.",
+      "expected": "Enforcement off: returns None. Only the word 'true' (any case, no padding) enables it."
+    },
+    {
+      "id": "REQ-10",
+      "scenario": "ENABLE_SCOPE_CHECK unset or 'false' and the token has the wrong scope.",
+      "expected": "Enforcement off: returns None."
+    },
+    {
+      "id": "REQ-11",
+      "scenario": "Enforcement on. claims is None (trusted ALB path, already authenticated upstream).",
+      "expected": "Bypass: returns None."
+    },
+    {
+      "id": "REQ-12",
+      "scenario": "Enforcement on. Tool name is not in expected_tool_scopes.",
+      "expected": "Bypass: returns None."
+    }
+  ]
+}

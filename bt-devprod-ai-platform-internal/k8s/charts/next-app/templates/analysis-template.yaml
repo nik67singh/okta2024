@@ -1,0 +1,74 @@
+{{- if and .Values.rollout.analysis.enabled (or .Values.ingress.enabled .Values.rollout.istio.enabled) }}
+# AnalysisTemplate: background canary health gate using Istio metrics.
+# Argo Rollouts runs this continuously during the rollout; auto-aborts if
+# error rate or p99 latency exceeds thresholds.
+# Enabled when Istio traffic routing is active (ingress.enabled or
+# rollout.istio.enabled).
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "next-app.name" . }}-canary-analysis
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    {{- include "next-app.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: grafana-auth
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-prometheus-auth
+          key: authorization
+  metrics:
+    - name: success-rate
+      initialDelay: {{ .Values.rollout.analysis.initialDelay }}
+      interval: {{ .Values.rollout.analysis.interval }}
+      successCondition: result[0] >= {{ .Values.rollout.analysis.successRateThreshold }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      consecutiveErrorLimit: {{ default 10 .Values.rollout.analysis.consecutiveErrorLimit }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          timeout: {{ default 60 .Values.rollout.analysis.prometheusTimeoutSeconds }}
+          headers:
+            - key: Authorization
+              value: "{{`{{args.grafana-auth}}`}}"
+          query: |
+            (
+              sum(rate(istio_requests_total{
+                destination_service_name="{{ include "next-app.name" . }}-canary",
+                destination_service_namespace="{{ include "next-app.namespace" . }}",
+                cluster="{{ .Values.cluster }}",
+                response_code!~"5.*"
+              }[5m]))
+              /
+              sum(rate(istio_requests_total{
+                destination_service_name="{{ include "next-app.name" . }}-canary",
+                destination_service_namespace="{{ include "next-app.namespace" . }}",
+                cluster="{{ .Values.cluster }}"
+              }[5m]))
+            ) or vector(1)
+
+    - name: p99-latency
+      initialDelay: {{ .Values.rollout.analysis.initialDelay }}
+      interval: {{ .Values.rollout.analysis.interval }}
+      successCondition: result[0] < {{ .Values.rollout.analysis.latencyP99ThresholdMs }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      consecutiveErrorLimit: {{ default 10 .Values.rollout.analysis.consecutiveErrorLimit }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollout.analysis.prometheusAddress }}
+          timeout: {{ default 60 .Values.rollout.analysis.prometheusTimeoutSeconds }}
+          headers:
+            - key: Authorization
+              value: "{{`{{args.grafana-auth}}`}}"
+          query: |
+            (
+              histogram_quantile(0.99, sum(rate(
+                istio_request_duration_milliseconds_bucket{
+                  destination_service_name="{{ include "next-app.name" . }}-canary",
+                  destination_service_namespace="{{ include "next-app.namespace" . }}",
+                  cluster="{{ .Values.cluster }}"
+                }[5m]
+              )) by (le))
+            ) or vector(0)
+{{- end }}

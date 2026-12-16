@@ -1,0 +1,12 @@
+include requirements.txt
+include pytest.ini
+
+# Keep relocated framework tests in the sdist, including untracked moves.
+recursive-include tests *.py *.ini
+recursive-include bot_tests *.csv *.json
+
+exclude config/.env
+exclude config/.env.*
+# The template is safe to ship; real environment files above remain excluded.
+include config/.env.example
+exclude reports/*

@@ -1,0 +1,1 @@
+export { SlackConnected } from './SlackConnected';

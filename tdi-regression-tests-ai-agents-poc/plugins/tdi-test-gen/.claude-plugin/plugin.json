@@ -1,0 +1,10 @@
+{
+  "name": "tdi-test-gen",
+  "displayName": "TDI Test Generator",
+  "version": "0.2.0",
+  "description": "generate-tests skill: turns a plain request, app URL or Jira ticket into runnable pytest tests (unit, API, Playwright UI) on the TDI framework, with preflight checks, a repo coverage map, an HTML report, or a zip/patch export.",
+  "author": {
+    "name": "TDI Developer Productivity Engineering"
+  },
+  "keywords": ["testing", "pytest", "jira", "test-generation"]
+}

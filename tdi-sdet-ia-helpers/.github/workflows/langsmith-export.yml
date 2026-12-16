@@ -1,0 +1,221 @@
+name: LangSmith Export (Scheduled)
+
+# Runs every 30 minutes, fetching LangSmith run data since the last successful
+# pull and dumping it as JSONL to S3.  State (last success timestamp) is stored
+# in the same S3 bucket so runs are never duplicated across executions.
+# JSONL format (one run per line) is required for Grafana consumption.
+#
+# Required GitHub secrets:
+#   aws_config_data      — AWS config file contents (same as other workflows)
+#
+# LangSmith credentials (LANGSMITH_API_KEY / LANGCHAIN_ENDPOINT) are fetched
+# at runtime from AWS Secrets Manager using SECRET_NAME_LOCATOR — no separate
+# GitHub secret for the API key is required.
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'   # every 30 minutes
+  workflow_dispatch:
+    inputs:
+      i_LANGSMITH_PROJECT:
+        type: string
+        description: 'LangSmith project name to export'
+        required: false
+        default: 'ai-agents-dev'
+      i_START_DATE:
+        type: string
+        description: 'Override start date/datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ). Leave blank to use last success timestamp from S3.'
+        required: false
+        default: ''
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  LANGSMITH_PROJECT: ${{ github.event.inputs.i_LANGSMITH_PROJECT || 'ai-agents-dev' }}
+  S3_EXPORT_BUCKET: tdi-ai-langsmith-exports
+  S3_STATE_PREFIX: state
+  SECRET_NAME_LOCATOR: External_CS_DEV_Credentials
+  SLACK_CHANNEL_ID_SCHEDULED_OVERRIDE: C07CXCEK30A
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  export-langsmith:
+    name: "LangSmith Export — ${{ github.event.inputs.i_LANGSMITH_PROJECT || 'ai-agents-dev' }}"
+    runs-on: bt-arc-runner-set
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Install uv (GitHub Actions)
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          if [ -f requirements.txt ] && [ -s requirements.txt ]; then
+            uv pip install --system -r requirements.txt
+          else
+            echo "ℹ️  No requirements.txt or it's empty (this is OK)"
+          fi
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "✅ AWS CLI already installed"
+            aws --version
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+
+      - name: Get Slack Channel ID from AWS Secret Manager
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "SLACK_CHANNEL_ID=${{ env.SLACK_CHANNEL_ID_SCHEDULED_OVERRIDE }}" >> $GITHUB_ENV
+          else
+            SLACK_CHANNEL_ID=$(aws secretsmanager get-secret-value --no-cli-pager --region ${{ env.AWS_REGION }} --profile ${{ env.AWS_PROFILE }} --secret-id "${{ env.SECRET_NAME_LOCATOR }}" --query SecretString --output text | python3 -c "import json, sys; print(json.load(sys.stdin).get('SLACK_CHANNEL_ID', ''))")
+
+            if [ -z "$SLACK_CHANNEL_ID" ]; then
+              echo "::warning::SLACK_CHANNEL_ID not found in secret ${{ env.SECRET_NAME_LOCATOR }} — Slack notifications will be skipped. This export job is unrelated to Slack, so it continues regardless."
+            else
+              echo "SLACK_CHANNEL_ID=${SLACK_CHANNEL_ID}" >> $GITHUB_ENV
+            fi
+          fi
+        continue-on-error: true
+
+      - name: Copy config/.env
+        run: cp config/.env.example config/.env
+
+      - name: Create reports directory
+        run: mkdir -p reports
+
+      - name: Ensure S3 export bucket exists
+        run: |
+          aws s3 mb s3://${{ env.S3_EXPORT_BUCKET }} \
+            --region ${{ env.AWS_REGION }} \
+            --profile ${{ env.AWS_PROFILE }} 2>/dev/null \
+            || echo "Bucket already exists"
+
+      - name: Resolve start date from S3 state or manual override
+        id: resolve_start
+        run: |
+          STATE_KEY="${{ env.S3_STATE_PREFIX }}/${{ env.LANGSMITH_PROJECT }}/last_success.txt"
+
+          if [ -n "${{ github.event.inputs.i_START_DATE }}" ]; then
+            START_DATE="${{ github.event.inputs.i_START_DATE }}"
+            echo "Using manual override: ${START_DATE}"
+          else
+            if aws s3 cp "s3://${{ env.S3_EXPORT_BUCKET }}/${STATE_KEY}" /tmp/last_success.txt \
+                --profile ${{ env.AWS_PROFILE }} 2>/dev/null; then
+              START_DATE="$(cat /tmp/last_success.txt)"
+              echo "Last success timestamp from S3: ${START_DATE}"
+            else
+              # First run — default to 24 hours ago
+              START_DATE="$(python3 -c 'from datetime import datetime, timezone, timedelta; print((datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
+              echo "No previous state found — defaulting to 24h ago: ${START_DATE}"
+            fi
+          fi
+
+          echo "START_DATE=${START_DATE}" >> $GITHUB_ENV
+
+      - name: Set export filename
+        run: |
+          EXPORT_TIMESTAMP="$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ"))')"
+          EXPORT_FILENAME="langsmith_${{ env.LANGSMITH_PROJECT }}_${EXPORT_TIMESTAMP}.jsonl"
+          echo "EXPORT_TIMESTAMP=${EXPORT_TIMESTAMP}" >> $GITHUB_ENV
+          echo "EXPORT_FILENAME=${EXPORT_FILENAME}" >> $GITHUB_ENV
+
+      - name: Send Slack start notification
+        if: env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+            --message ":info: LangSmith export starting — project: \`${{ env.LANGSMITH_PROJECT }}\` since \`${START_DATE}\`. ${RUN_URL}"
+
+      - name: Export LangSmith data to S3
+        shell: bash
+        run: |
+          exec > >(tee -a "${GITHUB_WORKSPACE}/reports/langsmith_export.log") 2>&1
+          python -m tdi_ai_testing.tools.export_langsmith_results \
+            --project "${{ env.LANGSMITH_PROJECT }}" \
+            --output-format jsonl \
+            --start-date "${START_DATE}" \
+            --output "reports/${EXPORT_FILENAME}" \
+            --upload-s3 \
+            --s3-bucket "${{ env.S3_EXPORT_BUCKET }}" \
+            --s3-prefix "${{ env.LANGSMITH_PROJECT }}/"
+
+      - name: Update last success timestamp in S3
+        run: |
+          NEW_TIMESTAMP="$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
+          echo "${NEW_TIMESTAMP}" > /tmp/last_success.txt
+          aws s3 cp /tmp/last_success.txt \
+            "s3://${{ env.S3_EXPORT_BUCKET }}/${{ env.S3_STATE_PREFIX }}/${{ env.LANGSMITH_PROJECT }}/last_success.txt" \
+            --profile ${{ env.AWS_PROFILE }}
+          echo "State updated → ${NEW_TIMESTAMP}"
+
+      - name: Send Slack success notification
+        if: success() && env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+            --message ":greentick: LangSmith export completed — project: \`${{ env.LANGSMITH_PROJECT }}\` | file: \`${EXPORT_FILENAME}\` | bucket: \`${{ env.S3_EXPORT_BUCKET }}\`. ${RUN_URL}"
+
+      - name: Analyze export failure with LLM
+        if: failure()
+        run: |
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            --logs reports/langsmith_export.log \
+            --test-files .github/workflows/langsmith-export.yml \
+            --test-files tdi_ai_testing/tools/export_langsmith_results.py \
+            --context "This is the scheduled LangSmith export pipeline (project: ${{ env.LANGSMITH_PROJECT }}) — fetches LangSmith run data since the last successful export and uploads it as JSONL to S3. There is no pytest report; failures are typically LangSmith API, AWS, or S3 state issues." \
+            --output-file reports/failure_analysis.txt
+          {
+            DELIM="ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            echo "FAILURE_ANALYSIS<<${DELIM}"
+            cat reports/failure_analysis.txt
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+        continue-on-error: true
+
+      - name: Send Slack failure notification
+        if: failure() && env.SLACK_CHANNEL_ID != ''
+        continue-on-error: true
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":error: LangSmith export FAILED — project: \`${{ env.LANGSMITH_PROJECT }}\` since \`${START_DATE}\`. ${RUN_URL}"
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          TS=$(python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+            --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

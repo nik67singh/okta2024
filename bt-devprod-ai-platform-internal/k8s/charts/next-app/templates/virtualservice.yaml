@@ -1,0 +1,75 @@
+{{- if and .Values.rollout.istio.enabled (not .Values.ingress.enabled) }}
+# Internal-only VirtualService for mesh traffic routing (no gateway).
+# Rare for a Next.js app — most frontends are externally exposed via
+# .ingress.enabled. Included for chart symmetry with ai-agent.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "next-app.name" . }}
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "next-app.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  hosts:
+    - {{ include "next-app.name" . }}.{{ include "next-app.namespace" . }}.svc.cluster.local
+  gateways:
+    - mesh
+  http:
+    - name: primary
+      route:
+        - destination:
+            host: {{ include "next-app.name" . }}.{{ include "next-app.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 100
+        - destination:
+            host: {{ include "next-app.name" . }}-canary.{{ include "next-app.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 0
+{{- end }}
+{{- if .Values.ingress.enabled }}
+# Public-facing VirtualService — Next.js app served at .ingress.host (e.g.
+# `one.<env>.atko.ai`). Catch-all route at `/` (Next.js handles its own
+# /_next/* static asset routing internally; /api/* is rewritten to the
+# api service via next.config.ts at the application layer, NOT here).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "next-app.name" . }}
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "next-app.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  hosts: [{{ .Values.ingress.host | quote }}]
+  gateways: [{{ .Values.ingress.gateway | quote }}]
+  http:
+    - name: primary
+      # Default catch-all — Next.js owns the entire hostname.
+      route:
+        - destination:
+            host: {{ include "next-app.name" . }}.{{ include "next-app.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 100
+        - destination:
+            host: {{ include "next-app.name" . }}-canary.{{ include "next-app.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+          weight: 0
+      # Long-running SSE streams (/api/langgraph/.../stream BFF proxy) need
+      # wall-clock headroom beyond 60s — match ai-agent chart (300s).
+      timeout: 300s
+      retries:
+        attempts: 2
+        perTryTimeout: 295s
+        retryOn: reset,connect-failure,refused-stream
+{{- end }}

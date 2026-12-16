@@ -1,0 +1,184 @@
+[
+  {
+    "test_id": "contractor_onboarding_inquiry",
+    "subcategory": "Contractor Inquiry",
+    "name": "Contractor Onboarding Inquiry",
+    "prompt": "I received my laptop and YubiKey, but I do not know my username or email address to complete my remote contractor onboarding. How do I log in?",
+    "expected_keywords": ["contractor onboarding", "username", "YubiKey"]
+  },
+  {
+    "test_id": "contractor_data_change_request",
+    "subcategory": "Contractor Inquiry",
+    "name": "Data Change Request",
+    "prompt": "Can you update the contingent worker type from agency to vendor for an existing profile in Workday?",
+    "expected_keywords": ["contingent worker", "agency", "vendor"]
+  },
+  {
+    "test_id": "contractor_general_inquiry",
+    "subcategory": "Contractor Inquiry",
+    "name": "General Contractor Inquiry",
+    "prompt": "In planning the courier pickup dates for the Reclaim Asset form, will the courier bring a box to package the contractor laptop being returned?",
+    "expected_keywords": ["courier", "Reclaim Asset", "laptop"]
+  },
+  {
+    "test_id": "contractor_general_question",
+    "subcategory": "Contractor Inquiry",
+    "name": "General Question / Inquiry",
+    "prompt": "My new contractor recruiter needs to have The Landing provisioned on their dashboard. How do we grant them access?",
+    "expected_keywords": ["The Landing", "provisioned", "contractor"]
+  },
+  {
+    "test_id": "contractor_convert",
+    "subcategory": "Contractor Inquiry",
+    "name": "Convert a Contractor",
+    "prompt": "We have a contractor conversion hire with no break in service who just cleared their HireRight background check. How do I terminate their Magnit profile to activate the FTE profile?",
+    "expected_keywords": ["conversion", "Magnit", "FTE"]
+  },
+  {
+    "test_id": "contractor_end_engagement",
+    "subcategory": "Contractor Inquiry",
+    "name": "End a Contractors Engagement",
+    "prompt": "The termination date in the ticket states today, but the term date in the Okta Attributes is missing. Can we proceed with manually offboarding the suspended contractor account?",
+    "expected_keywords": ["termination", "offboarding", "contractor"]
+  },
+  {
+    "test_id": "contractor_extend_engagement",
+    "subcategory": "Contractor Inquiry",
+    "name": "Extend a Contractors Engagement",
+    "prompt": "I need to extend three contractors to the end of June, but the Magnit platform throws an error saying the assignment length exceeds the initial 12-month limit. How do I proceed?",
+    "expected_keywords": ["extend", "Magnit", "12-month limit"]
+  },
+  {
+    "test_id": "contractor_technical_issue",
+    "subcategory": "Contractor Inquiry",
+    "name": "Technical Issue",
+    "prompt": "A contractor recently got a new phone and is no longer able to access their laptop because Okta Verify was on their old phone. Who can reset their authentication?",
+    "expected_keywords": ["Okta Verify", "new phone", "reset authentication"]
+  },
+  {
+    "test_id": "contractor_data_name",
+    "subcategory": "Contractor Data Change",
+    "name": "Contractor Name",
+    "prompt": "One of our partner employees recently legally changed his first name. How do we make the necessary adjustments to have the new name reflect in his profile?",
+    "expected_keywords": ["name change", "partner employee", "profile"]
+  },
+  {
+    "test_id": "contractor_data_cost_center",
+    "subcategory": "Contractor Data Change",
+    "name": "Cost Center",
+    "prompt": "Please update the cost center for my contingent worker in Workday to the Deal Strategy and Subs Compliance budget.",
+    "expected_keywords": ["cost center", "contingent worker", "Workday"]
+  },
+  {
+    "test_id": "contractor_data_email",
+    "subcategory": "Contractor Data Change",
+    "name": "Email Address",
+    "prompt": "How do I update the personal email address on file for a contingent worker who needs to receive their YubiKey setup instructions?",
+    "expected_keywords": ["email address", "contingent worker", "YubiKey"]
+  },
+  {
+    "test_id": "contractor_data_end_date",
+    "subcategory": "Contractor Data Change",
+    "name": "End Date",
+    "prompt": "Please change the assignment end date for my worker in Magnit to July 31st.",
+    "expected_keywords": ["end date", "Magnit", "July"]
+  },
+  {
+    "test_id": "contractor_data_job_title",
+    "subcategory": "Contractor Data Change",
+    "name": "Job Title",
+    "prompt": "We need to update the business title for a contractor from Support Specialist to Technical Account Manager.",
+    "expected_keywords": ["business title", "contractor", "Technical Account Manager"]
+  },
+  {
+    "test_id": "contractor_data_manager",
+    "subcategory": "Contractor Data Change",
+    "name": "Manager",
+    "prompt": "I have a number of contingent workers who currently report to me who I would like to move under their appropriate Okta manager in the system.",
+    "expected_keywords": ["contingent workers", "manager", "move"]
+  },
+  {
+    "test_id": "contractor_data_shipping_address",
+    "subcategory": "Contractor Data Change",
+    "name": "Shipping Address",
+    "prompt": "How do I amend an invalid street line shipping address for a contractor so their YubiKey can be provisioned by the BT Onboarding Team?",
+    "expected_keywords": ["shipping address", "YubiKey", "BT Onboarding"]
+  },
+  {
+    "test_id": "contractor_data_start_date",
+    "subcategory": "Contractor Data Change",
+    "name": "Start Date",
+    "prompt": "My contractor already received his laptop. Can we pull his start date forward to this Monday so he can join the off-cycle onboarding session?",
+    "expected_keywords": ["start date", "pull forward", "onboarding"]
+  },
+  {
+    "test_id": "contractor_data_supervisory_org",
+    "subcategory": "Contractor Data Change",
+    "name": "Supervisory Organization",
+    "prompt": "Please update the supervisory organization for my worker to the Security Compliance Operations group so contractors can roll into that manager.",
+    "expected_keywords": ["supervisory organization", "Security Compliance", "contractor"]
+  },
+  {
+    "test_id": "contractor_data_vendor_name",
+    "subcategory": "Contractor Data Change",
+    "name": "Vendor Name",
+    "prompt": "I am setting up a new vendor worker in Magnit, but High Tech Passport is missing as a supplier option. How can I get that agency added?",
+    "expected_keywords": ["vendor", "Magnit", "supplier"]
+  },
+  {
+    "test_id": "contractor_data_work_location",
+    "subcategory": "Contractor Data Change",
+    "name": "Work Location",
+    "prompt": "I need to update the physical work location for a contractor moving from the San Francisco office to remote status in Texas.",
+    "expected_keywords": ["work location", "remote", "San Francisco"]
+  },
+  {
+    "test_id": "new_contractor_staff_sourcing",
+    "subcategory": "New Contractor Request",
+    "name": "Staff Sourcing Request",
+    "prompt": "How do I submit a new staff sourcing request to hire a supplier-sourced contractor through CGS?",
+    "expected_keywords": ["staff sourcing", "contractor", "CGS"]
+  },
+  {
+    "test_id": "new_contractor_sow_addendum",
+    "subcategory": "New Contractor Request",
+    "name": "SOW Addendum",
+    "prompt": "What is the process to route a Statement of Work Addendum for a new contractor through a Scout request for final signature execution?",
+    "expected_keywords": ["Statement of Work", "addendum", "Scout"]
+  },
+  {
+    "test_id": "new_contractor_shipping",
+    "subcategory": "New Contractor Request",
+    "name": "Shipping Address Update",
+    "prompt": "How can I update an invalid shipping address for a new contractor so the People Operations team can activate their YubiKey?",
+    "expected_keywords": ["shipping address", "new contractor", "YubiKey"]
+  },
+  {
+    "test_id": "uk_flex_work_condensed",
+    "subcategory": "UK Flexible Work Request",
+    "name": "Condensed Hours",
+    "prompt": "I would like to formally request an amendment to my working pattern to condense my full weekly hours over four days instead of five.",
+    "expected_keywords": ["condensed hours", "four days", "working pattern"]
+  },
+  {
+    "test_id": "uk_flex_work_status_change",
+    "subcategory": "UK Flexible Work Request",
+    "name": "Status Change Letter",
+    "prompt": "Who is responsible for issuing the permanent status change letter via DocuSign to finalize my newly approved flexible working arrangement?",
+    "expected_keywords": ["status change letter", "DocuSign", "flexible working"]
+  },
+  {
+    "test_id": "uk_flex_work_cancel",
+    "subcategory": "UK Flexible Work Request",
+    "name": "Cancel Amendment",
+    "prompt": "What steps do I need to take to cancel my current condensed hours amendment and revert back to a standard five-day work week?",
+    "expected_keywords": ["cancel", "condensed hours", "revert"]
+  },
+  {
+    "test_id": "uk_flex_work_relocation",
+    "subcategory": "UK Flexible Work Request",
+    "name": "Relocation vs Flex Policy",
+    "prompt": "Does my request to permanently relocate from Germany to the UK and work remotely fall under the flexible working policy or the home location change policy?",
+    "expected_keywords": ["relocate", "flexible working policy", "home location"]
+  }
+]

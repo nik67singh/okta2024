@@ -1,0 +1,338 @@
+# =============================================================================
+# CI/CD Service Manifest
+# =============================================================================
+# This file is the contract between ai-agents-external and the CI/CD pipeline.
+# Add a service here — the pipeline and platform pick it up automatically.
+#
+# Adding a new service:
+#   1. Add an entry under `services` with the required fields below.
+#   2. Create the Dockerfile at <path>/Dockerfile.
+#   3. Create the ECR repository in this repo's infra/ Terraform.
+#
+# Service types:
+#   service     — Docker image built, pushed to ECR, deployed via ArgoCD + Argo Rollouts.
+#   job         — Docker image built, pushed; run as a one-shot job (e.g. DB migrations).
+#   frontend    — Built separately (not Docker); deployment is project-specific.
+#
+# Inferred from `name` (no need to specify):
+#   ECR path    ai-agents/<name>            (e.g. "api"  → "ai-agents/api")
+#   ArgoCD app  ai-agents-<name>            (e.g. "api"  → "ai-agents-api")
+#   path        <name>                      (omit when source dir matches name)
+#
+# Required fields (all types):
+#   name        Service identifier. Drives ECR path, ArgoCD app name, K8s labels.
+#   type        service | job | frontend
+#
+# Optional fields (service only):
+#   path        Source directory (relative to repo root). Defaults to `name`.
+#               Only specify when the directory name differs from the service name.
+#   target      Dockerfile build stage for multi-stage builds (e.g. "base").
+#   helmChart   Helm chart name. Defaults to "ai-agent". Use "mcp-server" for MCP services.
+#               Use "generic-service" for services that only need a minimal Deployment + Service
+#               without the LangGraph/LangSmith sidecar or AI-agent-specific policies.
+#   port        Container port. Defaults to 8080.
+#   ingress     true = expose publicly at <subdomain>.<envDomain> (e.g. ai-agents.dev.agents.okta.com).
+#               Omit for internal-only services.
+#   subdomain   Hostname prefix for the public ingress. Defaults to the service name.
+#               Only set when the public URL should differ from the service name
+#               (e.g. name=api → subdomain=ai-agents → ai-agents.agents.okta.com).
+#   env         Static environment variables — values identical across all environments.
+#               CI/CD automatically injects standard vars (AWS_REGION, etc.).
+#   envOverrides Per-environment env var overrides merged on top of env.
+#               Keyed by environment name (dev, uat, prod). Each map is merged on top of env,
+#               so envOverrides.dev can both add new keys and override existing ones.
+#               Use for values that differ per environment (e.g. resource IDs created by Terraform).
+#   ssmAppPrefix  Top-level AWS SSM Parameter Store prefix for this service's config.
+#               When set, the CI/CD plugin automatically injects:
+#                 SSM_PREFIX=/<ssmAppPrefix>/<Env>/<PascalName>
+#               into each environment's env block (unless SSM_PREFIX is already present
+#               in envOverrides for that env, which takes precedence as an escape hatch).
+#               PascalName is derived from service name: each word (split on "-") is
+#               capitalised and joined (api → Api, mcp-server → McpServer, idgw → Idgw).
+#               Example: ssmAppPrefix=CSExternal + service name=api →
+#                 /CSExternal/Dev/Api, /CSExternal/Uat/Api, /CSExternal/Prod/Api
+#   connections Managed platform resources this service needs. CI/CD wires them automatically.
+#               Supported values:
+#                 db          Aurora Serverless database (connection pooled via PgBouncer)
+#                 langgraph   LangGraph persistence layer (RDS + Redis + PgBouncer)
+#   compute     Service-level compute settings. Controls HPA replica counts and optional
+#               Karpenter instance-family nodeSelector for this service's pods.
+#               All fields are optional; unspecified fields fall back to platform defaults.
+#                 minReplicas   HPA minimum replicas (default: 1)
+#                 maxReplicas   HPA maximum replicas (default: 10)
+#                 instance      karpenter.k8s.aws/instance-family nodeSelector (e.g. "m7g").
+#                               Omit to use the NodePool's allowed families without restriction.
+#                 overrides     Per-environment overrides. Unspecified fields inherit top-level.
+#   rollout     Per-service Argo Rollouts canary steps. Omit to use platform defaults:
+#                 dev:  50% → 2m pause → remaining 50%
+#                 uat:  25% → 2h pause → 50% → 2h pause
+#                 prod: 10% → 24h pause → 25% → 24h pause → 50% → 24h pause
+#               Optional fields:
+#                 steps       Base canary steps applied to all environments (unless overridden).
+#                 overrides   Per-environment step overrides. Unspecified envs use steps or defaults.
+#               Example — slower canary for a critical service in prod only:
+#                 rollout:
+#                   overrides:
+#                     prod:
+#                       steps:
+#                         - setWeight: 5
+#                         - pause: {duration: 48h}
+#                         - setWeight: 25
+#                         - pause: {duration: 24h}
+# =============================================================================
+
+services:
+  - name: api
+    type: service
+    port: 8001
+    ingress: true
+    subdomain: ai-agents
+    ssmAppPrefix: CSExternal        # plugin injects SSM_PREFIX=/CSExternal/{Env}/Api per environment
+    env:
+      AGENT_SERVER_URL: http://ai-agents-backend.ai-agents.svc.cluster.local:8002
+      IDGW_SERVER_URL: http://ai-agents-idgw.ai-agents.svc.cluster.local:8003
+      AGENT_GRAPH_ID: cs_agent_external
+      AUTH_AUDIENCE: https://langgraph-agent.example.com/
+    envOverrides:
+      dev:
+        ANON_RATE: "0.00115,100"  # ~100 requests per day per host, very few internal users
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-dev/app-config"
+        AUTH_REDIRECT_URL: "https://ai-agents.dev.agents.okta.com/api/v1/auth/start/callback"
+        CONNECTED_ACCOUNT_REDIRECT_URL: "https://ai-agents.dev.agents.okta.com/api/v1/auth/connected-accounts/connect"
+        SUPPORT_SITE_URL: "https://support.clouditude.com/help"
+      uat:
+        ANON_RATE: "0.000579,50"  # ~50 requests per day per host, very few internal users
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-uat/app-config"
+        AUTH_REDIRECT_URL: "https://ai-agents.uat.agents.okta.com/api/v1/auth/start/callback"
+        CONNECTED_ACCOUNT_REDIRECT_URL: "https://ai-agents.uat.agents.okta.com/api/v1/auth/connected-accounts/connect"
+        SUPPORT_SITE_URL: "https://support.trexcloud.com/help"
+      prod:
+        ANON_RATE: "0.000579,50"  # ~50 requests per day per host, very few internal users
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-prod/app-config"
+        AUTH_REDIRECT_URL: "https://ai-agents.agents.okta.com/api/v1/auth/start/callback"
+        CONNECTED_ACCOUNT_REDIRECT_URL: "https://ai-agents.agents.okta.com/api/v1/auth/connected-accounts/connect"
+        SUPPORT_SITE_URL: "https://support.okta.com/help"
+    connections: []
+    compute:
+      minReplicas: 2
+      maxReplicas: 30
+      overrides:
+        prod:
+          minReplicas: 3
+          maxReplicas: 200  # Stateless HTTP proxy; handles 1,000 concurrent connections at ~5 pods
+
+  - name: backend
+    type: service
+    target: base
+    port: 8002
+    ssmAppPrefix: CSExternal        # plugin injects SSM_PREFIX=/CSExternal/{Env}/Backend per environment
+    # No ingress: internal mesh-only service, accessed by api via cluster DNS.
+    env:
+      PORT: "8002"
+      DB_SCHEMA: cs_external
+      SYS_LLM: "bedrock_converse:us.anthropic.claude-sonnet-4-6"
+#      CHAT_LLM: "bedrock_converse:us.anthropic.claude-haiku-4-5-20251001-v1:0"
+#      INTENT_LLM: "bedrock_converse:us.anthropic.claude-haiku-4-5-20251001-v1:0"
+#      CHAT_LLM: "openai:gpt-5.4"
+#      INTENT_LLM: "openai:gpt-5.4"
+      CHAT_LLM: "bedrock_converse:us.anthropic.claude-sonnet-4-6"
+      INTENT_LLM: "bedrock_converse:us.anthropic.claude-sonnet-4-6"
+      PROMPT_STORAGE: file
+      SNIPPET_STORAGE: file
+      EMBEDDING_MODEL: all-MiniLM-L6-v2
+      SPACY_MODEL: en_core_web_md-3.8.0
+      PII_RECOGNIZER_SCORE: "1.0"
+      PII_ALLOW_LIST: Okta,Okta Group Directory,Okta Identity Engine,Workforce Identity Cloud,Admin Console,System Log,Active Directory,Universal Directory,Single Sign-On,Multi-Factor Authentication,Customer Identity Cloud,Auth0,Okta Access Gateway,SAML
+      KB_THRESHOLD: "0.7"
+      KB_EXPANSION_ENABLED: "true"
+      INTENT_THRESHOLD: "0.9"
+      MCP_URL: http://ai-agents-mcp-server.ai-agents.svc.cluster.local:8004/mcp
+    envOverrides:
+      dev:
+        N_JOBS_PER_WORKER: "20"
+        APP_BUCKET: "ai-agents-external-dev-us-west-2-334602727034"
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-dev/app-config"
+      uat:
+        N_JOBS_PER_WORKER: "20"
+        APP_BUCKET: "ai-agents-external-uat-us-west-2-334602727034"
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-uat/app-config"
+      prod:
+        N_JOBS_PER_WORKER: "20"
+        APP_BUCKET: "ai-agents-external-prod-us-west-2-322533970781"
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-prod/app-config"
+    connections:
+      - db
+      - langgraph
+    compute:
+      # Note: consider LLM rate limiter when changing these values
+      # minReplicas floor: at N_JOBS_PER_WORKER=20, each pod handles 20 concurrent LLM jobs.
+      # 50-user load test needs ~70 concurrent slots = 4 pods minimum.
+      minReplicas: 4
+      maxReplicas: 20
+      overrides:
+        uat:
+          minReplicas: 5
+          maxReplicas: 50
+        prod:
+          minReplicas: 10
+          maxReplicas: 100  # 100 pods × N_JOBS_PER_WORKER (20) = 2000 concurrent jobs
+
+  - name: mcp-server
+    path: mcp
+    type: service
+    helmChart: mcp-server
+    port: 8004
+    ssmAppPrefix: CSExternal        # plugin injects SSM_PREFIX=/CSExternal/{Env}/McpServer per environment
+    ingress: true
+    subdomain: rag-mcp
+    env:
+      MCP_TRANSPORT: streamable-http
+      MCP_HTTP_HOST: "0.0.0.0"
+      MCP_HTTP_PORT: "8004"
+      MCP_HTTP_PATH: /mcp
+      MCP_ALLOWED_HOSTS: "ai-agents-mcp-server.ai-agents.svc.cluster.local:*"
+      LOG_LEVEL: INFO
+      MOCK_MODE: "true"
+      # KB config
+      RERANK_ENABLED: "false"         # re-ranking shows significant quality degradation, turning it off for now
+      # SF config
+      IDGW_SERVER_URL: http://ai-agents-idgw.ai-agents.svc.cluster.local:8003
+      SF_READ_ONLY: "true"            # Read-only mode for safety
+      SF_API_VERSION: "v62.0"
+    envOverrides:
+      dev:
+        KNOWLEDGE_BASE_ID: "W40OXCTYDW"
+        SF_CONNECTION_NAME: "support-okta-com"
+        SF_INSTANCE_URL: "https://support.clouditude.com/help"
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-dev/app-config"
+      uat:
+        KNOWLEDGE_BASE_ID: "OGEF6AJISZ"
+        SF_CONNECTION_NAME: "support-okta-com"
+        SF_INSTANCE_URL: "https://support.trexcloud.com/help"
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-uat/app-config"
+      prod:
+        KNOWLEDGE_BASE_ID: "ZIPYXZ487A"
+        SF_CONNECTION_NAME: "support-okta-com"
+        SF_INSTANCE_URL: "https://support.okta.com/help"
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-prod/app-config"
+    connections: []
+    compute:
+      minReplicas: 1
+      maxReplicas: 30
+      overrides:
+        prod:
+          minReplicas: 3
+          maxReplicas: 100  # RAG retrieval is stateless; scales with backend pod count
+
+  - name: idgw
+    type: service
+    port: 8003
+    ssmAppPrefix: CSExternal        # plugin injects SSM_PREFIX=/CSExternal/{Env}/Idgw per environment
+    env:
+      AUTH_AUDIENCE: "https://langgraph-agent.example.com/"
+      MCP_AUDIENCE: "https://mcp-tools.example.com/"
+      CTE_SUBJECT_TOKEN_TYPE: "urn:langgraph:agent"
+      AUTH_COOKIE_NAME: "state"
+      SESSION_COOKIE_NAME: "session-id"
+      CTE_GRANT_TYPE: "urn:ietf:params:oauth:grant-type:token-exchange"
+      CTE_SCOPE: "tool:salesforce"
+      MRRT_SCOPE: "openid offline_access create:me:connected_accounts read:me:connected_accounts delete:me:connected_accounts"
+    envOverrides:
+      dev:
+        AUTH_DOMAIN: "experience.clouditude.com"
+        CLIENT_ID: "O7tOxTpMS5ZsfO6XJcqY6ILE4FyBdsqh"
+        AGENT_CLIENT_ID: "eNzGaaz91OQMkIS6CY35Z6ULHweQG4mn"
+        CLIENT_SECRET_NAME: "ai-agents-external/idgw-auth-credentials-dev"
+        COOKIE_SECRET_NAME: "ai-agents-external/idgw-cookie-secret-dev"
+        AGENT_CLIENT_SECRET_NAME: 'ai-agents-external/idgw-agent-client-secret-dev'
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-dev/app-config"
+        MYACCOUNT_AUDIENCE: "https://experience.clouditude.com/me/"
+        SF_CONNECTION_NAME: "support-okta-com"
+        AUTH_COOKIE_MAX_AGE: 600
+        SESSION_COOKIE_MAX_AGE: 3600
+        CONNECTED_ACCOUNTS_REDIRECT_URL: "https://ai-agents.dev.agents.okta.com/api/v1/auth/connected-accounts/connect/continue"
+      uat:
+        AUTH_DOMAIN: "experience.trexcloud.com"
+        CLIENT_ID: "DWGck0LSoxz2u0jjopWTJeazFKBXYbTP"
+        AGENT_CLIENT_ID: "CNsQp2QFH2hifdtQv40gCtKEkMx3E0IJ"
+        CLIENT_SECRET_NAME: "ai-agents-external/idgw-auth-credentials-uat"
+        COOKIE_SECRET_NAME: "ai-agents-external/idgw-cookie-secret-uat"
+        AGENT_CLIENT_SECRET_NAME: 'ai-agents-external/idgw-agent-client-secret-uat'
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-uat/app-config"
+        MYACCOUNT_AUDIENCE: "https://experience.trexcloud.com/me/"
+        SF_CONNECTION_NAME: "support-okta-com"
+        AUTH_COOKIE_MAX_AGE: 300
+        SESSION_COOKIE_MAX_AGE: 900
+        CONNECTED_ACCOUNTS_REDIRECT_URL: "https://ai-agents.uat.agents.okta.com/api/v1/auth/connected-accounts/connect/continue"
+      prod:
+        AUTH_DOMAIN: "TODO"
+        CLIENT_ID: "TODO"
+        AGENT_CLIENT_ID: "TODO"
+        CLIENT_SECRET_NAME: "ai-agents-external/idgw-auth-credentials-prod"
+        COOKIE_SECRET_NAME: "ai-agents-external/idgw-cookie-secret-prod"
+        AGENT_CLIENT_SECRET_NAME: 'ai-agents-external/idgw-agent-client-secret-prod'
+        APP_CONFIG_SECRET_NAME: "ai-agents-external-prod/app-config"
+        MYACCOUNT_AUDIENCE: "TODO"
+        SF_CONNECTION_NAME: "support-okta-com"
+        AUTH_COOKIE_MAX_AGE: 300
+        SESSION_COOKIE_MAX_AGE: 900
+        CONNECTED_ACCOUNTS_REDIRECT_URL: "https://ai-agents.agents.okta.com/api/v1/auth/connected-accounts/connect/continue"
+    helmChart: generic-service
+    subdomain: ai-agents
+    ingress: true
+    connections: []
+    compute:
+      minReplicas: 1
+      maxReplicas: 30
+      overrides:
+        prod:
+          minReplicas: 3
+          maxReplicas: 100
+
+  - name: migrations
+    path: db
+    type: job
+
+  - name: frontend
+    type: frontend
+
+# Directories whose code is shared across multiple services.
+# Changes here trigger a rebuild of ALL services, not just one.
+sharedDirs:
+  - common
+
+# =============================================================================
+# Compute requirements for the ai-agents Karpenter NodePool.
+#
+# instanceFamily  EC2 instance families that fit this workload profile.
+#                   m = memory-balanced  c = compute-optimized
+#                   r = memory-heavy     t = burstable (dev/test only)
+#
+# capacityType    on-demand | spot
+#                   on-demand: required for long-running LLM API calls that
+#                              cannot tolerate mid-request spot interruption.
+#                   spot:      safe for stateless services or batch workers.
+#
+# arch            arm64 | amd64
+#                   Must match the architecture the Dockerfiles are built for.
+#                   arm64 (Graviton) preferred: better price/performance.
+#
+# consolidation   WhenEmpty | WhenUnderutilized
+#                   WhenEmpty:         only reclaim nodes with no pods.
+#                   WhenUnderutilized: aggressively bin-pack (fine for stateless).
+#
+# overrides       Per-environment overrides. Unspecified fields inherit top-level.
+# =============================================================================
+nodepool:
+  instanceFamily: [m7g, m8g]
+  capacityType: on-demand
+  arch: arm64
+  consolidation: WhenEmpty
+
+  overrides:
+    dev:
+      capacityType: spot
+      consolidation: WhenUnderutilized
+    uat:
+      capacityType: spot
+      consolidation: WhenUnderutilized

@@ -1,0 +1,69 @@
+---
+# =============================================================================
+# Application: product-namespace-uat
+# =============================================================================
+# Synced by the uat sub-instance (argocd-uat on the tooling cluster) to the
+# uat workload cluster. See manages-dev/product-namespace-app.yaml for full
+# context — only env + destination + metadata.namespace differ.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: product-namespace-uat
+  namespace: argocd-uat
+  labels:
+    owner: tdi-architecture
+    environment: uat
+    app.kubernetes.io/name: product-namespace
+    app.kubernetes.io/part-of: ai-platform-internal
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  sources:
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      path: k8s/charts/product-namespace
+      helm:
+        valueFiles:
+          - $values/products.yaml
+        valuesObject:
+          env: uat
+          # UAT Karpenter/EKS node subnet CIDRs — used by the
+          # kubelet-probes NetworkPolicy this chart renders into every
+          # product's namespace (not the whole VPC /22).
+          networkPolicy:
+            nodeCIDRs:
+              - "172.27.149.0/24"
+              - "172.27.150.0/24"
+              - "172.27.151.0/24"
+  destination:
+    # Cluster registered with argocd-uat sub-instance under BTDSO-164058.
+    name: platform-pipeline-eks-cluster-uat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+  ignoreDifferences:
+    # ESO admission webhook injects defaults onto spec.dataFrom[*].extract;
+    # silence resulting drift under ServerSideApply. Applies once
+    # grafanaCloudPrometheusAuth.enabled is flipped on (currently false).
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jqPathExpressions:
+        - .spec.dataFrom[].extract.conversionStrategy
+        - .spec.dataFrom[].extract.decodingStrategy
+        - .spec.dataFrom[].extract.metadataPolicy

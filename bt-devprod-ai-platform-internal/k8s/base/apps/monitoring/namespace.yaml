@@ -1,0 +1,19 @@
+---
+# `monitoring` namespace hosts the grafana/k8s-monitoring (Alloy) +
+# splunk-otel-collector helm releases. Both are installed manually via
+# `helm upgrade --install` from values files in the BTOBS-owned
+# `bto-eks-observability` repo (see docs/observability/install-runbook.md).
+# This namespace exists in GitOps so the ExternalSecrets that feed the
+# helm releases can sync deterministically before the charts come up.
+#
+# Labels:
+#   agents-platform: "true"   marks this as a platform-managed namespace
+#     (matches NetPol selectors used elsewhere in the platform).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    agents-platform: "true"
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal

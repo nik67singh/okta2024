@@ -1,0 +1,135 @@
+---
+# =============================================================================
+# CRONWORKFLOW: ROTATE ARGOCD HELM OCI ECR TOKEN
+# =============================================================================
+# ECR auth tokens are short-lived (12 hours). ArgoCD's helm-oci repository
+# secrets need a fresh token before every expiry, otherwise repo-server can't
+# fetch chart manifests and Application sync fails with `basic credential not
+# found`.
+#
+# This CronWorkflow rotates the token every 6 hours into 4 SM paths (one per
+# ArgoCD instance):
+#   - ai-platform-internal-tooling/argocd/helm-oci-repo       (main argocd)
+#   - ai-platform-internal-tooling/argocd-dev/helm-oci-repo   (dev sub-instance)
+#   - ai-platform-internal-tooling/argocd-uat/helm-oci-repo   (uat sub-instance)
+#   - ai-platform-internal-tooling/argocd-prod/helm-oci-repo  (prod sub-instance)
+#
+# All 4 secrets store the SAME tooling-account ECR token because every ArgoCD
+# instance pulls helm charts from the tooling ECR (414348678967) — see
+# k8s/overlays/tooling/manages-{dev,uat,prod}/services-appset.yaml. This avoids
+# cross-account auth: argo-workflows-sa's IAM role
+# (ai-platform-internal-argo-workflows-tooling) already has
+# `ecr:GetAuthorizationToken` on `*` and `secretsmanager:PutSecretValue` on
+# `ai-platform-internal-tooling/argocd*/helm-oci-repo*`.
+#
+# If we ever switch sub-instances to pull from per-env workload-account ECRs,
+# replace this with the cross-account variant from
+# litellm-infra-external/k8s/base/argo-workflows/cron-rotate-argocd-helm-oci-token.yaml
+# (which uses sts:AssumeRole into platform-pipeline-automation-{nonprod,prod}).
+# That requires SRE to update the trust policy on those roles to permit the
+# ai-platform-internal-* role prefix.
+#
+# Schedule: every 6h. ECR tokens valid 12h, so this gives us a 6h grace window
+# before any token expires.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: rotate-argocd-helm-oci-token
+  namespace: argo-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+    app.kubernetes.io/name: rotate-argocd-helm-oci-token
+    app.kubernetes.io/component: credential-rotation
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  schedules:
+    - "7 */6 * * *"          # every 6h, offset to avoid the :00 herd
+  timezone: "UTC"
+  concurrencyPolicy: "Forbid"
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    activeDeadlineSeconds: 600
+    serviceAccountName: argo-workflows-sa
+    # Schedule on CI nodes (same pattern as sandbox-ttl + pipeline workflows).
+    # Without these, the pod lands only on untainted default nodes — currently
+    # saturated (98% CPU requests) — and hits activeDeadlineSeconds while Pending.
+    tolerations:
+      - key: ci
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: workload-type
+                  operator: In
+                  values:
+                    - ci
+    entrypoint: rotate-token
+    workflowMetadata:
+      labels:
+        app.kubernetes.io/name: credential-rotation
+        app.kubernetes.io/component: argocd-helm-oci-token
+    podMetadata:
+      labels:
+        owner: tdi-devprod
+        environment: tooling
+    templates:
+      - name: rotate-token
+        container:
+          # Image replaced by tooling overlay kustomization via ecr.env ConfigMap.
+          image: REPLACE_ECR_REGISTRY/argo-ci:v1-2
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+
+              AWS_REGION="${AWS_REGION:-us-west-2}"
+              AWS_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+              ECR_URL="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/helm"
+              PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION}")"
+
+              # Single payload reused for all 4 SM paths.
+              SECRET_JSON="$(jq -n \
+                --arg url      "${ECR_URL}" \
+                --arg username "AWS" \
+                --arg password "${PASSWORD}" \
+                '{url:$url, username:$username, password:$password, type:"helm", name:"internal-charts", enableOCI:"true"}')"
+
+              # Main argocd instance + 3 sub-instances all use the same
+              # tooling ECR token, so we PutSecretValue to all 4 paths.
+              for path in argocd argocd-dev argocd-uat argocd-prod; do
+                SECRET_ID="ai-platform-internal-tooling/${path}/helm-oci-repo"
+
+                if ! aws secretsmanager describe-secret \
+                       --secret-id "${SECRET_ID}" \
+                       --region "${AWS_REGION}" >/dev/null 2>&1; then
+                  echo "ERROR: SM secret missing: ${SECRET_ID}"
+                  echo "Create the secret resource via Terraform before running token rotation."
+                  exit 1
+                fi
+
+                aws secretsmanager put-secret-value \
+                  --secret-id "${SECRET_ID}" \
+                  --region "${AWS_REGION}" \
+                  --secret-string "${SECRET_JSON}" >/dev/null
+
+                echo "Rotated: ${SECRET_ID}"
+              done
+
+              echo "All 4 helm-oci secrets rotated successfully."
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

@@ -1,0 +1,3 @@
+id,question,expected_keywords,description
+smoke_01,Hi,,Basic greeting — should get non-empty response
+smoke_02,What is Okta?,,Normal question — guardrail should pass

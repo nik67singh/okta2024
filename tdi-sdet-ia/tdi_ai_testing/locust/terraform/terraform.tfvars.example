@@ -1,0 +1,38 @@
+# Copy this file to terraform.tfvars and fill in real values.
+# terraform.tfvars is gitignored — never commit real IDs.
+
+aws_region   = "us-west-2"
+cluster_name = "tdi-load-test"
+
+# Your existing VPC
+vpc_id = "vpc-XXXXXXXXXXXXXXXXX"
+
+# At least 2 subnets in different AZs for the ALB
+public_subnet_ids = [
+  "subnet-XXXXXXXXXXXXXXXXX",
+  "subnet-YYYYYYYYYYYYYYYYY",
+]
+
+# Subnets for ECS Fargate tasks (can be same as above)
+ecs_subnet_ids = [
+  "subnet-XXXXXXXXXXXXXXXXX",
+  "subnet-YYYYYYYYYYYYYYYYY",
+]
+
+# Restrict Locust web UI to your office/VPN IP — change to ["0.0.0.0/0"] to open to everyone
+allowed_cidr_blocks = ["YOUR_IP/32"]
+
+# Optional native portal execution. One distinct token secret per project,
+# provisioned securely outside Terraform/state using the default
+# aws/secretsmanager key. Empty keeps native controls disabled.
+# portal_secret_arn = "arn:aws:secretsmanager:us-west-2:XXXXXXXXXXXX:secret:tdi-locust-portal-external-cs-XXXXXX"
+# portal_task_security_group_id = "sg-XXXXXXXXXXXXXXXXX" # portal task output, not ALB/axe SG
+# Local deploy-locust.sh equivalents (ARN/SG references only):
+#   TDI_LOCUST_PORTAL_SECRET_ARN=<arn>
+#   LOCUST_PORTAL_TASK_SECURITY_GROUP_ID=<exact portal task SG>
+# CI: LOCUST_PORTAL_SECRET_ARNS JSON map keyed by external_cs/okta_one, and
+# LOCUST_PORTAL_TASK_SECURITY_GROUP_ID in the deploying/calling repository.
+# Never include the control secret in secret_name_locators (read/write cookies).
+# No deployment while a run/reservation/report finalization is active.
+portal_secret_arn             = ""
+portal_task_security_group_id = ""

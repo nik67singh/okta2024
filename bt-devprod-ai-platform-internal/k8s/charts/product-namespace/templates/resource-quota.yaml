@@ -1,0 +1,55 @@
+{{- /*
+ResourceQuota — one per product namespace per env. Caps the namespace's
+consumption so a runaway product can't starve neighbors on the shared
+NodePool. Values come straight from products.yaml's `quotas.<env>` block —
+single source of truth, no duplication.
+
+Skipped for products that don't have a quotas block for the current env
+(e.g. a product on the prod NodePool with no dev quotas block defined yet).
+
+Sync wave -2 (after namespace, before any service deploy).
+*/ -}}
+{{- $env := .Values.env }}
+{{- range $product := .Values.products }}
+{{- $namespace := include "product-namespace.namespace" $product }}
+{{- $quotas := index $product.quotas $env }}
+{{- if $quotas }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ $namespace }}-quota
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "product-namespace.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  hard:
+    {{- with $quotas.requests }}
+    {{- with .cpu }}
+    requests.cpu: {{ . | quote }}
+    {{- end }}
+    {{- with .memory }}
+    requests.memory: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with $quotas.limits }}
+    {{- with .cpu }}
+    limits.cpu: {{ . | quote }}
+    {{- end }}
+    {{- with .memory }}
+    limits.memory: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with $quotas.pods }}
+    pods: {{ . | quote }}
+    {{- end }}
+    {{- with $quotas.persistentvolumeclaims }}
+    persistentvolumeclaims: {{ . | quote }}
+    {{- end }}
+    {{- with $quotas.services }}
+    services: {{ . | quote }}
+    {{- end }}
+{{- end }}
+{{- end }}

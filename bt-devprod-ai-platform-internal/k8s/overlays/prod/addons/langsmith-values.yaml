@@ -1,0 +1,248 @@
+---
+# =============================================================================
+# LANGSMITH HELM VALUES — PROD OVERLAY
+# =============================================================================
+# Patches base k8s/base/addons/langsmith-values.yaml for the prod workload
+# cluster (account 334360387253). Mirrors litellm-infra-external/k8s/overlays/
+# prod/addons/langsmith-values.yaml — same HPA shapes, same PDB constraints,
+# same clickhouse sizing. Numbers identical to the external precedent so
+# the two LangSmith deployments scale + survive node rotation the same way.
+#
+# When this overlay first goes live (prod cluster delivery, BTI-1545):
+#   - Internal trace volume will start near zero. HPA floors at minReplicas
+#     keep idle cost predictable; max bounds let the deployment absorb a
+#     burst (e.g. a load test or unusual day) without operator intervention.
+#   - clickhouse sizing matches external prod (8 cpu / 32Gi limit, 100Gi
+#     persistent volume) — overprovisioned for early traffic, but the right
+#     ceiling for trace storage growth and the cost of resizing a StatefulSet
+#     later is much higher than carrying the headroom from day 1.
+# =============================================================================
+
+config:
+  hostname: https://langsmith.atko.ai
+  blobStorage:
+    bucketName: ai-platform-internal-langchain-artifacts-prod-334360387253
+    kmsKeyArn: arn:aws:kms:us-west-2:334360387253:key/371238a7-02e9-4c07-ac2b-84086e8bae00
+  # ttl.enabled: trim old traces on a schedule (matches external prod).
+  ttl:
+    enabled: true
+
+podLabels:
+  environment: prod
+
+backend:
+  backfillCheck:
+    labels:
+      environment: prod
+  deployment:
+    labels:
+      environment: prod
+    replicas: 8
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 32
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+frontend:
+  service:
+    # ClusterIP — external access is via Istio VirtualService. Private-only
+    # cluster has no kubernetes.io/role/elb subnets; LoadBalancer would
+    # create a classic ELB that bypasses Istio auth/mTLS policies. Mirrors
+    # external prod.
+    type: ClusterIP
+  deployment:
+    labels:
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+queue:
+  deployment:
+    labels:
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+ingestQueue:
+  deployment:
+    labels:
+      environment: prod
+    replicas: 3
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+hostBackend:
+  deployment:
+    labels:
+      environment: prod
+    replicas: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1000Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+platformBackend:
+  deployment:
+    labels:
+      environment: prod
+    replicas: 3
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 2Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 20
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+aceBackend:
+  deployment:
+    labels:
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1000Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+playground:
+  deployment:
+    labels:
+      environment: prod
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 8Gi
+  autoscaling:
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: null
+    maxUnavailable: 1
+
+clickhouse:
+  statefulSet:
+    labels:
+      environment: prod
+    resources:
+      requests:
+        cpu: 3500m
+        memory: 12Gi
+      limits:
+        cpu: 8000m
+        memory: 32Gi
+    persistence:
+      # Target 400Gi — pre-go-live headroom for heavy prod tracing (uat/dev
+      # are 200Gi). Patch live PVC after sync; VCT drift masked by
+      # ignoreDifferences on langsmith-clickhouse.
+      size: 400Gi
+    volumes:
+      - name: background-config
+        configMap:
+          name: langsmith-clickhouse-background-config
+      - name: system-log-config
+        configMap:
+          name: langsmith-clickhouse-system-log-config
+    volumeMounts:
+      - name: background-config
+        mountPath: /etc/clickhouse-server/config.d/background-pools.xml
+        subPath: background-pools.xml
+      - name: system-log-config
+        mountPath: /etc/clickhouse-server/config.d/system-log-retention.xml
+        subPath: system-log-retention.xml

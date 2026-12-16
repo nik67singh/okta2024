@@ -1,0 +1,159 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: searxng
+  namespace: litellm
+  labels:
+    # 1.1: Asset Management - Required metadata tags
+    owner: tdi-architecture
+    app.kubernetes.io/name: searxng
+    app.kubernetes.io/component: search-engine
+    app.kubernetes.io/version: 2026.8.22-9fea41204
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: searxng
+      app.kubernetes.io/component: search-engine
+  template:
+    metadata:
+      labels:
+        # 1.1: Asset Management tags
+        owner: tdi-architecture
+        app.kubernetes.io/name: searxng
+        app.kubernetes.io/component: search-engine
+        app.kubernetes.io/version: 2026.8.22-9fea41204
+    spec:
+      serviceAccountName: searxng-sa
+      # Disable Kubernetes auto-injected service env vars (the
+      # `<SERVICE>_PORT=tcp://<clusterIP>:<port>` form). The 2026.5.17
+      # searxng image uses granian, which reads PORT from env: when
+      # Kubernetes injects e.g. SEARXNG_PORT=tcp://10.98.155.183:8080
+      # alongside the in-pod PORT, granian errors with
+      # `Invalid value for '--port': 'tcp://...:8080' is not a valid integer.`
+      # and the container crashloops. Disabling service links keeps
+      # the explicit PORT=8080 we set below as the only candidate.
+      enableServiceLinks: false
+      # Security: Run containers as non-root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 977  # searxng user
+        runAsGroup: 977
+        fsGroup: 977
+        seccompProfile:
+          type: RuntimeDefault
+      # High availability: Spread pods across nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values: [searxng]
+                topologyKey: kubernetes.io/hostname
+      # 6.2: Use approved node images (Bottlerocket)
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      # NOTE on accepted cosmetic startup warnings:
+      #   - "update-ca-certificates: ... Permission denied" — image bundle
+      #     is correct at build time; the runtime refresh fails because
+      #     /etc/ssl/certs is root-owned. Benign until upstream CAs rotate.
+      #   - "/etc/searxng/settings.yml is not owned by searxng:searxng" —
+      #     ConfigMap subPath mounts are always root-owned.
+      #   - "/var/cache/searxng directory is not owned by searxng:searxng" —
+      #     emptyDir root dirs are root-owned despite fsGroup.
+      # An init container that chowns these volumes (run as UID 0 with
+      # CAP_CHOWN only) was attempted but blocked by Kyverno
+      # `restrict-image-registries`: the policy's `anyPattern` requires ALL
+      # initContainers to match a single registry pattern, but Istio's
+      # sidecar injection adds istio-init + istio-proxy from
+      # docker.io/istio/* alongside any user init container, which then
+      # never matches a single pattern. Re-add this init container after
+      # the policy is updated to handle mixed-registry init container sets.
+      containers:
+        - name: searxng
+          # 6.3: Image from approved ECR registry with version-specific tag
+          image: REPLACE_ECR_REGISTRY/searxng:2026.8.22-9fea41204
+          imagePullPolicy: IfNotPresent
+          # Security: Container-level security context
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 977
+            runAsGroup: 977
+            readOnlyRootFilesystem: false  # SearXNG needs to write cache
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # Base URL for SearXNG
+            - name: SEARXNG_BASE_URL
+              value: http://searxng.litellm.svc.cluster.local:8080/
+            # Instance name
+            - name: SEARXNG_INSTANCE_NAME
+              value: LiteLLM Search
+            # Secret key from Secrets Manager
+            - name: SEARXNG_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: searxng-secrets
+                  key: SEARXNG_SECRET_KEY
+          # Resource limits (lightweight search engine)
+          resources:
+            requests:
+              cpu: 500m
+              memory: 768Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          # Health checks
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Mount configuration
+          volumeMounts:
+            - name: config
+              mountPath: /etc/searxng/settings.yml
+              subPath: settings.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/searxng/limiter.toml
+              subPath: limiter.toml
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/searxng
+      volumes:
+        # SearXNG configuration
+        - name: config
+          configMap:
+            name: searxng-config
+        # Cache directory
+        - name: cache
+          emptyDir:
+            sizeLimit: 1Gi

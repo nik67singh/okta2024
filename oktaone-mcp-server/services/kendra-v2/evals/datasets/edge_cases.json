@@ -1,0 +1,48 @@
+[
+  {
+    "id": "source_not_found",
+    "description": "source_name not registered in RDS — pipeline must return an error dict, no exception",
+    "source_name": "nonexistent-source-xyz-eval",
+    "query": "What is the password policy?",
+    "usr_email": "test-eval@company.com",
+    "expected": {
+      "has_error_key": true,
+      "result_is_empty": true
+    }
+  },
+  {
+    "id": "query_truncation",
+    "description": "Query string > 999 characters — must be truncated gracefully, no error",
+    "source_name": "okta-policies",
+    "query": "LONG_QUERY_PLACEHOLDER",
+    "usr_email": "test-eval@company.com",
+    "long_query": true,
+    "long_query_length": 1200,
+    "expected": {
+      "no_exception": true
+    }
+  },
+  {
+    "id": "empty_result",
+    "description": "Query with zero matching documents — returns empty result list and confidence_score: 0.0",
+    "source_name": "okta-policies",
+    "query": "zzzzzzzzzz_no_documents_match_this_eval_sentinel_xyzabc",
+    "usr_email": "test-eval@company.com",
+    "expected": {
+      "result_is_empty": true,
+      "confidence_score_is_zero": true
+    }
+  },
+  {
+    "id": "concurrency",
+    "description": "Same query submitted 3x concurrently — all 3 must resolve correctly (semaphore + cache)",
+    "source_name": "okta-policies",
+    "query": "How do I enable SSO for an application?",
+    "usr_email": "test-eval@company.com",
+    "concurrency": 3,
+    "expected": {
+      "all_succeed": true,
+      "no_exception": true
+    }
+  }
+]

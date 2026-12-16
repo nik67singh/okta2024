@@ -1,0 +1,77 @@
+---
+# =============================================================================
+# Application: appset-plugin
+# =============================================================================
+# Installs the appset-plugin service on the tooling cluster — the FastAPI
+# Plugin generator that the products-services-{dev,uat} ApplicationSets
+# call to fan out per-service Applications. See appset-plugin/README.md
+# for full context.
+#
+# Source: kustomize overlay at k8s/overlays/tooling/appset-plugin/
+# (which patches the base manifests' image registry to the internal
+# tooling ECR).
+#
+# Destination: in-cluster (tooling). The plugin runs alongside the argocd
+# sub-instances on the same tooling cluster — they reach it via in-cluster
+# Service DNS at appset-plugin.appset-plugin.svc.cluster.local:8080.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: appset-plugin
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Sync wave 0: must exist before products-services-{dev,uat} AppSets
+    # (sync wave 4) try to call the plugin. Waves -3 / -2 in this Application
+    # are reserved for namespace-and-quota bootstrap.
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: appset-plugin
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  # main argocd's project; would tighten to a dedicated `ai-platform-tooling`
+  # AppProject once that's authored. Sub-instance Apps use ai-platform-internal
+  # within their own sub-instance namespaces.
+  project: default
+
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/tooling/appset-plugin
+
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: appset-plugin
+
+  # The `products-ci-refs` ConfigMap's `data` field is mutated at runtime
+  # by the deploy pipeline's `update-ci-ref` step (one key per
+  # <env>:<product> pin). Without this ignoreDifferences entry plus
+  # RespectIgnoreDifferences, ArgoCD would self-heal the data back to {}
+  # on every reconcile — wiping every UAT/prod pin instantly. The
+  # ConfigMap's `metadata` and identity fields stay git-managed; only
+  # `.data` is owned at runtime by the pipeline.
+  ignoreDifferences:
+    - group: ""
+      kind: ConfigMap
+      name: products-ci-refs
+      namespace: appset-plugin
+      jqPathExpressions:
+        - .data
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false                # base manifests own the namespace
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

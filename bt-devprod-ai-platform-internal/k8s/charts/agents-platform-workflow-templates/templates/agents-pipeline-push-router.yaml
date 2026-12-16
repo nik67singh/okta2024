@@ -1,0 +1,419 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: agents-pipeline-push-router
+# =============================================================================
+# Lightweight PUSH dispatch router for GitHub repos shared by multiple products
+# (e.g. okta-one + okta-one-studio on atko-bt/okta-one). Triggered by the
+# repo-scoped `<rootSlug>-push` Sensor (e.g. okta-one-push) — NOT by per-product
+# push sensors (those only render for standalone / multi-repo products now).
+#
+# Why this exists (zero-caveat product routing):
+#   GitHub push webhooks carry per-commit file lists (body.commits[]) and the
+#   tip commit's files (body.head_commit). NEITHER equals the push's NET change
+#   across all merge strategies:
+#     - squash / merge-commit: head_commit == net change (works)
+#     - rebase-merge of a multi-commit PR: head_commit is only the LAST replayed
+#       commit, so a root-tree change in an earlier commit is invisible → a
+#       head_commit filter would SKIP that product's deploy.
+#   The authoritative net change is `git diff before..after`. This router gets
+#   it WITHOUT cloning via the GitHub Compare API (before...after), then submits
+#   only the product(s) whose tree actually changed. Mirrors agents-pipeline-pr-
+#   router (which solves the same problem for PRs via the Pulls Files API).
+#
+# What it does:
+#   1. Branch ref → GitHub Compare API before...after → net changed files →
+#                 same product-touched predicate as the PR router → env=dev.
+#   2. Tag ref  → route by tagPrefix (studio-v* → studio, v* → okta-one), env
+#                 from -rc suffix (uat) vs plain (prod). No compare call.
+#
+# NOTE on current wiring: the shared-repo Sensor (<rootSlug>-branch-push in
+# sensor-push.yaml) dispatches ONLY primary-branch (dev) pushes here. TAG pushes
+# are matched + deployed directly by the per-product <slug>-push Sensors, so they
+# do NOT reach this router. The tag-mode branch below is therefore defensive /
+# future-proofing (e.g. if a tag dependency is ever pointed at this router) and
+# keeps the router correct for any ref it might receive — it is not on the live
+# uat/prod tag path today.
+#   3. Submit zero or more agents-pipeline-deploy child Workflows (one per
+#      touched product) — fire-and-forget; children own build/deploy/status.
+#
+# Fail-open: zero-SHA `before` (branch creation), Compare API 404/422/5xx /
+# diff-too-large, or curl failure after retries → submit ALL branch-matched
+# products rather than skip one. The child's setup step re-computes the net
+# diff (`git diff before..after`) and gates the build, so an over-fire is a
+# clean no-op, never a wrong deploy.
+#
+# Does NOT clone, set commit status, or post commit comments.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: agents-pipeline-push-router
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+
+  arguments:
+    parameters:
+      - name: event-type
+      - name: repo
+      - name: repo-url
+      - name: products-json
+      - name: revision           # body.after  (tip SHA after the push)
+      - name: branch             # body.ref    (refs/heads/<b> | refs/tags/<t>)
+      - name: before-revision    # body.before (parent SHA before the push)
+        value: ""
+      - name: actor
+        value: ""
+      - name: commit-timestamp   # head_commit timestamp → epoch (threaded to child annotation)
+        value: ""
+
+  entrypoint: main
+  activeDeadlineSeconds: 600
+  parallelism: 5
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  templates:
+    - name: main
+      dag:
+        tasks:
+          - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"contents":"read"}'
+
+          - name: detect-products-touched
+            depends: generate-github-token.Succeeded
+            template: detect-products-touched
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}'
+
+          - name: submit-product-cd
+            depends: detect-products-touched.Succeeded
+            template: submit-product-cd
+            arguments:
+              parameters:
+                - name: product-slug
+                  value: '{{ `{{item.slug}}` }}'
+                - name: product-repo
+                  value: '{{ `{{item.repo}}` }}'
+                - name: ci-path
+                  value: '{{ `{{item.ciPath}}` }}'
+                - name: slack-webhook-slug
+                  value: '{{ `{{item.slackWebhookSlug}}` }}'
+                - name: env
+                  value: '{{ `{{item.env}}` }}'
+            withParam: '{{ `{{tasks.detect-products-touched.outputs.parameters.products-to-run}}` }}'
+
+    # =========================================================================
+    # Decide which products to deploy. Tag refs route by tagPrefix; branch refs
+    # route by the authoritative net diff (Compare API before...after). Emits
+    # /tmp/products-to-run.json — each element carries the child-submit fields
+    # (slug, repo, ciPath, siblingPaths, slackWebhookSlug) plus a computed `env`.
+    # An empty array means "no product's tree changed" → submit nothing (correct
+    # no-op, not a skip).
+    # =========================================================================
+    - name: detect-products-touched
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: github-token
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            REF="{{ `{{workflow.parameters.branch}}` }}"
+            BEFORE="{{ `{{workflow.parameters.before-revision}}` }}"
+            AFTER="{{ `{{workflow.parameters.revision}}` }}"
+            PRODUCTS_JSON='{{ `{{workflow.parameters.products-json}}` }}'
+            IGNORE_PATHS='{{ .Values.deployIgnorePaths | toJson }}'
+
+            CHANGED=""
+            FAIL_OPEN=0
+            HEADERS=$(mktemp)
+            BODY=$(mktemp)
+            cleanup() { rm -f "$HEADERS" "$BODY"; }
+            trap cleanup EXIT
+
+            is_zero_sha() { [[ -z "$1" || "$1" =~ ^0+$ ]]; }
+
+            if [[ "$REF" == refs/tags/* ]]; then
+              echo "Tag ref ($REF) — routing by tagPrefix; skipping compare API."
+            elif is_zero_sha "$BEFORE"; then
+              echo "WARNING: before-revision empty/zero (branch creation or unknown base) — fail-open to all branch-matched products."
+              FAIL_OPEN=1
+            else
+              # GitHub Compare API: net diff between before...after. This is the
+              # authoritative, merge-strategy-independent change set — equivalent
+              # to `git diff before..after` without a clone. Paginated like the PR
+              # router's Pulls Files call.
+              PAGE=1
+              PER_PAGE=100
+              fetch_compare_page() {
+                local url="$1"
+                local attempt max_attempts=4
+                local http_code curl_rc
+                for attempt in $(seq 1 "$max_attempts"); do
+                  echo "fetch (attempt ${attempt}/${max_attempts}): ${url}" >&2
+                  set +e
+                  http_code=$(curl -sS --max-time 120 --connect-timeout 15 \
+                    -o "$BODY" -D "$HEADERS" -w "%{http_code}" \
+                    -H "Authorization: token ${TOKEN}" \
+                    -H "Accept: application/vnd.github+json" \
+                    "$url")
+                  curl_rc=$?
+                  set -e
+                  if [ "$curl_rc" -eq 0 ]; then
+                    printf '%s' "$http_code"
+                    return 0
+                  fi
+                  echo "WARNING: curl failed (exit ${curl_rc}) on attempt ${attempt}/${max_attempts}" >&2
+                  if [ "$attempt" -lt "$max_attempts" ]; then
+                    sleep $((attempt * 5))
+                  fi
+                done
+                printf 'curl-failed:%s' "$curl_rc"
+                return 1
+              }
+
+              while true; do
+                URL="https://api.github.com/repos/${REPO}/compare/${BEFORE}...${AFTER}?per_page=${PER_PAGE}&page=${PAGE}"
+
+                if ! FETCH_RESULT=$(fetch_compare_page "$URL"); then
+                  if [[ "$FETCH_RESULT" != curl-failed:* ]]; then
+                    FETCH_RESULT="curl-failed:28"
+                  fi
+                fi
+                if [[ "$FETCH_RESULT" == curl-failed:* ]]; then
+                  CURL_RC="${FETCH_RESULT#curl-failed:}"
+                  echo "WARNING: GitHub compare unavailable after retries (curl exit ${CURL_RC}) — fail-open to all products"
+                  FAIL_OPEN=1
+                  break
+                fi
+                HTTP_CODE="$FETCH_RESULT"
+
+                if [ "$HTTP_CODE" = "404" ] || [ "$HTTP_CODE" = "422" ]; then
+                  MSG=$(jq -r '.message // empty' "$BODY" 2>/dev/null || true)
+                  echo "WARNING: compare unavailable (HTTP ${HTTP_CODE}: ${MSG}) — fail-open to all products"
+                  FAIL_OPEN=1
+                  break
+                fi
+                if [ "$HTTP_CODE" != "200" ]; then
+                  MSG=$(jq -r '.message // empty' "$BODY" 2>/dev/null || echo "HTTP ${HTTP_CODE}")
+                  if [[ "$HTTP_CODE" =~ ^5 ]]; then
+                    echo "WARNING: GitHub compare unavailable (HTTP ${HTTP_CODE}: ${MSG}) — fail-open to all products"
+                    FAIL_OPEN=1
+                    break
+                  fi
+                  echo "ERROR: GitHub compare failed: ${MSG}"
+                  cat "$BODY" >&2 || true
+                  exit 1
+                fi
+
+                # Compare returns a JSON object with a `.files` array (NOT a bare
+                # array like Pulls Files). A `.message` without `.files` is an error.
+                if jq -e '.message' "$BODY" >/dev/null 2>&1 && ! jq -e 'has("files")' "$BODY" >/dev/null 2>&1; then
+                  MSG=$(jq -r '.message' "$BODY")
+                  if echo "$MSG" | grep -qiE 'too_large|maximum number of files|diff exceeded|too large'; then
+                    echo "WARNING: ${MSG} — fail-open to all products"
+                    FAIL_OPEN=1
+                    break
+                  fi
+                  echo "ERROR: GitHub compare failed: ${MSG}"
+                  exit 1
+                fi
+
+                PAGE_FILES=$(jq -r '.files[]?.filename // empty' "$BODY")
+                COUNT=$(printf '%s\n' "$PAGE_FILES" | grep -c . || true)
+                echo "page ${PAGE}: ${COUNT} files"
+                if [ -n "$PAGE_FILES" ]; then
+                  CHANGED="${CHANGED}${PAGE_FILES}"$'\n'
+                fi
+
+                if ! grep -qiE 'rel="next"|rel=next' "$HEADERS"; then
+                  break
+                fi
+
+                PAGE=$((PAGE + 1))
+                # GitHub caps compare file lists at 3000 (100/page × 30 pages).
+                if [ "$PAGE" -gt 30 ]; then
+                  echo "WARNING: hit 3000-file pagination cap — fail-open to all products"
+                  FAIL_OPEN=1
+                  break
+                fi
+              done
+            fi
+
+            echo "changed files (fail_open=${FAIL_OPEN}):"
+            printf '%s\n' "$CHANGED"
+
+            python3 - "$REF" "$CHANGED" "$PRODUCTS_JSON" "$FAIL_OPEN" "$IGNORE_PATHS" << 'PYEOF'
+            import json, re, sys
+
+            ref, changed_str, products_json, fail_open_str = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+            ignore_prefixes = json.loads(sys.argv[5]) if len(sys.argv) > 5 else []
+            fail_open = fail_open_str == "1"
+            changed_files = {ln for ln in changed_str.strip().splitlines() if ln.strip()}
+            # Drop deploy-ignored paths (e.g. AppConfig flag config, DPE-448) so a
+            # flag-only change never triggers a product code build/deploy.
+            changed_files = {f for f in changed_files if not any(f.startswith(p) for p in ignore_prefixes)}
+            products = json.loads(products_json)
+
+            def product_touched(product):
+                # Identical predicate to agents-pipeline-pr-router.detect-products-touched:
+                #   sub-product (ciPath set) → any changed file under ciPath/
+                #   root product (siblingPaths set) → any changed file NOT under a sibling tree
+                #   neither → repo not shared (always touched)
+                ci_path = (product.get("ciPath") or "").rstrip("/")
+                sibling_paths = [
+                    s.rstrip("/")
+                    for s in (product.get("siblingPaths") or "").split(",")
+                    if s.strip()
+                ]
+                if not changed_files:
+                    return False
+                if ci_path:
+                    return any(p.startswith(ci_path + "/") for p in changed_files)
+                if sibling_paths:
+                    sibling_prefixes = [sp + "/" for sp in sibling_paths]
+                    return any(
+                        not any(p.startswith(sp) for sp in sibling_prefixes)
+                        for p in changed_files
+                    )
+                return True
+
+            to_run = []
+            if ref.startswith("refs/tags/"):
+                # Tag mode: route by per-product tagPrefix. Patterns are mutually
+                # exclusive (root `v*` does not match `studio-v*`). env from -rc.
+                for p in products:
+                    prefix = re.escape(p.get("tagPrefix") or "")
+                    if re.match(r"^refs/tags/%sv[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$" % prefix, ref):
+                        to_run.append({**p, "env": "uat"})
+                    elif re.match(r"^refs/tags/%sv[0-9]+\.[0-9]+\.[0-9]+$" % prefix, ref):
+                        to_run.append({**p, "env": "prod"})
+                print("tag mode: %s -> %s" % (ref, [p["slug"] for p in to_run]))
+            else:
+                # Branch mode: candidates are products whose primaryBranch matches
+                # the pushed ref; env is dev. Net-diff narrows to touched products.
+                candidates = [
+                    p for p in products
+                    if ref == "refs/heads/%s" % (p.get("primaryBranch") or "main")
+                ]
+                if fail_open:
+                    to_run = [{**p, "env": "dev"} for p in candidates]
+                    print("WARNING: fail-open — submitting all branch-matched products")
+                else:
+                    to_run = [{**p, "env": "dev"} for p in candidates if product_touched(p)]
+                print("branch mode: %s -> %s" % (ref, [p["slug"] for p in to_run]))
+
+            with open("/tmp/products-to-run.json", "w") as f:
+                json.dump(to_run, f)
+            PYEOF
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+      outputs:
+        parameters:
+          - name: products-to-run
+            valueFrom:
+              path: /tmp/products-to-run.json
+
+    # =========================================================================
+    # Submit one agents-pipeline-deploy child Workflow for a touched product.
+    # Parameter set + order mirror the per-product push Sensor's inline manifest
+    # (sensor-push.yaml). generateName is env-suffixed for UI parity with the
+    # mutex name `<product>-cd-<env>`. commit-timestamp annotation is threaded
+    # from the router workflow param (kube-state-metrics consumes it).
+    # =========================================================================
+    - name: submit-product-cd
+      inputs:
+        parameters:
+          - name: product-slug
+          - name: product-repo
+          - name: ci-path
+          - name: slack-webhook-slug
+          - name: env
+      resource:
+        action: create
+        manifest: |
+          apiVersion: argoproj.io/v1alpha1
+          kind: Workflow
+          metadata:
+            generateName: {{ `{{inputs.parameters.product-slug}}` }}-cd-{{ `{{inputs.parameters.env}}` }}-
+            namespace: argo-workflows
+            labels:
+              workflows.argoproj.io/cluster-workflow-template: agents-pipeline-deploy
+              product: {{ `{{inputs.parameters.product-slug}}` }}
+              repository: {{ `{{inputs.parameters.product-slug}}` }}
+              trigger: push
+              environment: {{ `{{inputs.parameters.env}}` }}
+              dispatched-by: push-router
+            annotations:
+              commit-timestamp: {{ `{{workflow.parameters.commit-timestamp}}` | quote }}
+          spec:
+            entrypoint: main
+            serviceAccountName: argo-workflows-sa
+            workflowTemplateRef:
+              name: agents-pipeline-deploy
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: event-type
+                  value: push
+                - name: pr-number
+                  value: ""
+                - name: revision
+                  value: {{ `{{workflow.parameters.revision}}` | quote }}
+                - name: branch
+                  value: {{ `{{workflow.parameters.branch}}` | quote }}
+                - name: repo-url
+                  value: {{ `{{workflow.parameters.repo-url}}` | quote }}
+                - name: before-revision
+                  value: {{ `{{workflow.parameters.before-revision}}` | quote }}
+                - name: actor
+                  value: {{ `{{workflow.parameters.actor}}` | quote }}
+                - name: product
+                  value: {{ `{{inputs.parameters.product-slug}}` | quote }}
+                - name: repo
+                  value: {{ `{{inputs.parameters.product-repo}}` | quote }}
+                - name: ci-path
+                  value: {{ `{{inputs.parameters.ci-path}}` | quote }}
+                - name: env
+                  value: {{ `{{inputs.parameters.env}}` | quote }}
+                - name: slack-webhook-slug
+                  value: {{ `{{inputs.parameters.slack-webhook-slug}}` | quote }}

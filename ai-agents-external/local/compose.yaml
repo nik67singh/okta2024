@@ -1,0 +1,225 @@
+# Reserved container ports:
+# - frontend: 8000
+# - api: 8001
+# - backend: 8002
+# - IdGW: 8003
+# - MCP and Tools: 8004+
+services:
+  frontend:
+    image: ai-agents-external-frontend:local
+    pull_policy: build
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        backendEndpoint: "http://localhost:8081"
+        useSSE: "true"
+    ports:
+      - "8080:8000"
+
+
+  api:
+    image: ai-agents-external-api:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+      target: runtime
+    ports:
+      - "8081:8001"
+    environment:
+      - AUTH_AUDIENCE=https://langgraph-agent.example.com/
+      - AUTH_REDIRECT_URL=http://localhost:8081/v1/auth/start/callback
+      - CONNECTED_ACCOUNT_REDIRECT_URL=http://localhost:8081/v1/auth/connected-accounts/connect
+      - AWS_REGION=us-west-2
+      - AGENT_GRAPH_ID=cs_agent_external  # see backend/langgraph.json
+      - AGENT_SERVER_URL=http://backend:8002
+      - IDGW_SERVER_URL=http://idgw:8003
+      - CACHE_URI=valkey://valkey:6379
+      - ANON_RATE=0.0006,50
+      - SESSION_COOKIE_NAME=session-id
+      - SUPPORT_SITE_URL=https://support.clouditude.com/help
+    env_file:
+      - path: aws.env  # run 'make local-ada' from the project root to generate this with your AWS creds
+        required: false
+      - path: api.env  # lower precedence than environment block, keep your secrets there
+        required: false
+    depends_on:
+      - valkey
+      - backend
+
+
+  backend:
+    # see: https://docs.langchain.com/langsmith/agent-server-scale
+    image: ai-agents-external-backend:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: local
+    ports:
+      - "8082:8002"
+    environment:
+      - AWS_REGION=us-west-2
+      - APP_BUCKET=ai-agents-external-dev-us-west-2-334602727034
+      - SYS_LLM=bedrock_converse:us.anthropic.claude-sonnet-4-6
+#      - CHAT_LLM=openai:gpt-5.4
+#      - INTENT_LLM=openai:gpt-5.4
+#      - CHAT_LLM=openai:gpt-5.4-mini-2026-03-17
+#      - INTENT_LLM=openai:gpt-5.4-mini-2026-03-17
+#      - CHAT_LLM=bedrock_converse:us.anthropic.claude-haiku-4-5-20251001-v1:0
+#      - INTENT_LLM=bedrock_converse:us.anthropic.claude-haiku-4-5-20251001-v1:0
+      - CHAT_LLM=bedrock_converse:us.anthropic.claude-sonnet-4-6
+      - INTENT_LLM=bedrock_converse:us.anthropic.claude-sonnet-4-6
+      - EMBEDDING_MODEL=all-MiniLM-L6-v2
+      - SPACY_MODEL=en_core_web_md-3.8.0
+      - BEDROCK_GUARDRAIL_ID=u4akamwnoj14
+      - BEDROCK_GUARDRAIL_VERSION=DRAFT
+      - PII_RECOGNIZER_SCORE=1.0
+      - PII_ALLOW_LIST=Okta,Okta Group Directory,Okta Identity Engine,Workforce Identity Cloud,Admin Console,System Log,Active Directory,Universal Directory,Single Sign-On,Multi-Factor Authentication,Customer Identity Cloud,Auth0,Okta Access Gateway,SAML
+      #- LOG_LEVEL=DEBUG
+      - PROMPT_STORAGE=file
+      - SNIPPET_STORAGE=file
+      - N_JOBS_PER_WORKER=4
+      - LANGGRAPH_POSTGRES_POOL_MAX_SIZE=4
+      - DB_SCHEMA=cs_external
+      - POSTGRES_URI=postgresql://postgres:p%40ssword@db:5432/postgres
+      - REDIS_URI=redis://valkey:6379  # can't rely on this ENV var as LG will overwrite it and create a side effect
+      - CACHE_URI=valkey://valkey:6379
+      - KB_THRESHOLD=0.7
+      - KB_EXPANSION_ENABLED=true
+      - INTENT_THRESHOLD=0.9
+      - MCP_URL=http://mcp:8004/mcp
+    env_file:
+      - path: aws.env  # run 'make local-ada' from the project root to generate this with your AWS creds
+        required: false
+      - path: backend.env
+        required: false
+    depends_on:
+      - valkey
+      - alembic
+      - mcp
+
+
+  idgw:
+    image: ai-agents-external-idgw:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: idgw/Dockerfile
+      target: runtime
+    ports:
+      - "8083:8003"
+    env_file:
+      - path: aws.env
+        required: false
+      - path: idgw.env
+        required: false
+    environment:
+      - AGENT_CLIENT_SECRET_NAME=ai-agents-external/idgw-agent-client-secret-dev
+#      - APP_CONFIG_SECRET_NAME=ai-agents-external-dev/app-config
+      - AUTH_AUDIENCE=https://langgraph-agent.example.com/
+      - AUTH_COOKIE_NAME=state
+      - AUTH_DOMAIN=experience.clouditude.com
+      - AWS_REGION=us-west-2
+      - AWS_DEFAULT_REGION=us-west-2
+      - CACHE_URI=valkey://valkey:6379
+      - CLIENT_SECRET_NAME=ai-agents-external/idgw-auth-credentials-dev
+      - CONNECTED_ACCOUNTS_REDIRECT_URL=http://localhost:8081/v1/auth/connected-accounts/connect/continue
+      - COOKIE_SECRET_NAME=ai-agents-external/idgw-cookie-secret-dev
+      - CTE_GRANT_TYPE=urn:ietf:params:oauth:grant-type:token-exchange
+      - CTE_SCOPE=tool:salesforce
+      - CTE_SUBJECT_TOKEN_TYPE=urn:langgraph:agent
+      - LOG_LEVEL=DEBUG
+      - MCP_AUDIENCE=https://mcp-tools.example.com/
+      - MOCK_MODE=false
+      - MRRT_SCOPE=openid offline_access create:me:connected_accounts read:me:connected_accounts delete:me:connected_accounts
+      - MYACCOUNT_AUDIENCE=https://experience.clouditude.com/me/
+      - SESSION_COOKIE_NAME=session-id
+      - SF_CONNECTION_NAME=support-okta-com
+      - AUTH_COOKIE_MAX_AGE=360
+      - SESSION_COOKIE_MAX_AGE=900
+    depends_on:
+      - valkey
+
+
+  mcp:
+    image: ai-agents-external-mcp:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: mcp/Dockerfile
+      target: runtime
+    ports:
+      - "8084:8004"
+    environment:
+      - MCP_MODE=unified
+      - MOCK_MODE=true
+      # KB config
+      - KNOWLEDGE_BASE_ID=W40OXCTYDW
+      #- KNOWLEDGE_BASE_ID=HPUFPZJIAR
+      #- KNOWLEDGE_BASE_ID=ATYF7FNKOR
+      - RERANK_ENABLED=false
+      # SF config
+      - SF_INSTANCE_URL=https://mock.salesforce.com
+#      - SF_INSTANCE_URL=https://okta--sit.sandbox.my.salesforce.com
+      - SF_ACCESS_TOKEN=mock-token
+      - SF_READ_ONLY=true
+      - IDGW_SERVER_URL=http://idgw:8003
+      - SF_CONNECTION_NAME=salesforce-sandbox
+      # Transport
+      - AWS_REGION=us-west-2
+      - MCP_TRANSPORT=streamable-http
+      - MCP_HTTP_HOST=0.0.0.0
+      - MCP_HTTP_PORT=8004
+      - MCP_HTTP_PATH=/mcp
+      - MCP_ALLOWED_HOSTS=mcp:*
+      - CACHE_URI=valkey://valkey:6379
+      - LOG_LEVEL=INFO
+    depends_on:
+      - valkey
+      - idgw
+    env_file:
+      - path: aws.env  # run 'make local-ada' from the project root to generate this with your AWS creds
+        required: false
+      - path: mcp.env
+        required: false
+
+
+  db:
+    image: pgvector/pgvector:pg17-trixie
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: p@ssword
+      POSTGRES_DB: postgres
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+      #- ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+
+  alembic:
+    image: ai-agents-external-alembic:local
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: db/Dockerfile
+    environment:
+      - DATABASE_URL=postgresql://postgres:p%40ssword@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+
+
+  valkey:
+    image: valkey/valkey:latest
+    container_name: valkey
+    ports:
+      - "6379:6379"

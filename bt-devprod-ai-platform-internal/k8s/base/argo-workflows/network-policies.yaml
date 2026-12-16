@@ -1,0 +1,206 @@
+---
+# =============================================================================
+# NetworkPolicy — argo-workflows namespace
+# =============================================================================
+# Default deny + targeted allows. Required by the cluster's Kyverno
+# require-network-policy admission policy (every namespace must have at least
+# one NetworkPolicy before pods can be created).
+#
+# Mirrors the external platform's argo-workflows network policies. Aurora
+# (workflow archive DB) and EFS (workspace) policies are deferred — both
+# come with TICKET-07 / future infra additions.
+# =============================================================================
+
+# 1. Default deny all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# 2. Allow intra-namespace traffic (controller ↔ server ↔ executor pods).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-workflows
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-workflows
+
+---
+# 3. Allow ingress from Istio IngressGateway (Argo Workflows UI when fronted
+#    by the mesh; harmless until ingress lands).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-istio
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+
+---
+# 4. Allow ingress from argo-events (Sensors submit Workflows via argo-server :2746).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-argo-events
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-events
+      ports:
+        - port: 2746
+          protocol: TCP
+
+---
+# 5. Allow ingress from monitoring (Grafana Cloud agent scrapes /metrics).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-monitoring
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+
+---
+# 6. Allow ingress from node CIDR for kubelet liveness/readiness probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet-probes
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+
+---
+# 7. Egress: DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# 8. Egress: Kubernetes API (executor pods watch/patch Workflow resources;
+#    pipeline kubectl steps target dev/uat clusters).
+#    172.27.0.0/16 = node/endpoint CIDR; 10.96.0.0/12 = service CIDR.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-k8s-api
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+        - ipBlock:
+            cidr: 10.96.0.0/12
+      ports:
+        - port: 443
+          protocol: TCP
+
+---
+# 9. Egress: HTTPS (ECR pulls, AWS APIs, GitHub API, OpenTofu registry).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+
+---
+# 10. Egress: EKS Pod Identity Agent (169.254.170.23:80) — AWS credential fetch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-pod-identity
+  namespace: argo-workflows
+  labels:
+    owner: tdi-devprod
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - port: 80
+          protocol: TCP

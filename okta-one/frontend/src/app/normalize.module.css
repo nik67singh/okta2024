@@ -1,0 +1,19 @@
+:global(html) {
+  height: 100%;
+  overflow: hidden;
+  font-size: 87.5%;
+}
+
+.root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.root *,
+.root *::before,
+.root *::after {
+  box-sizing: inherit;
+}

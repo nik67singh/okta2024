@@ -1,0 +1,475 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: appconfig-flag-promotion   (DPE-448)
+# =============================================================================
+# Git-reviewed AWS AppConfig feature-flag promotion. Promotes ONE product's
+# flag JSON for ONE environment: fetch → validate (fail-closed) → publish a
+# hosted config version → StartDeployment → poll to COMPLETE. Config-only —
+# NO image build, NO clone (single file is pulled via the GitHub Contents API,
+# so no shared workspace volume).
+#
+# Normally dispatched per changed (product, env) by appconfig-flag-router, but
+# it is a standalone generic template and can be submitted directly.
+#
+# Env is the target AppConfig Environment (dev|uat|prod) and comes from the
+# changed file path (config/feature-flags/<product>/<env>.json) — NOT the git
+# ref. ALL envs auto-promote with no manual gate — a reviewed merge to the
+# flag file (enforce with CODEOWNERS on **/{uat,prod}.json) is the approval.
+# To reintroduce a deploy-time hold, add a `suspend` step gated on env.
+#
+# AWS: runs as argo-workflows-sa (EKS Pod Identity role
+# ai-platform-internal-argo-workflows-tooling, tooling 414348678967) and
+# assumes a per-account AppConfig operator role (values.appconfig.operatorRoleArn)
+# in the workload account, with --external-id from
+# values.appconfig.operatorRoleExternalId (trust Condition on BTI-1770).
+# Gated on the BTI-1770 CI-role grant.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: appconfig-flag-promotion
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+  entrypoint: main
+  onExit: exit-handler
+
+  # Promotions are rare (only when a flag <env>.json actually changes) and DO
+  # write to AppConfig. Short retention for now — the durable audit trail lives
+  # in AppConfig deployments + git + commit status/Slack, not the Workflow object.
+  ttlStrategy:
+    secondsAfterSuccess: 3600     # keep successful promotions 1h
+    secondsAfterFailure: 3600     # keep failures 1h for triage
+  podGC:
+    strategy: OnWorkflowSuccess
+
+  # Serialize promotions to the same (product, env): AppConfig rejects a
+  # StartDeployment while another is in progress for that Environment. A second
+  # push to the same env queues behind the first instead of racing/erroring.
+  # Mirrors the deploy pipeline's `<product>-cd-<env>` mutex.
+  synchronization:
+    mutexes:
+      - name: '{{ `{{workflow.parameters.product}}` }}-flags-{{ `{{workflow.parameters.env}}` }}'
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+
+  arguments:
+    parameters:
+      - name: product                 # product slug (e.g. okta-one)
+      - name: env                     # dev | uat | prod (AppConfig Environment)
+      - name: repo                    # owner/name (e.g. atko-bt/okta-one)
+      - name: revision                # commit SHA the flag file is read at
+      - name: appconfig-application   # AppConfig Application name (products.yaml appconfig.application)
+      - name: appconfig-flags-profile # AppConfig flags Configuration Profile name (products.yaml appconfig.profiles.flags)
+      - name: flag-json-path          # repo-relative path (config/feature-flags/<product>/<env>.json)
+      - name: actor
+        value: ""
+      - name: slack-webhook-slug      # products.yaml slack.webhookSlug (default = product)
+        value: ""
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  templates:
+    # -------------------------------------------------------------------------
+    # main — linear steps: token → fetch+validate → publish+deploy. All envs
+    # auto-promote (no manual gate); the reviewed merge is the approval.
+    # -------------------------------------------------------------------------
+    - name: main
+      steps:
+        - - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"contents":"read"}'
+
+        - - name: fetch-and-validate
+            template: fetch-and-validate
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.generate-github-token.outputs.parameters.github-token}}` }}'
+
+        - - name: publish-and-deploy
+            template: publish-and-deploy
+            arguments:
+              parameters:
+                - name: flag-json-b64
+                  value: '{{ `{{steps.fetch-and-validate.outputs.parameters.flag-json-b64}}` }}'
+
+    # -------------------------------------------------------------------------
+    # fetch-and-validate — pull the single flag file at the pushed SHA via the
+    # GitHub Contents API (raw), validate it against the bundled schema
+    # (jsonschema if available, else stdlib structural checks). Fail-closed.
+    # Emits the validated JSON base64-encoded for the publish step.
+    # -------------------------------------------------------------------------
+    - name: fetch-and-validate
+      retryStrategy:
+        limit: 2
+        retryPolicy: Always
+        backoff:
+          duration: 5s
+          factor: 2
+      inputs:
+        parameters:
+          - name: github-token
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            FLAG_PATH="{{ `{{workflow.parameters.flag-json-path}}` }}"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+
+            echo "Fetching ${FLAG_PATH}@${REV} from ${REPO} (Contents API)..."
+            HTTP=$(curl -sS -w "%{http_code}" -o /tmp/flags.json \
+              -H "Authorization: token ${TOKEN}" \
+              -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/${REPO}/contents/${FLAG_PATH}?ref=${REV}")
+            if [ "$HTTP" != "200" ]; then
+              echo "ERROR: fetch failed (HTTP ${HTTP}) for ${FLAG_PATH}@${REV}"
+              cat /tmp/flags.json || true
+              exit 1
+            fi
+
+            # Canonical schema (bundled in the chart) — used by jsonschema when
+            # present; stdlib fallback enforces the same core rules.
+            cat > /tmp/schema.json <<'SCHEMA'
+            {{ .Files.Get "files/appconfig-feature-flags.schema.json" | nindent 12 }}
+            SCHEMA
+
+            python3 - <<'PY'
+            import json, sys
+            def fail(msg):
+                print("FLAG VALIDATION FAILED:", msg); sys.exit(1)
+            try:
+                data = json.load(open("/tmp/flags.json"))
+            except Exception as e:
+                fail("not valid JSON: %s" % e)
+            # Structural checks always run — deterministic regardless of whether
+            # the jsonschema library is present in the image, and stricter than
+            # the schema (cross-checks values keys against flags).
+            try:
+                assert isinstance(data, dict), "top-level must be an object"
+                assert data.get("version") == "1", "version must be \"1\""
+                flags = data.get("flags")
+                assert isinstance(flags, dict) and flags, "flags must be a non-empty object"
+                _ATTR_TYPES = ("string", "number", "boolean", "array")
+                for k, v in flags.items():
+                    assert isinstance(v, dict), "flag %r must be an object" % k
+                    assert isinstance(v.get("name"), str) and v["name"], "flag %r needs a non-empty string name" % k
+                    # AWS Feature Flags Helper rejects attributes without
+                    # constraints.type (empty {} → InvalidConfiguration).
+                    attrs = v.get("attributes") or {}
+                    assert isinstance(attrs, dict), "flag %r attributes must be an object" % k
+                    for ak, av in attrs.items():
+                        assert isinstance(av, dict), "flag %r attribute %r must be an object" % (k, ak)
+                        cons = av.get("constraints")
+                        assert isinstance(cons, dict), (
+                            "flag %r attribute %r needs constraints "
+                            "(AWS rejects empty {}); e.g. "
+                            "{\"constraints\":{\"type\":\"number\",\"required\":false}}"
+                            % (k, ak)
+                        )
+                        assert cons.get("type") in _ATTR_TYPES, (
+                            "flag %r attribute %r constraints.type must be one of %s"
+                            % (k, ak, list(_ATTR_TYPES))
+                        )
+                values = data.get("values", {})
+                assert isinstance(values, dict), "values must be an object"
+                for k, v in values.items():
+                    assert k in flags, "values key %r is not defined in flags" % k
+                    assert isinstance(v, dict), "values[%r] must be an object" % k
+                    if "enabled" in v:
+                        assert isinstance(v["enabled"], bool), "values[%r].enabled must be a boolean" % k
+                    # Attribute values must be declared on the flag; type-check
+                    # the common cases so we fail before CreateHostedConfigurationVersion.
+                    declared = (flags[k].get("attributes") or {})
+                    for ak, aval in v.items():
+                        if ak == "enabled":
+                            continue
+                        assert ak in declared, (
+                            "values[%r] has attribute %r not declared under "
+                            "flags[%r].attributes" % (k, ak, k)
+                        )
+                        atype = declared[ak].get("constraints", {}).get("type")
+                        if atype == "number":
+                            assert isinstance(aval, (int, float)) and not isinstance(aval, bool), (
+                                "values[%r].%r must be a number" % (k, ak)
+                            )
+                        elif atype == "boolean":
+                            assert isinstance(aval, bool), "values[%r].%r must be a boolean" % (k, ak)
+                        elif atype == "string":
+                            assert isinstance(aval, str), "values[%r].%r must be a string" % (k, ak)
+                        elif atype == "array":
+                            assert isinstance(aval, list), "values[%r].%r must be an array" % (k, ak)
+            except AssertionError as e:
+                fail(e)
+            # Optional extra layer: full JSON Schema when the library is available.
+            try:
+                import jsonschema  # type: ignore
+                jsonschema.validate(data, json.load(open("/tmp/schema.json")))
+            except ImportError:
+                pass
+            except Exception as e:
+                fail("schema: %s" % e)
+            print("flag JSON valid")
+            PY
+
+            base64 -w0 /tmp/flags.json > /tmp/flags.b64
+            echo "validated ${FLAG_PATH}; $(wc -c </tmp/flags.json) bytes"
+        resources:
+          requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 500Mi }
+          limits:   { cpu: 200m, memory: 256Mi, ephemeral-storage: 1Gi }
+      outputs:
+        parameters:
+          - name: flag-json-b64
+            valueFrom:
+              path: /tmp/flags.b64
+
+    # -------------------------------------------------------------------------
+    # publish-and-deploy — assume the per-account operator role, publish a new
+    # hosted config version from the validated JSON, StartDeployment to the
+    # target AppConfig Environment, poll GetDeployment to COMPLETE.
+    # IDs are resolved from names at runtime (hence the List* actions in IAM).
+    # -------------------------------------------------------------------------
+    - name: publish-and-deploy
+      # OnError only: CreateHostedConfigurationVersion + StartDeployment is
+      # not idempotent. Always would re-StartDeployment if poll timed out
+      # after the first deploy had already begun.
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+        backoff:
+          duration: 5s
+          factor: 2
+      inputs:
+        parameters:
+          - name: flag-json-b64
+      activeDeadlineSeconds: {{ add .Values.appconfig.poll.timeoutSeconds 300 }}
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            ENV="{{ `{{workflow.parameters.env}}` }}"
+            APP_NAME="{{ `{{workflow.parameters.appconfig-application}}` }}"
+            PROFILE_NAME="{{ `{{workflow.parameters.appconfig-flags-profile}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            REGION="{{ .Values.appconfig.region }}"
+
+            echo "{{ `{{inputs.parameters.flag-json-b64}}` }}" | base64 -d > /tmp/flags.json
+
+            case "$ENV" in
+              dev)  STRATEGY="{{ .Values.appconfig.deploymentStrategy.dev }}" ;;
+              uat)  STRATEGY="{{ .Values.appconfig.deploymentStrategy.uat }}" ;;
+              prod) STRATEGY="{{ .Values.appconfig.deploymentStrategy.prod }}" ;;
+              *) echo "ERROR: unknown env '$ENV'"; exit 1 ;;
+            esac
+            case "$ENV" in
+              dev|uat) ROLE_ARN="{{ .Values.appconfig.operatorRoleArn.nonprod }}" ;;
+              prod)    ROLE_ARN="{{ .Values.appconfig.operatorRoleArn.prod }}" ;;
+            esac
+
+            EXTERNAL_ID="{{ .Values.appconfig.operatorRoleExternalId }}"
+            echo "Assuming operator role ${ROLE_ARN} ..."
+            CREDS=$(aws sts assume-role --role-arn "$ROLE_ARN" \
+              --role-session-name "flag-promo-${PRODUCT}-${ENV}" \
+              --external-id "$EXTERNAL_ID" \
+              --query Credentials --output json)
+            export AWS_ACCESS_KEY_ID=$(echo "$CREDS" | jq -r .AccessKeyId)
+            export AWS_SECRET_ACCESS_KEY=$(echo "$CREDS" | jq -r .SecretAccessKey)
+            export AWS_SESSION_TOKEN=$(echo "$CREDS" | jq -r .SessionToken)
+
+            # Resolve IDs from names (no eval — direct calls with proper quoting).
+            # aws CLI auto-paginates list-* by default, so >50 apps still resolve.
+            need() { if [ -z "$1" ] || [ "$1" = "None" ]; then echo "ERROR: $2"; exit 1; fi; }
+            APP_ID=$(aws appconfig list-applications --region "$REGION" \
+              --query "Items[?Name=='${APP_NAME}'].Id" --output text)
+            need "$APP_ID" "AppConfig Application '${APP_NAME}' not found"
+            ENV_ID=$(aws appconfig list-environments --application-id "$APP_ID" --region "$REGION" \
+              --query "Items[?Name=='${ENV}'].Id" --output text)
+            need "$ENV_ID" "AppConfig Environment '${ENV}' not found in ${APP_NAME}"
+            PROFILE_ID=$(aws appconfig list-configuration-profiles --application-id "$APP_ID" --region "$REGION" \
+              --query "Items[?Name=='${PROFILE_NAME}'].Id" --output text)
+            need "$PROFILE_ID" "Configuration Profile '${PROFILE_NAME}' not found in ${APP_NAME}"
+            echo "app=${APP_ID} env=${ENV_ID} profile=${PROFILE_ID}"
+
+            echo "Publishing new hosted configuration version..."
+            VERSION=$(aws appconfig create-hosted-configuration-version \
+              --application-id "$APP_ID" --configuration-profile-id "$PROFILE_ID" \
+              --content fileb:///tmp/flags.json --content-type application/json \
+              --region "$REGION" --query VersionNumber --output text /tmp/hosted.out)
+            echo "published version ${VERSION}"
+
+            echo "Starting deployment (strategy ${STRATEGY})..."
+            DEPLOY_NUM=$(aws appconfig start-deployment \
+              --application-id "$APP_ID" --environment-id "$ENV_ID" \
+              --configuration-profile-id "$PROFILE_ID" --configuration-version "$VERSION" \
+              --deployment-strategy-id "$STRATEGY" --region "$REGION" \
+              --query DeploymentNumber --output text)
+            echo "deployment ${DEPLOY_NUM} started"
+
+            INTERVAL={{ .Values.appconfig.poll.intervalSeconds }}
+            DEADLINE=$(( $(date +%s) + {{ .Values.appconfig.poll.timeoutSeconds }} ))
+            while :; do
+              STATE=$(aws appconfig get-deployment --application-id "$APP_ID" \
+                --environment-id "$ENV_ID" --deployment-number "$DEPLOY_NUM" \
+                --region "$REGION" --query State --output text)
+              echo "deployment ${DEPLOY_NUM} state: ${STATE}"
+              case "$STATE" in
+                COMPLETE) echo "✓ flags promoted to ${PRODUCT}/${ENV}"; exit 0 ;;
+                ROLLED_BACK|REVERTED) echo "ERROR: deployment ${DEPLOY_NUM} ${STATE}"; exit 1 ;;
+              esac
+              if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+                echo "ERROR: timed out waiting for deployment ${DEPLOY_NUM} (last state ${STATE})"
+                exit 1
+              fi
+              sleep "$INTERVAL"
+            done
+        resources:
+          requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 500Mi }
+          limits:   { cpu: 300m, memory: 512Mi, ephemeral-storage: 1Gi }
+
+    # -------------------------------------------------------------------------
+    # exit-handler — commit status + Slack, on success and failure.
+    # -------------------------------------------------------------------------
+    - name: exit-handler
+      steps:
+        - - name: exit-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"statuses":"write"}'
+        # Two when-gated status posts with literal states — mirrors the deploy
+        # pipeline's proven workflow.status when-gate pattern (no expression-tag
+        # templates, which are not used elsewhere in this repo).
+        - - name: set-status-success
+            when: '{{ `{{workflow.status}}` }} == Succeeded'
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.exit-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: success
+                - name: description
+                  value: 'flags promoted to {{ `{{workflow.parameters.env}}` }}'
+                - name: context
+                  value: 'ci/argo-workflows/flag-promotion/{{ `{{workflow.parameters.product}}` }}'
+          - name: set-status-failure
+            when: '{{ `{{workflow.status}}` }} != Succeeded'
+            templateRef:
+              name: workflow-shared-utilities
+              template: github-set-status
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{steps.exit-token.outputs.parameters.github-token}}` }}'
+                - name: repository
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: revision
+                  value: '{{ `{{workflow.parameters.revision}}` }}'
+                - name: state
+                  value: failure
+                - name: description
+                  value: 'flag promotion failed on {{ `{{workflow.parameters.env}}` }}'
+                - name: context
+                  value: 'ci/argo-workflows/flag-promotion/{{ `{{workflow.parameters.product}}` }}'
+        - - name: slack
+            template: slack-notify
+
+    # -------------------------------------------------------------------------
+    # slack-notify — mirrors agents-pipeline-deploy's missing-secret-safe
+    # pattern (optional secretKeyRef + runtime guard → silent no-op if unset).
+    # -------------------------------------------------------------------------
+    - name: slack-notify
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -e
+            STATUS="{{ `{{workflow.status}}` }}"
+            ENV="{{ `{{workflow.parameters.env}}` }}"
+            PRODUCT="{{ `{{workflow.parameters.product}}` }}"
+            ACTOR="{{ `{{workflow.parameters.actor}}` }}"
+            REV="{{ `{{workflow.parameters.revision}}` }}"
+            WF="{{ `{{workflow.name}}` }}"
+            SHORT_REV="${REV:0:7}"
+            WF_URL="{{ .Values.workflowsUiBase }}/workflows/argo-workflows/${WF}"
+            CONTEXT="${ACTOR} · ${SHORT_REV}"
+
+            if [ "$STATUS" = "Succeeded" ]; then
+              TEXT="✅ *${PRODUCT}* flags promoted to *${ENV}*\n${CONTEXT}\n${WF_URL}"
+            else
+              TEXT="❌ *${PRODUCT}* flag promotion *FAILED* on *${ENV}*\n${CONTEXT}\n${WF_URL}"
+            fi
+
+            if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+              SLACK_WEBHOOK_URL="${SLACK_WEBHOOK_URL_PRODUCT:-}"
+            fi
+            if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+              echo "WARN: SLACK_WEBHOOK_URL not set; printing payload only:"
+              echo "$TEXT"
+              exit 0
+            fi
+            curl -s -X POST "$SLACK_WEBHOOK_URL" \
+              -H 'Content-Type: application/json' \
+              -d "{\"text\": \"${TEXT}\"}"
+        env:
+          - name: SLACK_WEBHOOK_URL
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.slack.webhookSecretNamePrefix }}-{{ `{{workflow.parameters.slack-webhook-slug}}` }}
+                key: {{ .Values.slack.webhookSecretKey }}
+                optional: true
+          - name: SLACK_WEBHOOK_URL_PRODUCT
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.slack.webhookSecretNamePrefix }}-{{ `{{workflow.parameters.product}}` }}
+                key: {{ .Values.slack.webhookSecretKey }}
+                optional: true
+        resources:
+          requests: { cpu: 50m, memory: 64Mi }
+          limits:   { cpu: 200m, memory: 128Mi }

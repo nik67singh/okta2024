@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: litellm
+spec:
+  template:
+    spec:
+      containers:
+        - name: litellm
+          env:
+            - name: REDIS_HOST
+              value: master.ai-platform-internal-dev-redis.d2utyu.usw2.cache.amazonaws.com
+            - name: PROXY_BASE_URL
+              value: https://llm.dev.atko.ai
+            # Prefixes Bedrock RAG auto-create to litellm-kb-dev-{8hex} so the
+            # dest-dev IAM grant litellm-kb-dev-* matches. See patch_kb_resource_names.py.
+            - name: LITELLM_KB_ENV
+              value: dev
+            # Dashboard SSO callback is PROXY_BASE_URL + /sso/callback
+            # (https://llm.dev.atko.ai/sso/callback). GENERIC_CLIENT_* come
+            # from SM ai-platform-internal/dev/litellm/config. Shared
+            # default_internal_user_params does not pin the genai team UUID.

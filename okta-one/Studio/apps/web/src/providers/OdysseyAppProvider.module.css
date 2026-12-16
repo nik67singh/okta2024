@@ -1,0 +1,95 @@
+.loadingScreen {
+  align-items: center;
+  background: #ffffff;
+  box-sizing: border-box;
+  color: #1d1d21;
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 21px;
+}
+
+.embeddedLoadingScreen {
+  min-height: calc(100dvh - 28px);
+  width: 100%;
+}
+
+.loadingContent {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 280px;
+  width: 100%;
+}
+
+.loadingLogoStage {
+  align-items: center;
+  display: flex;
+  height: 81px;
+  justify-content: center;
+  position: relative;
+  width: 81px;
+}
+
+.loadingLogo {
+  animation: logoHop 1.8s cubic-bezier(0.45, 0, 0.55, 1) 0.2s infinite;
+  display: block;
+  height: 56px;
+  position: relative;
+  width: 56px;
+  z-index: 1;
+}
+
+.loadingShadow {
+  animation: shadowPulse 1.8s cubic-bezier(0.45, 0, 0.55, 1) 0.2s infinite;
+  background: rgb(26 29 35 / 18%);
+  border-radius: 50%;
+  bottom: 2px;
+  filter: blur(3px);
+  height: 5px;
+  position: absolute;
+  width: 39px;
+}
+
+.loadingText {
+  color: #6e6e6e;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: center;
+}
+
+@keyframes logoHop {
+  0%,
+  15%,
+  85%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-11px);
+  }
+}
+
+@keyframes shadowPulse {
+  0%,
+  15%,
+  85%,
+  100% {
+    opacity: 0.8;
+    transform: scaleX(1);
+  }
+
+  50% {
+    opacity: 0.35;
+    transform: scaleX(0.65);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loadingLogo,
+  .loadingShadow {
+    animation: none;
+  }
+}

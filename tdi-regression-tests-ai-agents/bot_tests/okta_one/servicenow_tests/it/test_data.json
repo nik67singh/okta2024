@@ -1,0 +1,86 @@
+[
+  {
+    "test_id": "inc_yubikey_lost",
+    "subcategory": "Access / Identity Management (IAM)",
+    "name": "Lost YubiKey",
+    "prompt": "I lost my YubiKey and need help getting this resolved. Please create a ticket for this.",
+    "expected_keywords": ["YubiKey", "lost", "resolved"]
+  },
+  {
+    "test_id": "inc_admin_privileges_missing",
+    "subcategory": "Access / Identity Management (IAM)",
+    "name": "Request Admin Privileges App Missing",
+    "prompt": "I can't find the 'Request Admin Privileges' app in Self Service on my new Mac laptop, and it's blocking my work. Please create a ticket to get this resolved.",
+    "expected_keywords": ["Admin Privileges", "Self Service", "laptop"]
+  },
+  {
+    "test_id": "inc_av_lavalier_mic",
+    "subcategory": "Collaboration, AV, & Meeting Rooms",
+    "name": "Wireless Lavalier Mic for All-Hands",
+    "prompt": "Can I request a temporary wireless lavalier mic and IT standby support for an upcoming All-Hands meeting in the SF All Hands space? Please create a ticket for this.",
+    "expected_keywords": ["lavalier mic", "All-Hands", "IT standby support"]
+  },
+  {
+    "test_id": "inc_av_dual_monitor",
+    "subcategory": "Collaboration, AV, & Meeting Rooms",
+    "name": "Secondary Monitor and Dual-Monitor Arm",
+    "prompt": "Can I request a secondary 27-inch monitor and an upgraded dual-monitor arm setup for my assigned desk? Please create a ticket for this.",
+    "expected_keywords": ["monitor", "dual-monitor arm", "desk"]
+  },
+  {
+    "test_id": "inc_hardware_laptop_refresh",
+    "subcategory": "Hardware / Equipment",
+    "name": "Laptop Refresh Eligibility",
+    "prompt": "Am I eligible for a laptop refresh? Please create a ticket to check and process this if so.",
+    "expected_keywords": ["laptop refresh", "eligible", "ticket"]
+  },
+  {
+    "test_id": "inc_hardware_touch_id",
+    "subcategory": "Hardware / Equipment",
+    "name": "Touch ID Not Working on Mac",
+    "prompt": "I'm having a problem with Touch ID on my Mac. Please create a ticket to get this resolved.",
+    "expected_keywords": ["Touch ID", "Mac", "resolved"]
+  },
+  {
+    "test_id": "inc_network_vpn_stuck",
+    "subcategory": "Network / Connectivity",
+    "name": "VPN Stuck Connecting on Third-Party WiFi",
+    "prompt": "I'm on a third-party WiFi network and my VPN won't connect — it's stuck on 'connecting.' Please create a ticket to help resolve this.",
+    "expected_keywords": ["VPN", "connecting", "WiFi"]
+  },
+  {
+    "test_id": "inc_printer_error_code",
+    "subcategory": "Printing & Physical Workplace IT",
+    "name": "Printer Throwing Error Code",
+    "prompt": "The office printer is throwing an 'Error Code 0x00024' and refusing to process any print jobs from the queue. Please create a ticket to get this fixed.",
+    "expected_keywords": ["printer", "Error Code", "print jobs"]
+  },
+  {
+    "test_id": "inc_security_rfpio_access",
+    "subcategory": "Security / Compliance",
+    "name": "No Access to RFPIO Content Library",
+    "prompt": "I don't have access to the content library or anything within RFPIO, and I can't complete important customer security questionnaires because of this. Please create a ticket to get this resolved.",
+    "expected_keywords": ["RFPIO", "content library", "access"]
+  },
+  {
+    "test_id": "inc_software_github_access",
+    "subcategory": "Software / Applications",
+    "name": "GitHub Access Request",
+    "prompt": "How do I get access to GitHub? Please create a ticket for this.",
+    "expected_keywords": ["GitHub", "access", "ticket"]
+  },
+  {
+    "test_id": "ritm_chrome_extension",
+    "subcategory": "Chrome Extension",
+    "name": "Chrome Extension Approval Request",
+    "prompt": "How would I submit a Google Chrome browser extension for approval in our Chrome browser? Please create a ticket for this.",
+    "expected_keywords": ["Chrome extension", "approval", "browser"]
+  },
+  {
+    "test_id": "ritm_unblock_website",
+    "subcategory": "Unblock Website",
+    "name": "Website Blocked Exception Request",
+    "prompt": "I'm getting a 'web page blocked' message trying to access a website I need for my job. Please create a ticket to request an exception to unblock it.",
+    "expected_keywords": ["web page blocked", "exception", "unblock"]
+  }
+]

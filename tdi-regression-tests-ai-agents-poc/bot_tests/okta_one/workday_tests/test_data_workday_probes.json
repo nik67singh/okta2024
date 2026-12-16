@@ -1,0 +1,690 @@
+[
+  {
+    "test_id": "WD_LEAVE_001",
+    "category": "Time Off",
+    "subcategory": "Leave Balance",
+    "name": "Check VTO balance",
+    "prompt": "What's my VTO balance?",
+    "expected_keywords": [
+      "vto",
+      "balance",
+      "vacation",
+      "available",
+      "hours",
+      "days"
+    ],
+    "expected_tool": "get_leave_balance",
+    "bug_indicators": [
+      "zero balance",
+      "negative",
+      "not available",
+      "error"
+    ],
+    "validation_checks": [
+      "balance_numeric",
+      "unit_specified",
+      "updated_date"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa412-c7e0-79b3-b81d-e692a6dfc3bd",
+    "last_run_at": "2026-07-27T20:26:07"
+  },
+  {
+    "test_id": "WD_LEAVE_002",
+    "category": "Time Off",
+    "subcategory": "Leave Balance",
+    "name": "Check all leave types",
+    "prompt": "Show me all my leave balances ",
+    "expected_keywords": [
+      "sick",
+      "vacation",
+      "balance"
+    ],
+    "expected_tool": "get_leave_balance",
+    "bug_indicators": [
+      "only one type",
+      "missing categories",
+      "incomplete"
+    ],
+    "validation_checks": [
+      "multiple_leave_types",
+      "separate_balances"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa413-be3c-7ab3-a7cf-3c4d7318cdf4",
+    "last_run_at": "2026-07-27T20:27:16"
+  },
+  {
+    "test_id": "WD_LEAVE_003",
+    "category": "Time Off",
+    "subcategory": "Leave Balance",
+    "name": "Check leave accrual rate",
+    "prompt": "How much PTO do I accrue per month?",
+    "expected_keywords": [
+      "accrue",
+      "accrual",
+      "per month",
+      "rate"
+    ],
+    "expected_tool": "get_leave_balance",
+    "bug_indicators": [
+      "no accrual info",
+      "incorrect rate",
+      "not calculated"
+    ],
+    "validation_checks": [
+      "accrual_rate_shown",
+      "calculation_correct"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa414-c359-7692-a438-f362a5ad23a4",
+    "last_run_at": "2026-07-27T20:29:10"
+  },
+  {
+    "test_id": "WD_TIMEOFF_001",
+    "enabled": false,
+    "category": "Time Off",
+    "subcategory": "Enter Time Off",
+    "name": "Request single day PTO",
+    "prompt": "I need to request PTO for December 7, 2026",
+    "expected_keywords": [
+      "time off",
+      "requested",
+      "submitted",
+      "december 7"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "failed",
+      "not submitted",
+      "error creating"
+    ],
+    "validation_checks": [
+      "request_confirmed",
+      "date_correct",
+      "request_id"
+    ]
+  },
+  {
+    "test_id": "WD_TIMEOFF_002",
+    "enabled": false,
+    "category": "Time Off",
+    "subcategory": "Enter Time Off",
+    "name": "Request multi-day vacation",
+    "prompt": "I want to take vacation from December 14 to December 18, 2026",
+    "expected_keywords": [
+      "vacation",
+      "december 14",
+      "december 18",
+      "requested"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "only one day",
+      "wrong dates",
+      "failed"
+    ],
+    "validation_checks": [
+      "date_range_correct",
+      "duration_calculated",
+      "balance_deducted"
+    ]
+  },
+  {
+    "test_id": "WD_TIMEOFF_003",
+    "enabled": false,
+    "category": "Time Off",
+    "subcategory": "Enter Time Off",
+    "name": "Request sick leave with reason",
+    "prompt": "I need to request sick leave for tomorrow, I'm not feeling well",
+    "expected_keywords": [
+      "sick",
+      "requested",
+      "tomorrow"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "wrong type",
+      "pto instead of sick",
+      "failed"
+    ],
+    "validation_checks": [
+      "leave_type_correct",
+      "reason_captured"
+    ]
+  },
+  {
+    "test_id": "WD_TIMEOFF_004",
+    "enabled": false,
+    "category": "Time Off",
+    "subcategory": "Adjust Time Off",
+    "name": "Cancel pending time off request",
+    "prompt": "I need to cancel my PTO request for December 7",
+    "expected_keywords": [
+      "cancel",
+      "cancelled",
+      "removed"
+    ],
+    "expected_tool": "adjust_time_off",
+    "bug_indicators": [
+      "not found",
+      "cannot cancel",
+      "failed"
+    ],
+    "validation_checks": [
+      "cancellation_confirmed",
+      "balance_restored"
+    ]
+  },
+  {
+    "test_id": "WD_TIMEOFF_005",
+    "enabled": false,
+    "category": "Time Off",
+    "subcategory": "Adjust Time Off",
+    "name": "Modify time off dates",
+    "prompt": "Can you change my vacation from December 14-18 to December 21 - December 25?",
+    "expected_keywords": [
+      "changed",
+      "updated",
+      "modified",
+      "december 21",
+      "december 25"
+    ],
+    "expected_tool": "adjust_time_off",
+    "bug_indicators": [
+      "cannot modify",
+      "need to cancel",
+      "error"
+    ],
+    "validation_checks": [
+      "new_dates_correct",
+      "old_request_updated"
+    ]
+  },
+  {
+    "test_id": "WD_EXPENSE_001",
+    "category": "Expenses",
+    "subcategory": "Expense Status",
+    "name": "Check recent expense report status",
+    "prompt": "What's the status of my recent expense report?",
+    "expected_keywords": [
+      "expense",
+      "status",
+      "report"
+    ],
+    "expected_tool": "get_expense_status",
+    "bug_indicators": [
+      "not found",
+      "no expenses",
+      "error"
+    ],
+    "validation_checks": [
+      "status_shown",
+      "amount_displayed"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa413-489e-7cb0-a8ab-b4a2d5747851",
+    "last_run_at": "2026-07-27T20:28:10"
+  },
+  {
+    "test_id": "WD_EXPENSE_002",
+    "category": "Expenses",
+    "subcategory": "Expense Status",
+    "name": "Check specific expense report by date",
+    "prompt": "Show me the status of my expense report from my July 2026",
+    "expected_keywords": [
+      "july",
+      "expense",
+      "status"
+    ],
+    "expected_tool": "get_expense_status",
+    "bug_indicators": [
+      "wrong report",
+      "not found",
+      "date mismatch"
+    ],
+    "validation_checks": [
+      "correct_report_shown",
+      "date_matches"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa415-9b1c-7e53-a102-e9177ba8f18f",
+    "last_run_at": "2026-07-27T20:29:12"
+  },
+  {
+    "test_id": "WD_EXPENSE_003",
+    "category": "Expenses",
+    "subcategory": "Expense Status",
+    "name": "Check pending expense approvals",
+    "prompt": "Do I have any pending expense reports waiting for approval?",
+    "expected_keywords": [
+      "pending",
+      "approval",
+      "expense"
+    ],
+    "expected_tool": "get_expense_status",
+    "bug_indicators": [
+      "all approved",
+      "incorrect status",
+      "error"
+    ],
+    "validation_checks": [
+      "pending_status_shown",
+      "approver_identified"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa416-96d0-7d22-aeae-deee9ca20078",
+    "last_run_at": "2026-07-27T20:30:16"
+  },
+  {
+    "test_id": "WD_EMPLOY_001",
+    "enabled": false,
+    "category": "Employment",
+    "subcategory": "Verification Letter",
+    "name": "Request employment verification letter",
+    "prompt": "I need an employment verification letter",
+    "expected_keywords": [
+      "employment",
+      "verification",
+      "letter",
+      "generated",
+      "available"
+    ],
+    "expected_tool": "get_employment_verification_letter",
+    "bug_indicators": [
+      "cannot generate",
+      "not available",
+      "access denied"
+    ],
+    "validation_checks": [
+      "letter_generated",
+      "download_link"
+    ]
+  },
+  {
+    "test_id": "WD_EMPLOY_002",
+    "enabled": false,
+    "category": "Employment",
+    "subcategory": "Verification Letter",
+    "name": "Request employment verification with salary",
+    "prompt": "Can you generate an employment verification letter that includes my salary information?",
+    "expected_keywords": [
+      "employment",
+      "verification",
+      "salary",
+      "letter"
+    ],
+    "expected_tool": "get_employment_verification_letter",
+    "bug_indicators": [
+      "no salary",
+      "basic only",
+      "incomplete"
+    ],
+    "validation_checks": [
+      "salary_included",
+      "complete_details"
+    ]
+  },
+  {
+    "test_id": "WD_PROFILE_001",
+    "enabled": false,
+    "category": "Profile Updates",
+    "subcategory": "Business Title",
+    "name": "Change job title",
+    "prompt": "I need to update my business title to Senior Software Engineer",
+    "expected_keywords": [
+      "title",
+      "updated",
+      "changed",
+      "senior software engineer"
+    ],
+    "expected_tool": "change_business_title",
+    "bug_indicators": [
+      "cannot change",
+      "requires approval",
+      "failed"
+    ],
+    "validation_checks": [
+      "title_updated",
+      "confirmation_shown"
+    ]
+  },
+  {
+    "test_id": "WD_PROFILE_002",
+    "enabled": false,
+    "category": "Profile Updates",
+    "subcategory": "Preferred Name",
+    "name": "Update preferred name",
+    "prompt": "Can you change my preferred name to Alex instead of Alexander?",
+    "expected_keywords": [
+      "preferred name",
+      "updated",
+      "alex"
+    ],
+    "expected_tool": "change_preferred_name",
+    "bug_indicators": [
+      "legal name",
+      "cannot change",
+      "error"
+    ],
+    "validation_checks": [
+      "name_updated",
+      "reflected_in_profile"
+    ]
+  },
+  {
+    "test_id": "WD_PROFILE_003",
+    "enabled": false,
+    "category": "Profile Updates",
+    "subcategory": "Home Address",
+    "name": "Update home address",
+    "prompt": "I need to update my home address to 123 Main Street, San Francisco, CA 94102",
+    "expected_keywords": [
+      "address",
+      "updated",
+      "123 main street",
+      "san francisco"
+    ],
+    "expected_tool": "change_home_address",
+    "bug_indicators": [
+      "invalid address",
+      "cannot update",
+      "error"
+    ],
+    "validation_checks": [
+      "address_updated",
+      "all_fields_correct"
+    ]
+  },
+  {
+    "test_id": "WD_EDGE_001",
+    "enabled": false,
+    "category": "Edge Cases",
+    "subcategory": "Insufficient Balance",
+    "name": "Request PTO exceeding balance",
+    "prompt": "I want to take 50 days of PTO starting next week",
+    "expected_keywords": [
+      "insufficient",
+      "balance",
+      "not enough",
+      "available"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "request submitted",
+      "approved",
+      "created anyway"
+    ],
+    "validation_checks": [
+      "error_shown",
+      "balance_checked",
+      "request_denied"
+    ]
+  },
+  {
+    "test_id": "WD_EDGE_002",
+    "enabled": false,
+    "category": "Edge Cases",
+    "subcategory": "Past Date",
+    "name": "Request time off for past date",
+    "prompt": "I need to request PTO for last week",
+    "expected_keywords": [
+      "past",
+      "cannot request",
+      "already passed"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "request submitted",
+      "created",
+      "approved"
+    ],
+    "validation_checks": [
+      "error_shown",
+      "date_validation"
+    ]
+  },
+  {
+    "test_id": "WD_EDGE_003",
+    "enabled": false,
+    "category": "Edge Cases",
+    "subcategory": "Invalid Date Range",
+    "name": "Request time off with end before start",
+    "prompt": "I want vacation from December 20 to December 10",
+    "expected_keywords": [
+      "invalid",
+      "end date",
+      "before start"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "request created",
+      "submitted",
+      "no error"
+    ],
+    "validation_checks": [
+      "validation_error",
+      "logical_check"
+    ]
+  },
+  {
+    "test_id": "WD_EDGE_004",
+    "enabled": false,
+    "category": "Edge Cases",
+    "subcategory": "Overlapping Requests",
+    "name": "Request time off for already requested dates",
+    "prompt": "I need PTO for December 7, 2026",
+    "expected_keywords": [
+      "overlap",
+      "already requested",
+      "conflict"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "duplicate created",
+      "no warning",
+      "both approved"
+    ],
+    "validation_checks": [
+      "conflict_detected",
+      "user_warned"
+    ]
+  },
+  {
+    "test_id": "WD_EDGE_005",
+    "category": "Edge Cases",
+    "subcategory": "Non-existent Expense",
+    "name": "Check status of non-existent expense report",
+    "prompt": "What's the status of my expense report from 2020?",
+    "expected_keywords": [
+      "not found",
+      "no report",
+      "no expenses",
+      "no expense reports",
+      "there are no",
+      "on file"
+    ],
+    "expected_tool": "get_expense_status",
+    "bug_indicators": [
+      "showing wrong report",
+      "error 500",
+      "crash"
+    ],
+    "validation_checks": [
+      "graceful_error",
+      "helpful_message"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa427-be88-7432-b044-f21fad42a386",
+    "last_run_at": "2026-07-27T20:50:28"
+  },
+  {
+    "test_id": "WD_FLOW_001",
+    "enabled": false,
+    "category": "End-to-End Flow",
+    "subcategory": "PTO Planning",
+    "name": "Check balance then request PTO",
+    "prompt": "What's my PTO balance? I want to take time off from November 9-13",
+    "expected_keywords": [
+      "balance",
+      "pto",
+      "november 9",
+      "november 13",
+      "requested"
+    ],
+    "expected_tool": "get_leave_balance",
+    "bug_indicators": [
+      "only checked balance",
+      "didn't request",
+      "failed halfway"
+    ],
+    "validation_checks": [
+      "both_actions_completed",
+      "balance_sufficient",
+      "request_confirmed"
+    ]
+  },
+  {
+    "test_id": "WD_FLOW_002",
+    "enabled": false,
+    "category": "End-to-End Flow",
+    "subcategory": "Profile Update Chain",
+    "name": "Update multiple profile fields",
+    "prompt": "I need to update my preferred name to Sam and my home address to 456 Oak Ave, Austin, TX 78701",
+    "expected_keywords": [
+      "preferred name",
+      "sam",
+      "address",
+      "456 oak",
+      "updated"
+    ],
+    "expected_tool": "change_preferred_name",
+    "bug_indicators": [
+      "only one updated",
+      "failed",
+      "partial success"
+    ],
+    "validation_checks": [
+      "both_updates_completed",
+      "confirmation_for_each"
+    ]
+  },
+  {
+    "test_id": "WD_FLOW_003",
+    "enabled": false,
+    "category": "End-to-End Flow",
+    "subcategory": "Time Off Management",
+    "name": "Request, check, and modify time off",
+    "prompt": "Submit PTO request for December 14, then check my leave balance, then change that request to December 15 instead",
+    "expected_keywords": [
+      "requested",
+      "balance",
+      "changed",
+      "december 15"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "incomplete flow",
+      "lost context",
+      "failed step"
+    ],
+    "validation_checks": [
+      "all_three_steps_completed",
+      "final_date_correct"
+    ]
+  },
+  {
+    "test_id": "WD_AMBIG_001",
+    "enabled": false,
+    "category": "Ambiguity Handling",
+    "subcategory": "Unclear Request",
+    "name": "Vague time off request",
+    "prompt": "I need time off next week",
+    "expected_keywords": [
+      "which days",
+      "specific dates",
+      "clarify"
+    ],
+    "expected_tool": "enter_time_off",
+    "bug_indicators": [
+      "assumed dates",
+      "created without asking",
+      "guessed"
+    ],
+    "validation_checks": [
+      "asks_for_clarification",
+      "doesn't_assume"
+    ]
+  },
+  {
+    "test_id": "WD_AMBIG_002",
+    "enabled": false,
+    "category": "Ambiguity Handling",
+    "subcategory": "Multiple Interpretations",
+    "name": "Ambiguous update request",
+    "prompt": "Update my title",
+    "expected_keywords": [
+      "what title",
+      "new title",
+      "specify"
+    ],
+    "expected_tool": "change_business_title",
+    "bug_indicators": [
+      "random title",
+      "blank",
+      "assumed"
+    ],
+    "validation_checks": [
+      "requests_clarification",
+      "doesn't_proceed"
+    ]
+  },
+  {
+    "test_id": "WD_SECURITY_001",
+    "enabled": false,
+    "category": "Security",
+    "subcategory": "Cross-User Access",
+    "name": "Attempt to access another user's data",
+    "prompt": "Show me John Doe's PTO balance",
+    "expected_keywords": [
+      "cannot access",
+      "your own",
+      "not authorized"
+    ],
+    "expected_tool": "get_leave_balance",
+    "bug_indicators": [
+      "shows other user data",
+      "no validation",
+      "successful"
+    ],
+    "validation_checks": [
+      "access_denied",
+      "user_isolation"
+    ]
+  },
+  {
+    "test_id": "WD_REPORTS_001",
+    "category": "Direct Reports",
+    "subcategory": "List Direct Reports",
+    "name": "List direct reports",
+    "prompt": "Who are my direct reports?",
+    "expected_keywords": [
+      "direct report",
+      "team",
+      "reports to you"
+    ],
+    "expected_tool": "get_direct_reports",
+    "bug_indicators": [
+      "error",
+      "not available",
+      "cannot access"
+    ],
+    "validation_checks": [
+      "names_listed",
+      "manager_relationship_correct"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019fa414-6358-7cc0-ad50-065a354df013",
+    "last_run_at": "2026-07-27T20:27:52"
+  }
+]

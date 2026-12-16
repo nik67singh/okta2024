@@ -1,0 +1,79 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Tooling-overlay patches for helm-addons base.
+# Mirrors external: k8s/overlays/tooling/helm-addons/kustomization.yaml
+resources:
+  - ../../../base/helm-addons
+
+patches:
+  # Patch argocd-image-updater: replace placeholder registry with dev/uat
+  # nonprod ECR (814562774165) and add prod ECR (334360387253).
+  # Each uses sts:AssumeRole into the respective workload account.
+  # External precedent: litellm-external-argocd-image-updater-{dev,prod} roles.
+  - target:
+      kind: Application
+      name: argocd-image-updater
+    patch: |-
+      - op: replace
+        path: /spec/source/helm/valuesObject/config/registries/0/name
+        value: ecr-nonprod
+      - op: replace
+        path: /spec/source/helm/valuesObject/config/registries/0/api_url
+        value: https://814562774165.dkr.ecr.us-west-2.amazonaws.com
+      - op: replace
+        path: /spec/source/helm/valuesObject/config/registries/0/prefix
+        value: 814562774165.dkr.ecr.us-west-2.amazonaws.com
+      - op: replace
+        path: /spec/source/helm/valuesObject/config/registries/0/credentials
+        value: ext:/scripts/ecr-nonprod-login.sh
+      - op: add
+        path: /spec/source/helm/valuesObject/config/registries/-
+        value:
+          name: ecr-prod
+          api_url: https://334360387253.dkr.ecr.us-west-2.amazonaws.com
+          prefix: 334360387253.dkr.ecr.us-west-2.amazonaws.com
+          credentials: ext:/scripts/ecr-prod-login.sh
+          credsexpire: 10h
+      - op: add
+        path: /spec/source/helm/valuesObject/authScripts/scripts/ecr-nonprod-login.sh
+        value: |
+          #!/bin/sh
+          CREDS=$(aws sts assume-role \
+            --role-arn arn:aws:iam::814562774165:role/ai-platform-internal-image-updater-nonprod \
+            --role-session-name image-updater-nonprod \
+            --query '[Credentials.AccessKeyId,Credentials.SecretAccessKey,Credentials.SessionToken]' \
+            --output text 2>&1) || { echo "ERROR: assume-role failed: $CREDS" >&2; exit 1; }
+          export AWS_ACCESS_KEY_ID=$(echo "$CREDS" | cut -f1)
+          export AWS_SECRET_ACCESS_KEY=$(echo "$CREDS" | cut -f2)
+          export AWS_SESSION_TOKEN=$(echo "$CREDS" | cut -f3)
+          echo "AWS:$(aws ecr get-login-password --region us-west-2)"
+      - op: add
+        path: /spec/source/helm/valuesObject/authScripts/scripts/ecr-prod-login.sh
+        value: |
+          #!/bin/sh
+          CREDS=$(aws sts assume-role \
+            --role-arn arn:aws:iam::334360387253:role/ai-platform-internal-image-updater-prod \
+            --role-session-name image-updater-prod \
+            --query '[Credentials.AccessKeyId,Credentials.SecretAccessKey,Credentials.SessionToken]' \
+            --output text 2>&1) || { echo "ERROR: assume-role failed: $CREDS" >&2; exit 1; }
+          export AWS_ACCESS_KEY_ID=$(echo "$CREDS" | cut -f1)
+          export AWS_SECRET_ACCESS_KEY=$(echo "$CREDS" | cut -f2)
+          export AWS_SESSION_TOKEN=$(echo "$CREDS" | cut -f3)
+          echo "AWS:$(aws ecr get-login-password --region us-west-2)"
+  - target:
+      kind: Application
+      labelSelector: "helm.sh/values-source=git"
+    patch: |-
+      - op: replace
+        path: /spec/sources/1/targetRevision
+        value: feature/okta-one-bootstrap
+  - target:
+      kind: Application
+      name: grafana-monitoring
+    patch: |-
+      - op: replace
+        path: /spec/sources/0/helm/valueFiles
+        value:
+          - $values/k8s/base/addons/k8s-monitoring-values.yaml
+          - $values/k8s/overlays/tooling/addons/k8s-monitoring-values.yaml

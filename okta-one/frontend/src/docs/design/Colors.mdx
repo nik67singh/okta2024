@@ -1,0 +1,921 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import { TokenCardGrid } from '../components/TokenCardGrid';
+import { HueSwatchTable } from '../components/HueSwatchTable';
+import {
+  HueNeutralWhite,
+  HueNeutral50,
+  HueNeutral100,
+  HueNeutral200,
+  HueNeutral300,
+  HueNeutral400,
+  HueNeutral500,
+  HueNeutral600,
+  HueNeutral700,
+  HueNeutral800,
+  HueNeutral900,
+  HueBlue50,
+  HueBlue100,
+  HueBlue200,
+  HueBlue300,
+  HueBlue400,
+  HueBlue500,
+  HueBlue600,
+  HueBlue700,
+  HueBlue800,
+  HueBlue900,
+  HueRed50,
+  HueRed100,
+  HueRed200,
+  HueRed300,
+  HueRed400,
+  HueRed500,
+  HueRed600,
+  HueRed700,
+  HueRed800,
+  HueRed900,
+  HueGreen50,
+  HueGreen100,
+  HueGreen200,
+  HueGreen300,
+  HueGreen400,
+  HueGreen500,
+  HueGreen600,
+  HueGreen700,
+  HueGreen800,
+  HueGreen900,
+  HueYellow50,
+  HueYellow100,
+  HueYellow200,
+  HueYellow300,
+  HueYellow400,
+  HueYellow500,
+  HueYellow600,
+  HueYellow700,
+  HueYellow800,
+  HueYellow900,
+  HueAccentOne50,
+  HueAccentOne100,
+  HueAccentOne200,
+  HueAccentOne300,
+  HueAccentOne400,
+  HueAccentOne500,
+  HueAccentOne600,
+  HueAccentOne700,
+  HueAccentOne800,
+  HueAccentOne900,
+  HueAccentTwo50,
+  HueAccentTwo100,
+  HueAccentTwo200,
+  HueAccentTwo300,
+  HueAccentTwo400,
+  HueAccentTwo500,
+  HueAccentTwo600,
+  HueAccentTwo700,
+  HueAccentTwo800,
+  HueAccentTwo900,
+  HueAccentThree50,
+  HueAccentThree100,
+  HueAccentThree200,
+  HueAccentThree300,
+  HueAccentThree400,
+  HueAccentThree500,
+  HueAccentThree600,
+  HueAccentThree700,
+  HueAccentThree800,
+  HueAccentThree900,
+  HueAccentFour50,
+  HueAccentFour100,
+  HueAccentFour200,
+  HueAccentFour300,
+  HueAccentFour400,
+  HueAccentFour500,
+  HueAccentFour600,
+  HueAccentFour700,
+  HueAccentFour800,
+  HueAccentFour900,
+} from '@okta/odyssey-design-tokens';
+
+<Meta title="Design/Colors" />
+
+export const primaryRows = [
+  {
+    token: 'palette.primary.lighter',
+    frontendToken: 'PalettePrimaryLighter',
+    role: 'Subtle blue tint for hover/selected backgrounds and current-state surfaces.',
+    hex: HueBlue50,
+    alias: 'hue.blue.50',
+    usedBy: [
+      'Chip — selected',
+      'Menu — hover/selected bg',
+      'Table — selected row',
+    ],
+  },
+  {
+    token: 'palette.primary.light',
+    frontendToken: 'PalettePrimaryLight',
+    role: 'Mid-light blue used for soft accents on disabled or muted primary surfaces.',
+    hex: HueBlue300,
+    alias: 'hue.blue.300',
+    usedBy: ['Button — disabled text', 'Table — selected row top border'],
+  },
+  {
+    token: 'palette.primary.main',
+    frontendToken: 'PalettePrimaryMain',
+    role: 'The default primary action color — focus rings, primary buttons, checkboxes, key indicators.',
+    hex: HueBlue500,
+    alias: 'hue.blue.500',
+    usedBy: ['Button — primary bg', 'Focus ring (mixin)', 'Checkbox — checked'],
+  },
+  {
+    token: 'palette.primary.dark',
+    frontendToken: 'PalettePrimaryDark',
+    role: 'Stronger primary blue for hover/active states and emphasized text/links.',
+    hex: HueBlue700,
+    alias: 'hue.blue.700',
+    usedBy: ['Button — hover bg', 'Link — default', 'Form — focus label'],
+  },
+  {
+    token: 'palette.primary.darker',
+    frontendToken: 'PalettePrimaryDarker',
+    role: 'Darkest primary intensity — pressed/active state for primary buttons.',
+    hex: HueBlue800,
+    alias: 'hue.blue.800',
+    usedBy: ['Button — pressed bg'],
+  },
+  {
+    token: 'palette.primary.text',
+    frontendToken: 'PalettePrimaryText',
+    role: 'Primary text color — links and selected interactive text rendered on body surfaces.',
+    hex: HueBlue600,
+    alias: 'hue.blue.600',
+    usedBy: ['SideNavToggleButton — color', 'Chip — selected text'],
+  },
+  {
+    token: 'palette.primary.heading',
+    frontendToken: 'PalettePrimaryHeading',
+    role: 'Strongest primary heading color — used in colored alert/notification headings.',
+    hex: HueBlue900,
+    alias: 'hue.blue.900',
+    usedBy: ['Alert — info heading'],
+  },
+  {
+    token: 'palette.primary.highlight',
+    frontendToken: 'PalettePrimaryHighlight',
+    role: 'Tinted highlight background — defined for primary callout fills.',
+    hex: HueBlue100,
+    alias: 'hue.blue.100',
+    usedBy: ['— (unused in current code)'],
+  },
+];
+
+export const successRows = [
+  {
+    token: 'palette.success.lighter',
+    frontendToken: 'PaletteSuccessLighter',
+    role: 'Subtle green tint for soft success backgrounds.',
+    hex: HueGreen50,
+    alias: 'hue.green.50',
+    usedBy: ['Chip — success bg'],
+  },
+  {
+    token: 'palette.success.light',
+    frontendToken: 'PaletteSuccessLight',
+    role: 'Mid-light green used for on-state surfaces and muted positive accents.',
+    hex: HueGreen300,
+    alias: 'hue.green.300',
+    usedBy: ['Switch — track on'],
+  },
+  {
+    token: 'palette.success.main',
+    frontendToken: 'PaletteSuccessMain',
+    role: 'The default success color — confirmation icons, positive feedback, success indicators.',
+    hex: HueGreen500,
+    alias: 'hue.green.500',
+    usedBy: ['Alert — success icon', 'Chip — success'],
+  },
+  {
+    token: 'palette.success.dark',
+    frontendToken: 'PaletteSuccessDark',
+    role: 'Stronger green for hover/active success states — not yet used directly.',
+    hex: HueGreen700,
+    alias: 'hue.green.700',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.success.darker',
+    frontendToken: 'PaletteSuccessDarker',
+    role: 'Darkest success intensity — used for success accent text in alerts.',
+    hex: HueGreen800,
+    alias: 'hue.green.800',
+    usedBy: ['Alert — success accent text'],
+  },
+  {
+    token: 'palette.success.text',
+    frontendToken: 'PaletteSuccessText',
+    role: 'Mid-green intended for success text — not yet used directly.',
+    hex: HueGreen600,
+    alias: 'hue.green.600',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.success.heading',
+    frontendToken: 'PaletteSuccessHeading',
+    role: 'Strongest success heading color — used in success alert headings.',
+    hex: HueGreen900,
+    alias: 'hue.green.900',
+    usedBy: ['Alert — success heading'],
+  },
+  {
+    token: 'palette.success.highlight',
+    frontendToken: 'PaletteSuccessHighlight',
+    role: 'Tinted success highlight background — used in CssBaseline highlight surfaces.',
+    hex: HueGreen100,
+    alias: 'hue.green.100',
+    usedBy: ['CssBaseline — highlight bg'],
+  },
+];
+
+export const warningRows = [
+  {
+    token: 'palette.warning.lighter',
+    frontendToken: 'PaletteWarningLighter',
+    role: 'Subtle yellow tint for soft warning backgrounds.',
+    hex: HueYellow50,
+    alias: 'hue.yellow.50',
+    usedBy: ['Chip — warning bg'],
+  },
+  {
+    token: 'palette.warning.light',
+    frontendToken: 'PaletteWarningLight',
+    role: 'Mid-light yellow for muted warning accents — not yet used directly in code.',
+    hex: HueYellow300,
+    alias: 'hue.yellow.300',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.warning.main',
+    frontendToken: 'PaletteWarningMain',
+    role: 'Default warning color — designated for warning icons and primary warning surfaces. Components currently reference hue.yellow.500 directly instead.',
+    hex: HueYellow500,
+    alias: 'hue.yellow.500',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.warning.dark',
+    frontendToken: 'PaletteWarningDark',
+    role: 'Stronger warning amber for hover/active states — not yet used directly.',
+    hex: HueYellow700,
+    alias: 'hue.yellow.700',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.warning.darker',
+    frontendToken: 'PaletteWarningDarker',
+    role: 'Darkest warning intensity — used for warning accent text in alerts.',
+    hex: HueYellow800,
+    alias: 'hue.yellow.800',
+    usedBy: ['Alert — warning accent text'],
+  },
+  {
+    token: 'palette.warning.text',
+    frontendToken: 'PaletteWarningText',
+    role: 'Mid-amber intended for warning text — not yet used directly.',
+    hex: HueYellow600,
+    alias: 'hue.yellow.600',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.warning.heading',
+    frontendToken: 'PaletteWarningHeading',
+    role: 'Strongest warning heading color — used in warning alert headings.',
+    hex: HueYellow900,
+    alias: 'hue.yellow.900',
+    usedBy: ['Alert — warning heading'],
+  },
+  {
+    token: 'palette.warning.highlight',
+    frontendToken: 'PaletteWarningHighlight',
+    role: 'Tinted warning highlight background — used in CssBaseline highlight surfaces.',
+    hex: HueYellow100,
+    alias: 'hue.yellow.100',
+    usedBy: ['CssBaseline — highlight bg'],
+  },
+];
+
+export const dangerRows = [
+  {
+    token: 'palette.danger.lighter',
+    frontendToken: 'PaletteDangerLighter',
+    role: 'Subtle red tint for soft error backgrounds.',
+    hex: HueRed50,
+    alias: 'hue.red.50',
+    usedBy: ['Chip — error bg'],
+  },
+  {
+    token: 'palette.danger.light',
+    frontendToken: 'PaletteDangerLight',
+    role: 'Mid-light red used for muted destructive surfaces and disabled-state text.',
+    hex: HueRed300,
+    alias: 'hue.red.300',
+    usedBy: ['Button — destructive disabled'],
+  },
+  {
+    token: 'palette.danger.main',
+    frontendToken: 'PaletteDangerMain',
+    role: 'The default danger color — destructive action backgrounds, error icons, error borders, focus rings.',
+    hex: HueRed500,
+    alias: 'hue.red.500',
+    usedBy: ['Button — destructive bg', 'Button — destructive focus'],
+  },
+  {
+    token: 'palette.danger.dark',
+    frontendToken: 'PaletteDangerDark',
+    role: 'Stronger red for hover/active destructive states and error helper text.',
+    hex: HueRed700,
+    alias: 'hue.red.700',
+    usedBy: ['Button — destructive hover', 'Radio — error active'],
+  },
+  {
+    token: 'palette.danger.darker',
+    frontendToken: 'PaletteDangerDarker',
+    role: 'Darkest danger intensity — destructive pressed state and accent text.',
+    hex: HueRed800,
+    alias: 'hue.red.800',
+    usedBy: ['Button — destructive pressed', 'Alert — error accent text'],
+  },
+  {
+    token: 'palette.danger.text',
+    frontendToken: 'PaletteDangerText',
+    role: 'Mid-red intended for error text content.',
+    hex: HueRed600,
+    alias: 'hue.red.600',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.danger.heading',
+    frontendToken: 'PaletteDangerHeading',
+    role: 'Strongest danger heading color — used in error alert headings.',
+    hex: HueRed900,
+    alias: 'hue.red.900',
+    usedBy: ['Alert — error heading'],
+  },
+  {
+    token: 'palette.danger.highlight',
+    frontendToken: 'PaletteDangerHighlight',
+    role: 'Tinted error highlight background — used in destructive secondary surfaces and helper-text fills.',
+    hex: HueRed100,
+    alias: 'hue.red.100',
+    usedBy: [
+      'Button — destructive secondary bg',
+      'CssBaseline — error helper bg',
+    ],
+  },
+];
+
+export const neutralAlphaRows = [
+  {
+    token: 'palette.neutral.main',
+    frontendToken: 'PaletteNeutralMain',
+    role: 'Neutral chrome value (mid-gray) — reserved for body chrome surfaces; no current direct consumers.',
+    hex: HueNeutral600,
+    alias: 'hue.neutral.600',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.neutral.dark',
+    frontendToken: 'PaletteNeutralDark',
+    role: 'Strongest neutral — body copy and primary text color, also concatenated with alpha tokens for translucent dark overlays.',
+    hex: HueNeutral900,
+    alias: 'hue.neutral.900',
+    usedBy: ['Switch — color', 'Tabs — color', 'Alert — text'],
+  },
+  {
+    token: 'palette.alpha.opaque',
+    frontendToken: 'PaletteAlphaOpaque',
+    role: 'Fully opaque alpha-byte (FF). Appended to a hex color to express "100% opaque" in tooling that expects an explicit alpha channel.',
+    value: 'FF',
+    usedBy: ['— (unused in current code)'],
+  },
+  {
+    token: 'palette.alpha.semi',
+    frontendToken: 'PaletteAlphaSemi',
+    role: 'Semi-transparent alpha-byte (BF, ~75% opacity). Concatenated onto base hex colors to produce translucent fills and overlay tints.',
+    value: 'BF',
+    usedBy: ['Alert — info bg', 'Alert — warning bg', 'Alert — error bg'],
+  },
+];
+
+export const neutralHueSteps = [
+  {
+    figmaToken: 'hue.neutral.white',
+    frontendToken: 'HueNeutralWhite',
+    hex: HueNeutralWhite,
+  },
+  {
+    figmaToken: 'hue.neutral.50',
+    frontendToken: 'HueNeutral50',
+    hex: HueNeutral50,
+  },
+  {
+    figmaToken: 'hue.neutral.100',
+    frontendToken: 'HueNeutral100',
+    hex: HueNeutral100,
+  },
+  {
+    figmaToken: 'hue.neutral.200',
+    frontendToken: 'HueNeutral200',
+    hex: HueNeutral200,
+  },
+  {
+    figmaToken: 'hue.neutral.300',
+    frontendToken: 'HueNeutral300',
+    hex: HueNeutral300,
+  },
+  {
+    figmaToken: 'hue.neutral.400',
+    frontendToken: 'HueNeutral400',
+    hex: HueNeutral400,
+  },
+  {
+    figmaToken: 'hue.neutral.500',
+    frontendToken: 'HueNeutral500',
+    hex: HueNeutral500,
+  },
+  {
+    figmaToken: 'hue.neutral.600',
+    frontendToken: 'HueNeutral600',
+    hex: HueNeutral600,
+  },
+  {
+    figmaToken: 'hue.neutral.700',
+    frontendToken: 'HueNeutral700',
+    hex: HueNeutral700,
+  },
+  {
+    figmaToken: 'hue.neutral.800',
+    frontendToken: 'HueNeutral800',
+    hex: HueNeutral800,
+  },
+  {
+    figmaToken: 'hue.neutral.900',
+    frontendToken: 'HueNeutral900',
+    hex: HueNeutral900,
+  },
+];
+
+export const blueHueSteps = [
+  { figmaToken: 'hue.blue.50', frontendToken: 'HueBlue50', hex: HueBlue50 },
+  { figmaToken: 'hue.blue.100', frontendToken: 'HueBlue100', hex: HueBlue100 },
+  { figmaToken: 'hue.blue.200', frontendToken: 'HueBlue200', hex: HueBlue200 },
+  { figmaToken: 'hue.blue.300', frontendToken: 'HueBlue300', hex: HueBlue300 },
+  { figmaToken: 'hue.blue.400', frontendToken: 'HueBlue400', hex: HueBlue400 },
+  { figmaToken: 'hue.blue.500', frontendToken: 'HueBlue500', hex: HueBlue500 },
+  { figmaToken: 'hue.blue.600', frontendToken: 'HueBlue600', hex: HueBlue600 },
+  { figmaToken: 'hue.blue.700', frontendToken: 'HueBlue700', hex: HueBlue700 },
+  { figmaToken: 'hue.blue.800', frontendToken: 'HueBlue800', hex: HueBlue800 },
+  { figmaToken: 'hue.blue.900', frontendToken: 'HueBlue900', hex: HueBlue900 },
+];
+
+export const redHueSteps = [
+  { figmaToken: 'hue.red.50', frontendToken: 'HueRed50', hex: HueRed50 },
+  { figmaToken: 'hue.red.100', frontendToken: 'HueRed100', hex: HueRed100 },
+  { figmaToken: 'hue.red.200', frontendToken: 'HueRed200', hex: HueRed200 },
+  { figmaToken: 'hue.red.300', frontendToken: 'HueRed300', hex: HueRed300 },
+  { figmaToken: 'hue.red.400', frontendToken: 'HueRed400', hex: HueRed400 },
+  { figmaToken: 'hue.red.500', frontendToken: 'HueRed500', hex: HueRed500 },
+  { figmaToken: 'hue.red.600', frontendToken: 'HueRed600', hex: HueRed600 },
+  { figmaToken: 'hue.red.700', frontendToken: 'HueRed700', hex: HueRed700 },
+  { figmaToken: 'hue.red.800', frontendToken: 'HueRed800', hex: HueRed800 },
+  { figmaToken: 'hue.red.900', frontendToken: 'HueRed900', hex: HueRed900 },
+];
+
+export const greenHueSteps = [
+  { figmaToken: 'hue.green.50', frontendToken: 'HueGreen50', hex: HueGreen50 },
+  {
+    figmaToken: 'hue.green.100',
+    frontendToken: 'HueGreen100',
+    hex: HueGreen100,
+  },
+  {
+    figmaToken: 'hue.green.200',
+    frontendToken: 'HueGreen200',
+    hex: HueGreen200,
+  },
+  {
+    figmaToken: 'hue.green.300',
+    frontendToken: 'HueGreen300',
+    hex: HueGreen300,
+  },
+  {
+    figmaToken: 'hue.green.400',
+    frontendToken: 'HueGreen400',
+    hex: HueGreen400,
+  },
+  {
+    figmaToken: 'hue.green.500',
+    frontendToken: 'HueGreen500',
+    hex: HueGreen500,
+  },
+  {
+    figmaToken: 'hue.green.600',
+    frontendToken: 'HueGreen600',
+    hex: HueGreen600,
+  },
+  {
+    figmaToken: 'hue.green.700',
+    frontendToken: 'HueGreen700',
+    hex: HueGreen700,
+  },
+  {
+    figmaToken: 'hue.green.800',
+    frontendToken: 'HueGreen800',
+    hex: HueGreen800,
+  },
+  {
+    figmaToken: 'hue.green.900',
+    frontendToken: 'HueGreen900',
+    hex: HueGreen900,
+  },
+];
+
+export const yellowHueSteps = [
+  {
+    figmaToken: 'hue.yellow.50',
+    frontendToken: 'HueYellow50',
+    hex: HueYellow50,
+  },
+  {
+    figmaToken: 'hue.yellow.100',
+    frontendToken: 'HueYellow100',
+    hex: HueYellow100,
+  },
+  {
+    figmaToken: 'hue.yellow.200',
+    frontendToken: 'HueYellow200',
+    hex: HueYellow200,
+  },
+  {
+    figmaToken: 'hue.yellow.300',
+    frontendToken: 'HueYellow300',
+    hex: HueYellow300,
+  },
+  {
+    figmaToken: 'hue.yellow.400',
+    frontendToken: 'HueYellow400',
+    hex: HueYellow400,
+  },
+  {
+    figmaToken: 'hue.yellow.500',
+    frontendToken: 'HueYellow500',
+    hex: HueYellow500,
+  },
+  {
+    figmaToken: 'hue.yellow.600',
+    frontendToken: 'HueYellow600',
+    hex: HueYellow600,
+  },
+  {
+    figmaToken: 'hue.yellow.700',
+    frontendToken: 'HueYellow700',
+    hex: HueYellow700,
+  },
+  {
+    figmaToken: 'hue.yellow.800',
+    frontendToken: 'HueYellow800',
+    hex: HueYellow800,
+  },
+  {
+    figmaToken: 'hue.yellow.900',
+    frontendToken: 'HueYellow900',
+    hex: HueYellow900,
+  },
+];
+
+export const accentOneHueSteps = [
+  {
+    figmaToken: 'hue.accentOne.50',
+    frontendToken: 'HueAccentOne50',
+    hex: HueAccentOne50,
+  },
+  {
+    figmaToken: 'hue.accentOne.100',
+    frontendToken: 'HueAccentOne100',
+    hex: HueAccentOne100,
+  },
+  {
+    figmaToken: 'hue.accentOne.200',
+    frontendToken: 'HueAccentOne200',
+    hex: HueAccentOne200,
+  },
+  {
+    figmaToken: 'hue.accentOne.300',
+    frontendToken: 'HueAccentOne300',
+    hex: HueAccentOne300,
+  },
+  {
+    figmaToken: 'hue.accentOne.400',
+    frontendToken: 'HueAccentOne400',
+    hex: HueAccentOne400,
+  },
+  {
+    figmaToken: 'hue.accentOne.500',
+    frontendToken: 'HueAccentOne500',
+    hex: HueAccentOne500,
+  },
+  {
+    figmaToken: 'hue.accentOne.600',
+    frontendToken: 'HueAccentOne600',
+    hex: HueAccentOne600,
+  },
+  {
+    figmaToken: 'hue.accentOne.700',
+    frontendToken: 'HueAccentOne700',
+    hex: HueAccentOne700,
+  },
+  {
+    figmaToken: 'hue.accentOne.800',
+    frontendToken: 'HueAccentOne800',
+    hex: HueAccentOne800,
+  },
+  {
+    figmaToken: 'hue.accentOne.900',
+    frontendToken: 'HueAccentOne900',
+    hex: HueAccentOne900,
+  },
+];
+
+export const accentTwoHueSteps = [
+  {
+    figmaToken: 'hue.accentTwo.50',
+    frontendToken: 'HueAccentTwo50',
+    hex: HueAccentTwo50,
+  },
+  {
+    figmaToken: 'hue.accentTwo.100',
+    frontendToken: 'HueAccentTwo100',
+    hex: HueAccentTwo100,
+  },
+  {
+    figmaToken: 'hue.accentTwo.200',
+    frontendToken: 'HueAccentTwo200',
+    hex: HueAccentTwo200,
+  },
+  {
+    figmaToken: 'hue.accentTwo.300',
+    frontendToken: 'HueAccentTwo300',
+    hex: HueAccentTwo300,
+  },
+  {
+    figmaToken: 'hue.accentTwo.400',
+    frontendToken: 'HueAccentTwo400',
+    hex: HueAccentTwo400,
+  },
+  {
+    figmaToken: 'hue.accentTwo.500',
+    frontendToken: 'HueAccentTwo500',
+    hex: HueAccentTwo500,
+  },
+  {
+    figmaToken: 'hue.accentTwo.600',
+    frontendToken: 'HueAccentTwo600',
+    hex: HueAccentTwo600,
+  },
+  {
+    figmaToken: 'hue.accentTwo.700',
+    frontendToken: 'HueAccentTwo700',
+    hex: HueAccentTwo700,
+  },
+  {
+    figmaToken: 'hue.accentTwo.800',
+    frontendToken: 'HueAccentTwo800',
+    hex: HueAccentTwo800,
+  },
+  {
+    figmaToken: 'hue.accentTwo.900',
+    frontendToken: 'HueAccentTwo900',
+    hex: HueAccentTwo900,
+  },
+];
+
+export const accentThreeHueSteps = [
+  {
+    figmaToken: 'hue.accentThree.50',
+    frontendToken: 'HueAccentThree50',
+    hex: HueAccentThree50,
+  },
+  {
+    figmaToken: 'hue.accentThree.100',
+    frontendToken: 'HueAccentThree100',
+    hex: HueAccentThree100,
+  },
+  {
+    figmaToken: 'hue.accentThree.200',
+    frontendToken: 'HueAccentThree200',
+    hex: HueAccentThree200,
+  },
+  {
+    figmaToken: 'hue.accentThree.300',
+    frontendToken: 'HueAccentThree300',
+    hex: HueAccentThree300,
+  },
+  {
+    figmaToken: 'hue.accentThree.400',
+    frontendToken: 'HueAccentThree400',
+    hex: HueAccentThree400,
+  },
+  {
+    figmaToken: 'hue.accentThree.500',
+    frontendToken: 'HueAccentThree500',
+    hex: HueAccentThree500,
+  },
+  {
+    figmaToken: 'hue.accentThree.600',
+    frontendToken: 'HueAccentThree600',
+    hex: HueAccentThree600,
+  },
+  {
+    figmaToken: 'hue.accentThree.700',
+    frontendToken: 'HueAccentThree700',
+    hex: HueAccentThree700,
+  },
+  {
+    figmaToken: 'hue.accentThree.800',
+    frontendToken: 'HueAccentThree800',
+    hex: HueAccentThree800,
+  },
+  {
+    figmaToken: 'hue.accentThree.900',
+    frontendToken: 'HueAccentThree900',
+    hex: HueAccentThree900,
+  },
+];
+
+export const accentFourHueSteps = [
+  {
+    figmaToken: 'hue.accentFour.50',
+    frontendToken: 'HueAccentFour50',
+    hex: HueAccentFour50,
+  },
+  {
+    figmaToken: 'hue.accentFour.100',
+    frontendToken: 'HueAccentFour100',
+    hex: HueAccentFour100,
+  },
+  {
+    figmaToken: 'hue.accentFour.200',
+    frontendToken: 'HueAccentFour200',
+    hex: HueAccentFour200,
+  },
+  {
+    figmaToken: 'hue.accentFour.300',
+    frontendToken: 'HueAccentFour300',
+    hex: HueAccentFour300,
+  },
+  {
+    figmaToken: 'hue.accentFour.400',
+    frontendToken: 'HueAccentFour400',
+    hex: HueAccentFour400,
+  },
+  {
+    figmaToken: 'hue.accentFour.500',
+    frontendToken: 'HueAccentFour500',
+    hex: HueAccentFour500,
+  },
+  {
+    figmaToken: 'hue.accentFour.600',
+    frontendToken: 'HueAccentFour600',
+    hex: HueAccentFour600,
+  },
+  {
+    figmaToken: 'hue.accentFour.700',
+    frontendToken: 'HueAccentFour700',
+    hex: HueAccentFour700,
+  },
+  {
+    figmaToken: 'hue.accentFour.800',
+    frontendToken: 'HueAccentFour800',
+    hex: HueAccentFour800,
+  },
+  {
+    figmaToken: 'hue.accentFour.900',
+    frontendToken: 'HueAccentFour900',
+    hex: HueAccentFour900,
+  },
+];
+
+# Colors
+
+This page is the single source of truth for color in Okta One — for designers working in Figma and
+developers writing code. Every value below is pulled directly from `@okta/odyssey-design-tokens`
+(the same package the app imports), so this page can never drift from what actually ships.
+
+Source of design intent: [Odyssey Foundations — Color](https://www.figma.com/design/PwozqzB5vKQlal68ObJpaq/Odyssey-Foundations?node-id=1-170).
+
+Every token below is listed with two names:
+
+- **Figma token** — the dot-notation name used in the Figma file (e.g. `palette.primary.main`,
+  `hue.blue.500`). Use this when referencing a color in a design file or handoff.
+- **Frontend token** — the PascalCase named export from `@okta/odyssey-design-tokens` (e.g.
+  `PalettePrimaryMain`, `HueBlue500`). Use this when writing code.
+
+**Never hardcode a hex value in code.** Always import the named frontend token from
+`@okta/odyssey-design-tokens`.
+
+## How the two layers relate
+
+Odyssey's color system has two layers:
+
+- **Hue** — the raw color ramp (Figma `hue.blue.500` / frontend `HueBlue500`, etc.). These are the
+  primitive swatches designers pick from in Figma.
+- **Palette** — semantic tokens (Figma `palette.primary.main` / frontend `PalettePrimaryMain`, etc.)
+  that alias to a specific Hue step and carry a _role_ (e.g. "primary button background"). These are
+  what components actually reference.
+
+**Prefer Palette tokens in product code.** Reach for a raw Hue token only when there's no semantic
+token that fits (e.g. a one-off illustration accent).
+
+## Semantic Palette Tokens
+
+### Primary
+
+8 modifiers from `palette.primary.lighter` (subtle backgrounds) through `palette.primary.heading`
+(strongest contrast). Each token aliases to a step in the `hue.blue.*` scale.
+
+<TokenCardGrid rows={primaryRows} />
+
+### Success
+
+8 modifiers from `palette.success.lighter` through `palette.success.heading`. Each token aliases to
+a step in the `hue.green.*` scale.
+
+<TokenCardGrid rows={successRows} />
+
+### Warning
+
+8 modifiers from `palette.warning.lighter` through `palette.warning.heading`. Each token aliases to
+a step in the `hue.yellow.*` scale. Most modifiers are not yet referenced directly in code —
+components currently use Hue/Yellow tokens directly for intermediate intensities.
+
+<TokenCardGrid rows={warningRows} />
+
+### Danger
+
+8 modifiers from `palette.danger.lighter` (subtle error backgrounds) through `palette.danger.heading`
+(strongest contrast). Each token aliases to a step in the `hue.red.*` scale.
+
+<TokenCardGrid rows={dangerRows} />
+
+### Neutral & Alpha
+
+Chrome and overlay tokens that don't belong to any status family. `palette.neutral.*` covers body
+text and dark surface chrome; `palette.alpha.*` are alpha-byte values appended to hex colors (e.g.
+`#272727` + `BF`) to produce translucent overlays.
+
+<TokenCardGrid rows={neutralAlphaRows} />
+
+## Hue Scale
+
+The full primitive ramp each Palette family aliases from. Use these directly only when a semantic
+Palette token doesn't fit the use case.
+
+### Neutral
+
+<HueSwatchTable steps={neutralHueSteps} />
+
+### Blue — backs the Primary palette
+
+<HueSwatchTable steps={blueHueSteps} />
+
+### Red — backs the Danger palette
+
+<HueSwatchTable steps={redHueSteps} />
+
+### Green — backs the Success palette
+
+<HueSwatchTable steps={greenHueSteps} />
+
+### Yellow — backs the Warning palette
+
+<HueSwatchTable steps={yellowHueSteps} />
+
+## Hue Accent Scale
+
+Supplementary accent ramps for data visualization, tagging, and other contexts that need more
+distinct hues than the status palettes provide. These have no semantic Palette aliases yet — use
+the raw Hue token directly and confirm with design before introducing a new accent into product UI.
+
+### Accent One
+
+<HueSwatchTable steps={accentOneHueSteps} />
+
+### Accent Two
+
+<HueSwatchTable steps={accentTwoHueSteps} />
+
+### Accent Three
+
+<HueSwatchTable steps={accentThreeHueSteps} />
+
+### Accent Four
+
+<HueSwatchTable steps={accentFourHueSteps} />

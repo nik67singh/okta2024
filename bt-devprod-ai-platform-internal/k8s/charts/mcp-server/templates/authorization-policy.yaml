@@ -1,0 +1,34 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-ingress-and-mesh-{{ include "mcp-server.name" . }}
+  namespace: {{ include "mcp-server.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "mcp-server.name" . }}
+    owner: {{ .Values.labels.owner | default "tdi-architecture" }}
+    environment: {{ .Values.labels.environment | default "prod" }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "mcp-server.selectorLabels" . | nindent 6 }}
+  rules:
+    # Same-namespace traffic — product-portable; renders `[<namespace>]` for any product.
+    # NEVER hardcode a product slug here.
+    - from:
+        - source:
+            namespaces: [{{ include "mcp-server.namespace" . }}]
+    # Istio IngressGateway data plane (istio-ingress — separate from istio-system control plane).
+    - from:
+        - source:
+            namespaces: [istio-ingress]
+    - from:
+        - source:
+            namespaces: [kube-system]
+    - from:
+        - source:
+            namespaces: [monitoring]
+    {{- range .Values.additionalAllowedNamespaces }}
+    - from:
+        - source:
+            namespaces: [{{ . }}]
+    {{- end }}

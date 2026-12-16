@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langsmith-clickhouse-system-log-config
+  namespace: langchain
+data:
+  system-log-retention.xml: |
+    <clickhouse>
+        <!-- Disable high-volume ClickHouse system telemetry on embedded LangSmith
+             instances. These tables (query_log, trace_log, processors_profile_log,
+             etc.) do not hold LangSmith trace data but can consume tens of GiB on
+             the shared PVC. Use LangSmith/K8s/Grafana metrics for ops instead. -->
+        <processors_profile_log remove="1"/>
+        <trace_log remove="1"/>
+        <query_thread_log remove="1"/>
+        <query_views_log remove="1"/>
+        <query_log remove="1"/>
+        <part_log remove="1"/>
+        <metric_log remove="1"/>
+        <asynchronous_metric_log remove="1"/>
+        <session_log remove="1"/>
+        <text_log remove="1"/>
+    </clickhouse>

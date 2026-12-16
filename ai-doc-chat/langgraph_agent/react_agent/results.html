@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LangGraph Agent Test Results</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px 30px;
+            text-align: center;
+        }
+        header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+        .content {
+            padding: 40px 30px;
+        }
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+        .summary-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+            text-align: center;
+        }
+        .summary-card h3 {
+            font-size: 0.9em;
+            opacity: 0.85;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .summary-card .value {
+            font-size: 2.5em;
+            font-weight: bold;
+        }
+        .summary-card .unit {
+            font-size: 0.9em;
+            opacity: 0.85;
+            margin-top: 5px;
+        }
+        .status-success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+        .status-failed {
+            background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%);
+        }
+        .section {
+            margin-bottom: 50px;
+        }
+        .section h2 {
+            font-size: 1.8em;
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+        .chart-container {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            border: 1px solid #e9ecef;
+        }
+        .chart-container h3 {
+            font-size: 1.2em;
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .metrics-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        .metrics-table th {
+            background: #667eea;
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+        }
+        .metrics-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #e9ecef;
+        }
+        .metrics-table tr:hover {
+            background: #f8f9fa;
+        }
+        .metric-label {
+            color: #666;
+            font-weight: 500;
+        }
+        .metric-value {
+            color: #333;
+            font-weight: 600;
+        }
+        .details-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            font-size: 0.95em;
+        }
+        .details-table th {
+            background: #667eea;
+            color: white;
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+        }
+        .details-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #e9ecef;
+        }
+        .details-table tr:hover {
+            background: #f8f9fa;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            font-weight: 600;
+        }
+        .badge-success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .badge-failed {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .latency-bar {
+            display: inline-block;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            height: 20px;
+            border-radius: 4px;
+            margin-right: 10px;
+            vertical-align: middle;
+        }
+        footer {
+            background: #f8f9fa;
+            padding: 20px;
+            text-align: center;
+            color: #666;
+            border-top: 1px solid #e9ecef;
+            font-size: 0.9em;
+        }
+        .highlight {
+            background-color: #fff3cd;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🚀 LangGraph Agent Test Results</h1>
+            <p>Load Performance Testing Report</p>
+        </header>
+        
+        <div class="content">
+            <!-- Summary Section -->
+            <div class="summary-grid" id="summaryGrid"></div>
+            
+            <!-- Performance Metrics Section -->
+            <div class="section">
+                <h2>📊 Performance Metrics</h2>
+                <div class="charts-grid">
+                    <div class="chart-container">
+                        <h3>Latency Distribution</h3>
+                        <canvas id="latencyChart"></canvas>
+                    </div>
+                    <div class="chart-container">
+                        <h3>Request Timeline</h3>
+                        <canvas id="timelineChart"></canvas>
+                    </div>
+                </div>
+                <table class="metrics-table">
+                    <tr>
+                        <td class="metric-label">Total Requests</td>
+                        <td class="metric-value" id="totalRequests">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Success Rate</td>
+                        <td class="metric-value" id="successRate">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Total Duration</td>
+                        <td class="metric-value" id="totalDuration">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Throughput</td>
+                        <td class="metric-value" id="throughput">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Mean Latency</td>
+                        <td class="metric-value" id="meanLatency">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Min Latency</td>
+                        <td class="metric-value" id="minLatency">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Max Latency</td>
+                        <td class="metric-value" id="maxLatency">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Median Latency</td>
+                        <td class="metric-value" id="medianLatency">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">P95 Latency</td>
+                        <td class="metric-value" id="p95Latency">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">P99 Latency</td>
+                        <td class="metric-value" id="p99Latency">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Std Dev</td>
+                        <td class="metric-value" id="stdDev">-</td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Individual Results Section -->
+            <div class="section">
+                <h2>📋 Individual Results</h2>
+                <table class="details-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Query</th>
+                            <th>Latency (s)</th>
+                            <th>Response Length</th>
+                            <th>Status</th>
+                            <th>Timestamp</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsTableBody">
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Test Info Section -->
+            <div class="section">
+                <h2>ℹ️ Test Information</h2>
+                <table class="metrics-table">
+                    <tr>
+                        <td class="metric-label">Start Time</td>
+                        <td class="metric-value" id="startTime">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">End Time</td>
+                        <td class="metric-value" id="endTime">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Test Duration</td>
+                        <td class="metric-value" id="testDuration">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Agent ID</td>
+                        <td class="metric-value" id="agentId">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Test Mode</td>
+                        <td class="metric-value" id="testMode">-</td>
+                    </tr>
+                    <tr>
+                        <td class="metric-label">Workers</td>
+                        <td class="metric-value" id="workers">-</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        <footer>
+            <p>Generated on <span id="generatedTime"></span> | LangGraph Agent Testing Framework</p>
+        </footer>
+    </div>
+
+    <script>
+        // Load results.json
+        fetch('results.json')
+            .then(response => response.json())
+            .then(data => {
+                populateResults(data);
+            })
+            .catch(error => console.error('Error loading results:', error));
+
+        function populateResults(data) {
+            const session = data.test_session;
+            const loadPerf = data.results.load_performance;
+            const metrics = loadPerf.metrics;
+
+            // Populate Summary Cards
+            const summaryGrid = document.getElementById('summaryGrid');
+            const summaryData = [
+                { label: 'Total Requests', value: metrics.total_requests, unit: 'requests' },
+                { label: 'Success Rate', value: metrics.success_rate.toFixed(1), unit: '%', class: metrics.success_rate === 100 ? 'status-success' : 'status-failed' },
+                { label: 'Throughput', value: metrics.throughput.toFixed(2), unit: 'req/s' },
+                { label: 'Mean Latency', value: metrics.mean_latency.toFixed(2), unit: 's' }
+            ];
+
+            summaryData.forEach(item => {
+                const card = document.createElement('div');
+                card.className = `summary-card ${item.class || ''}`;
+                card.innerHTML = `
+                    <h3>${item.label}</h3>
+                    <div class="value">${item.value}</div>
+                    <div class="unit">${item.unit}</div>
+                `;
+                summaryGrid.appendChild(card);
+            });
+
+            // Populate Metrics Table
+            document.getElementById('totalRequests').textContent = metrics.total_requests;
+            document.getElementById('successRate').textContent = metrics.success_rate.toFixed(1) + '%';
+            document.getElementById('totalDuration').textContent = metrics.total_duration.toFixed(2) + 's';
+            document.getElementById('throughput').textContent = metrics.throughput.toFixed(2) + ' req/s';
+            document.getElementById('meanLatency').textContent = metrics.mean_latency.toFixed(2) + 's';
+            document.getElementById('minLatency').textContent = metrics.min_latency.toFixed(2) + 's';
+            document.getElementById('maxLatency').textContent = metrics.max_latency.toFixed(2) + 's';
+            document.getElementById('medianLatency').textContent = metrics.median_latency.toFixed(2) + 's';
+            document.getElementById('p95Latency').textContent = metrics.p95_latency.toFixed(2) + 's';
+            document.getElementById('p99Latency').textContent = metrics.p99_latency.toFixed(2) + 's';
+            document.getElementById('stdDev').textContent = metrics.stdev_latency.toFixed(2) + 's';
+
+            // Populate Test Info
+            document.getElementById('startTime').textContent = new Date(session.start_time).toLocaleString();
+            document.getElementById('endTime').textContent = new Date(session.end_time).toLocaleString();
+            document.getElementById('testDuration').textContent = session.duration_seconds.toFixed(2) + 's';
+            document.getElementById('agentId').textContent = session.agent_id;
+            document.getElementById('testMode').textContent = loadPerf.mode.charAt(0).toUpperCase() + loadPerf.mode.slice(1);
+            document.getElementById('workers').textContent = loadPerf.workers;
+
+            // Populate Individual Results Table
+            const tableBody = document.getElementById('resultsTableBody');
+            loadPerf.individual_results.forEach(result => {
+                const row = document.createElement('tr');
+                const statusClass = result.success ? 'badge-success' : 'badge-failed';
+                const statusText = result.success ? 'Success' : 'Failed';
+                row.innerHTML = `
+                    <td>#${result.query_id}</td>
+                    <td>${result.query}</td>
+                    <td>${result.latency.toFixed(2)}s</td>
+                    <td>${result.response_length} chars</td>
+                    <td><span class="status-badge ${statusClass}">${statusText}</span></td>
+                    <td>${new Date(result.timestamp).toLocaleTimeString()}</td>
+                `;
+                tableBody.appendChild(row);
+            });
+
+            // Generate Charts
+            generateLatencyChart(loadPerf.individual_results, metrics);
+            generateTimelineChart(loadPerf.individual_results);
+
+            // Generated time
+            document.getElementById('generatedTime').textContent = new Date().toLocaleString();
+        }
+
+        function generateLatencyChart(results, metrics) {
+            const ctx = document.getElementById('latencyChart').getContext('2d');
+            const latencies = results.map(r => r.latency * 1000); // Convert to ms
+            
+            new Chart(ctx, {
+                type: 'histogram',
+                data: {
+                    labels: 'Latency (ms)',
+                    datasets: [{
+                        label: 'Latency Distribution',
+                        data: latencies,
+                        backgroundColor: 'rgba(102, 126, 234, 0.6)',
+                        borderColor: 'rgba(102, 126, 234, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Frequency'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Latency (ms)'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function generateTimelineChart(results) {
+            const ctx = document.getElementById('timelineChart').getContext('2d');
+            const timestamps = results.map(r => new Date(r.timestamp).toLocaleTimeString());
+            const latencies = results.map(r => r.latency * 1000); // Convert to ms
+            
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: timestamps,
+                    datasets: [{
+                        label: 'Latency Over Time',
+                        data: latencies,
+                        borderColor: 'rgba(102, 126, 234, 1)',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4,
+                        pointRadius: 4,
+                        pointBackgroundColor: 'rgba(102, 126, 234, 1)',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            display: true
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Latency (ms)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>

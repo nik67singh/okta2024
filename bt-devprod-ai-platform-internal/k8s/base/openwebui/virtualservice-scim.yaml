@@ -1,0 +1,38 @@
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: scim-chat
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+spec:
+  hosts: [scim.chat.placeholder.atko.ai]
+  gateways:
+    - istio-system/agents-gateway
+  http:
+    - name: scim
+      match:
+        - uri:
+            exact: /api/v1/scim/v2
+        - uri:
+            prefix: /api/v1/scim/v2/
+        - uri:
+            exact: /api/auth/operator/scim/v2
+        - uri:
+            prefix: /api/auth/operator/scim/v2/
+      headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: scim.chat.placeholder.atko.ai
+          remove: [X-Forwarded-Port]
+      route:
+        - destination:
+            host: openwebui.litellm.svc.cluster.local
+            port:
+              number: 8000
+      timeout: 300s
+    - name: block-other-paths
+      directResponse:
+        status: 404

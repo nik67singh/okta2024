@@ -1,0 +1,3 @@
+# Placeholder to keep this directory present in git before any middleware
+# migrations are added. Drop revision files alongside this file (or remove
+# this .gitkeep once any real revision exists).

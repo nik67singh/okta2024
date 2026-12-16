@@ -1,0 +1,225 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Data Fetching" />
+
+# Data Fetching
+
+Data moves through this app in three ways: client components call our own `/api/*`
+routes via `apiFetch`, server components/actions call FastAPI directly via
+`serverFetch`, and the `/api/*` Route Handlers are the BFF layer that bridges the
+two — the browser never talks to FastAPI directly, and FastAPI's internal URL
+(`API_INTERNAL_URL`) is never sent to the browser.
+
+```text
+Client component ──apiFetch──▶ /api/* Route Handler ──serverFetch──▶ FastAPI
+Server component/action ────────────serverFetch───────────────────▶ FastAPI
+```
+
+## Client-side: `apiFetch`
+
+`src/lib/apiFetch.ts` is a thin typed wrapper around `fetch` for calling our own
+`/api/*` routes from client components and hooks. It throws `ApiFetchError` on a
+non-2xx response so every caller has one failure path, and returns `res.json()`
+typed as `T` instead of `any`:
+
+```ts
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit
+): Promise<T> {
+  const res = await fetch(path, init);
+  if (!res.ok) throw new ApiFetchError(res.status);
+  return res.json() as Promise<T>;
+}
+```
+
+`useServiceNowTickets` (`src/hooks/useServiceNowTickets.ts`) is the canonical
+consumer — a hook that calls `apiFetch`, catches failures, and exposes
+`{ tickets, isLoading, errorMessage }` rather than throwing into the component
+tree:
+
+```ts
+apiFetch<TicketsApiResponse>('/api/servicenow/tickets')
+  .then(({ tickets: incoming, notLinked, error }) => {
+    if (notLinked || error) setErrorMessage(UNABLE_TO_LOAD_MESSAGE);
+    else setTickets(incoming);
+  })
+  .catch(() => setErrorMessage(UNABLE_TO_LOAD_MESSAGE))
+  .finally(() => setIsLoading(false));
+```
+
+`Sidebar` (`src/app/(dashboard)/_components/Sidebar.tsx`) uses `apiFetch` directly
+inside `useCallback`/effect bodies for the recents list and per-thread title
+polling — it doesn't go through a dedicated hook, since the polling/pagination
+logic is specific to that component.
+
+Only two files import `apiFetch` today (`useServiceNowTickets.ts`, `Sidebar.tsx`).
+It's exclusively for browser code hitting our own `/api/*` routes — never point it
+at FastAPI directly.
+
+## Server-side: `serverFetch`
+
+`src/lib/serverFetch.ts` is the shared HTTP machinery for talking to FastAPI over
+the internal network. It resolves the base URL from `API_INTERNAL_URL`, forwards
+only the `okta1_session` cookie (stripping analytics/third-party cookies before
+they leave Next.js), sets `cache: 'no-store'` on every request, and throws a
+caller-supplied error class (defaulting to `ApiError`) on non-2xx:
+
+```ts
+export async function serverFetch<T>(
+  path: string,
+  opts: FetchOptions = {},
+  makeError: ErrorFactory = (status, detail) => new ApiError(status, detail)
+): Promise<T> { ... }
+```
+
+`serverFetchRaw` is the same thing minus the throw/parse — it returns the raw
+`Response` so a caller can stream the body or relay headers (`Set-Cookie`, SSE).
+
+Nothing calls `serverFetch` directly. Instead there are two typed wrapper modules
+built on top of it:
+
+- **`src/lib/apiClient.ts`** — auth, connectors, and v1 thread endpoints (`getMe`,
+  `postLogout`, `postConnectorLink`, `getThreadInterrupt`, `getAIResponse`, …).
+- **`src/lib/langgraphClient.ts`** — LangGraph Platform thread endpoints
+  (`listThreads`, `getThreadHistory`, `openRunStream`, `submitFeedback`).
+
+Both re-specialize `serverFetch`'s error factory (`ApiError` /
+`LangGraphApiError`) so callers can `instanceof`-check failures, e.g.
+`getThreadInterrupt` maps a 404 to `null` but rethrows anything else. The
+backend returns 200 with a `null` body for a thread that isn't paused; the 404
+branch keeps older backends working:
+
+```ts
+try {
+  return await apiFetch<HitlInterrupt>(
+    `/api/v2/langgraph/threads/${id}/interrupt`,
+    { cookie }
+  );
+} catch (e) {
+  if (e instanceof ApiError && e.status === 404) return null;
+  throw e;
+}
+```
+
+These wrappers are consumed from two places: Server Actions (`src/app/actions.ts`)
+and Route Handlers (`src/app/api/**/route.ts`) — never from a client component.
+
+## Server Actions: `src/app/actions.ts`
+
+`'use server'` functions that server components/client components call directly
+(no `fetch`, no route). Each pulls the incoming cookie via `next/headers`'
+`cookies()` and hands it to an `apiClient` wrapper:
+
+```ts
+export async function handleNewThread(
+  prompt: string
+): Promise<{ thread_id: string }> {
+  const cookieStore = await cookies();
+  const { thread_id } = await postNewThread(cookieStore.toString(), prompt);
+  return { thread_id };
+}
+```
+
+`getThread` composes three `apiClient` calls (metadata, history, interrupt) into
+one `Thread` — including tolerating a failed interrupt lookup so a transient
+error there doesn't break the whole thread load. `handleLogout` composes a
+`postLogout` call with a `redirect('/api/auth/logout')`, because clearing two
+different cookie shapes (legacy + post-migration domain) requires emitting two
+`Set-Cookie` headers from a route response, which a Server Action can't do
+directly — see the comment in `actions.ts` for the full reasoning.
+
+Server Actions are for mutations/queries invoked from React (form actions, event
+handlers passed down as props) where you want a typed function call instead of
+constructing a `fetch` to your own API. `(dashboard)/layout.tsx` calls `getMe`
+from `apiClient` directly (not through a Server Action) since it's already a
+server component doing its own data load, not responding to a user action.
+
+## Route Handlers: `src/app/api/**/route.ts`
+
+Most Route Handlers are thin proxies: read the cookie off the incoming request,
+call an `apiClient`/`langgraphClient` wrapper, reshape the response for the
+frontend's domain types, and return `NextResponse.json`. `api/servicenow/tickets`
+is representative — it maps FastAPI's ticket shape into `ServiceNowTicket` and
+translates a `409` (not linked) into a `notLinked` flag the hook checks instead of
+treating it as a hard error:
+
+```ts
+try {
+  const data = await getServiceNowTickets(cookie);
+  return NextResponse.json({ tickets: data.tickets.map(...) });
+} catch (err) {
+  if (err instanceof ApiError && err.status === 409) {
+    return NextResponse.json({ tickets: [], notLinked: true });
+  }
+  return NextResponse.json({ tickets: [], error: true }, { status: 500 });
+}
+```
+
+`api/auth/login` is even thinner — call `getLoginUrl`, then issue a redirect
+straight to Okta (falling back to `/login?error=server_error` on failure). Use
+`publicUrl()` (`src/lib/publicUrl.ts`) for any server-side redirect target — behind
+the ALB, `req.nextUrl.origin` resolves to the pod's internal hostname, not the
+public one.
+
+`api/recents` is a good example of _reshaping_: it doesn't just forward
+FastAPI's `Thread[]`, it maps `thread_id`/`title`/`title_status` into the
+frontend's `RecentChat` shape and derives `hasMore` from whether a full page came
+back.
+
+### The streaming exception: `api/langgraph/threads/[id]/runs/stream`
+
+This one isn't a thin proxy — it pipes an SSE `ReadableStream` through instead of
+buffering JSON. It validates/parses the body, calls `openRunStream` (which
+returns a raw `Response` via `serverFetchRaw`), and on success wraps
+`upstream.body` in a `withHeartbeat` transform that injects `: keepalive\n\n`
+every 15s so the ALB's idle timeout doesn't close the connection during model
+"thinking" gaps. Every other route in this codebase returns `NextResponse.json`;
+this is the only one returning a raw streaming `Response`.
+
+## Streaming: `agentStream.ts` + `langgraphClient.ts`
+
+Two layers, same shape as the request/response case:
+
+- **`src/lib/langgraphClient.ts`**`.openRunStream` (server-side) opens the SSE
+  connection to FastAPI and hands back the raw `Response` — used only inside the
+  `runs/stream` Route Handler above, never exposed to the browser directly.
+- **`src/lib/agentStream.ts`**`.runAgent` (client-side) is an async generator that
+  `fetch`es that same Route Handler, parses the SSE frames itself (handling both
+  the `values` cumulative-state channel and the `custom` realtime channel), and
+  `yield`s thinking-step labels as they arrive.
+
+`Chat` (`src/app/(dashboard)/_components/Chat.tsx`) is the only consumer:
+
+```ts
+for await (const label of runAgent(threadId, message, signal, formValues)) {
+  setThinkingLabel(label);
+}
+```
+
+Note what `runAgent` deliberately does _not_ yield: the final answer. A
+postprocess node personalizes the answer server-side after `final_answer` is
+emitted, so `Chat` calls `getThread` (the Server Action) once the stream closes
+to read the canonical, personalized answer — don't try to surface the raw
+streamed answer as the final message.
+
+## Other `src/lib/` helpers
+
+- **`cookies.ts`** — client-side helpers for the `isFirstTimeLoggingIn` marker
+  cookie (`document.cookie` reads/writes), unrelated to session auth.
+- **`publicUrl.ts`** — builds a browser-reachable URL from
+  `NEXT_PUBLIC_BASE_URL` for server-side redirects, since the request's own
+  origin isn't trustworthy behind the ALB.
+- **`safeNavigationUrl.ts`** — validates a string is a safe `http(s)` (or
+  root-relative) URL before it's used as a navigation target, to block
+  javascript:/data: scheme injection.
+
+## Which one do I use?
+
+| You're writing...                                      | Use                                                                                                                                                                           |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A client component/hook fetching from our own `/api/*` | `apiFetch`                                                                                                                                                                    |
+| A Server Action or server component talking to FastAPI | `serverFetch` via `apiClient`/`langgraphClient` — never `serverFetch` directly                                                                                                |
+| A new FastAPI endpoint wrapper                         | Add it to `apiClient.ts` (auth/connectors/v1 threads) or `langgraphClient.ts` (LangGraph thread endpoints), not a new module                                                  |
+| A Route Handler                                        | Thin proxy: forward the cookie, call the typed wrapper, reshape the response — unless you're piping a stream, in which case return the raw `Response` like `runs/stream` does |
+| A streamed agent response in the UI                    | `runAgent` from `agentStream.ts`, consumed with `for await`                                                                                                                   |

@@ -1,0 +1,346 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: agents-pipeline-pr-router
+# =============================================================================
+# Lightweight PR dispatch router for GitHub repos shared by multiple products
+# (e.g. okta-one + okta-one-studio on atko-bt/okta-one). Triggered by the
+# repo-scoped `<rootSlug>-pr` Sensor (e.g. okta-one-pr) — NOT by per-product PR sensors.
+#
+# What it does:
+#   1. GitHub Pulls Files API (paginated, up to 3000 files) → PR changed files
+#   2. Apply the same product-touched predicate as agents-pipeline-pr setup
+#   3. Submit zero or more agents-pipeline-pr child Workflows (one per touched
+#      product) — fire-and-forget; children own status + PR comments
+#
+# Fail-open: if the file list is too large for the API (>3000), GitHub returns
+# a diff-too-large error, or the Pulls Files API is temporarily unavailable
+# (curl timeout / 5xx after retries), submit ALL products on the repo rather
+# than skip one.
+#
+# Does NOT clone, set commit status, or post PR comments.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: agents-pipeline-pr-router
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+
+  arguments:
+    parameters:
+      - name: event-type
+      - name: repo
+      - name: repo-url
+      - name: products-json
+      - name: pr-number
+      - name: revision
+      - name: branch
+      - name: actor
+        value: ""
+      - name: base-sha
+      - name: before-revision
+        value: ""
+
+  entrypoint: main
+  activeDeadlineSeconds: 600
+  parallelism: 5
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  templates:
+    - name: main
+      dag:
+        tasks:
+          - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"pull_requests":"read"}'
+
+          - name: detect-products-touched
+            depends: generate-github-token.Succeeded
+            template: detect-products-touched
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}'
+
+          - name: submit-product-pr
+            depends: detect-products-touched.Succeeded
+            template: submit-product-pr
+            arguments:
+              parameters:
+                - name: product-slug
+                  value: '{{ `{{item.slug}}` }}'
+                - name: product-repo
+                  value: '{{ `{{item.repo}}` }}'
+                - name: ci-path
+                  value: '{{ `{{item.ciPath}}` }}'
+                - name: sibling-paths
+                  value: '{{ `{{item.siblingPaths}}` }}'
+            withParam: '{{ `{{tasks.detect-products-touched.outputs.parameters.products-to-run}}` }}'
+
+    - name: detect-products-touched
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: github-token
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            PR_NUMBER="{{ `{{workflow.parameters.pr-number}}` }}"
+            PRODUCTS_JSON='{{ `{{workflow.parameters.products-json}}` }}'
+            IGNORE_PATHS='{{ .Values.deployIgnorePaths | toJson }}'
+
+            if [ -z "$PR_NUMBER" ]; then
+              echo "ERROR: missing pr-number — cannot list PR changed files"
+              exit 1
+            fi
+
+            CHANGED=""
+            PAGE=1
+            PER_PAGE=100
+            FAIL_OPEN=0
+            HEADERS=$(mktemp)
+            BODY=$(mktemp)
+            cleanup() { rm -f "$HEADERS" "$BODY"; }
+            trap cleanup EXIT
+
+            # GitHub Pulls Files can be slow on large PRs (multi-KB JSON pages).
+            # Retry transient curl/GitHub failures before giving up. After retries
+            # are exhausted on timeout/network errors, fail-open (same as 406/422
+            # / diff-too-large) so the PR still gets CI instead of silent no-op.
+            fetch_pull_files_page() {
+              local url="$1"
+              local attempt max_attempts=4
+              local http_code curl_rc
+              for attempt in $(seq 1 "$max_attempts"); do
+                echo "fetch (attempt ${attempt}/${max_attempts}): ${url}" >&2
+                set +e
+                http_code=$(curl -sS --max-time 120 --connect-timeout 15 \
+                  -o "$BODY" -D "$HEADERS" -w "%{http_code}" \
+                  -H "Authorization: token ${TOKEN}" \
+                  -H "Accept: application/vnd.github+json" \
+                  "$url")
+                curl_rc=$?
+                set -e
+                if [ "$curl_rc" -eq 0 ]; then
+                  printf '%s' "$http_code"
+                  return 0
+                fi
+                echo "WARNING: curl failed (exit ${curl_rc}) on attempt ${attempt}/${max_attempts}" >&2
+                if [ "$attempt" -lt "$max_attempts" ]; then
+                  sleep $((attempt * 5))
+                fi
+              done
+              printf 'curl-failed:%s' "$curl_rc"
+              return 1
+            }
+
+            while true; do
+              URL="https://api.github.com/repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=${PER_PAGE}&page=${PAGE}"
+
+              if ! FETCH_RESULT=$(fetch_pull_files_page "$URL"); then
+                if [[ "$FETCH_RESULT" != curl-failed:* ]]; then
+                  FETCH_RESULT="curl-failed:28"
+                fi
+              fi
+              if [[ "$FETCH_RESULT" == curl-failed:* ]]; then
+                CURL_RC="${FETCH_RESULT#curl-failed:}"
+                echo "WARNING: GitHub pulls files unavailable after retries (curl exit ${CURL_RC}) — fail-open to all products"
+                FAIL_OPEN=1
+                break
+              fi
+              HTTP_CODE="$FETCH_RESULT"
+
+              if [ "$HTTP_CODE" = "406" ] || [ "$HTTP_CODE" = "422" ]; then
+                MSG=$(jq -r '.message // empty' "$BODY" 2>/dev/null || true)
+                echo "WARNING: PR file list unavailable (HTTP ${HTTP_CODE}: ${MSG}) — fail-open to all products"
+                FAIL_OPEN=1
+                break
+              fi
+              if [ "$HTTP_CODE" != "200" ]; then
+                MSG=$(jq -r '.message // empty' "$BODY" 2>/dev/null || echo "HTTP ${HTTP_CODE}")
+                if [[ "$HTTP_CODE" =~ ^5 ]]; then
+                  echo "WARNING: GitHub pulls files unavailable (HTTP ${HTTP_CODE}: ${MSG}) — fail-open to all products"
+                  FAIL_OPEN=1
+                  break
+                fi
+                echo "ERROR: GitHub pulls files failed: ${MSG}"
+                cat "$BODY" >&2 || true
+                exit 1
+              fi
+
+              if jq -e '.message' "$BODY" >/dev/null 2>&1 && ! jq -e 'type=="array"' "$BODY" >/dev/null 2>&1; then
+                MSG=$(jq -r '.message' "$BODY")
+                if echo "$MSG" | grep -qiE 'too_large|maximum number of files|diff exceeded'; then
+                  echo "WARNING: ${MSG} — fail-open to all products"
+                  FAIL_OPEN=1
+                  break
+                fi
+                echo "ERROR: GitHub pulls files failed: ${MSG}"
+                exit 1
+              fi
+
+              COUNT=$(jq 'length' "$BODY")
+              echo "page ${PAGE}: ${COUNT} files"
+              if [ "$COUNT" = "0" ]; then
+                break
+              fi
+
+              PAGE_FILES=$(jq -r '.[].filename' "$BODY")
+              CHANGED="${CHANGED}${PAGE_FILES}"$'\n'
+
+              if ! grep -qiE 'rel="next"|rel=next' "$HEADERS"; then
+                break
+              fi
+
+              PAGE=$((PAGE + 1))
+              # GitHub caps pull file lists at 3000 (100/page × 30 pages max).
+              if [ "$PAGE" -gt 30 ]; then
+                echo "WARNING: hit 3000-file pagination cap — fail-open to all products"
+                FAIL_OPEN=1
+                break
+              fi
+            done
+
+            echo "changed files (${FAIL_OPEN} fail-open):"
+            printf '%s\n' "$CHANGED"
+
+            python3 - "$CHANGED" "$PRODUCTS_JSON" "$FAIL_OPEN" "$IGNORE_PATHS" << 'PYEOF'
+            import json, sys
+
+            changed_str, products_json, fail_open_str = sys.argv[1], sys.argv[2], sys.argv[3]
+            ignore_prefixes = json.loads(sys.argv[4]) if len(sys.argv) > 4 else []
+            fail_open = fail_open_str == "1"
+            changed_files = {ln for ln in changed_str.strip().splitlines() if ln.strip()}
+            # Drop deploy-ignored paths (e.g. AppConfig flag config, DPE-448) so a
+            # flag-only change never triggers a product code build / PR CI.
+            changed_files = {f for f in changed_files if not any(f.startswith(p) for p in ignore_prefixes)}
+            products = json.loads(products_json)
+
+            def product_touched(product):
+                ci_path = (product.get("ciPath") or "").rstrip("/")
+                sibling_paths = [
+                    s.rstrip("/")
+                    for s in (product.get("siblingPaths") or "").split(",")
+                    if s.strip()
+                ]
+                if not changed_files:
+                    return False
+                if ci_path:
+                    return any(p.startswith(ci_path + "/") for p in changed_files)
+                if sibling_paths:
+                    sibling_prefixes = [sp + "/" for sp in sibling_paths]
+                    return any(
+                        not any(p.startswith(sp) for sp in sibling_prefixes)
+                        for p in changed_files
+                    )
+                return True
+
+            if fail_open:
+                to_run = products
+                print("WARNING: fail-open active — submitting all products on repo")
+            else:
+                to_run = [p for p in products if product_touched(p)]
+
+            with open("/tmp/products-to-run.json", "w") as f:
+                json.dump(to_run, f)
+
+            print(f"products-to-run: {[p['slug'] for p in to_run]}")
+            PYEOF
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+      outputs:
+        parameters:
+          - name: products-to-run
+            valueFrom:
+              path: /tmp/products-to-run.json
+
+    - name: submit-product-pr
+      inputs:
+        parameters:
+          - name: product-slug
+          - name: product-repo
+          - name: ci-path
+          - name: sibling-paths
+      resource:
+        action: create
+        manifest: |
+          apiVersion: argoproj.io/v1alpha1
+          kind: Workflow
+          metadata:
+            generateName: {{ `{{inputs.parameters.product-slug}}` }}-ci-pr-
+            namespace: argo-workflows
+            labels:
+              workflows.argoproj.io/cluster-workflow-template: agents-pipeline-pr
+              product: {{ `{{inputs.parameters.product-slug}}` }}
+              repository: {{ `{{inputs.parameters.product-slug}}` }}
+              trigger: pull_request
+              dispatched-by: pr-router
+          spec:
+            entrypoint: main
+            serviceAccountName: argo-workflows-sa
+            workflowTemplateRef:
+              name: agents-pipeline-pr
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: event-type
+                  value: pull_request
+                - name: pr-number
+                  value: {{ `{{workflow.parameters.pr-number}}` | quote }}
+                - name: revision
+                  value: {{ `{{workflow.parameters.revision}}` | quote }}
+                - name: branch
+                  value: {{ `{{workflow.parameters.branch}}` | quote }}
+                - name: repo-url
+                  value: {{ `{{workflow.parameters.repo-url}}` | quote }}
+                - name: before-revision
+                  value: ""
+                - name: actor
+                  value: {{ `{{workflow.parameters.actor}}` | quote }}
+                - name: base-sha
+                  value: {{ `{{workflow.parameters.base-sha}}` | quote }}
+                - name: product
+                  value: {{ `{{inputs.parameters.product-slug}}` | quote }}
+                - name: repo
+                  value: {{ `{{inputs.parameters.product-repo}}` | quote }}
+                - name: ci-path
+                  value: {{ `{{inputs.parameters.ci-path}}` | quote }}
+                - name: sibling-paths
+                  value: {{ `{{inputs.parameters.sibling-paths}}` | quote }}

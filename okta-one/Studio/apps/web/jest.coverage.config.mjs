@@ -1,0 +1,55 @@
+import baseConfig from "./jest.config.mjs";
+
+const coverageGateFiles = [
+  "src/components/sidebar/index.tsx",
+  "src/components/sidebar/index.styles.ts",
+  "src/components/sidebar/nav-items.tsx",
+  "src/components/sidebar/nav-utils.ts",
+  "src/components/sidebar/profile-utils.ts",
+  "src/components/sidebar/translations.ts",
+  "src/components/sidebar/atoms/**/*.{ts,tsx}",
+  "src/components/sidebar/molecules/**/*.{ts,tsx}",
+  "src/components/sidebar/organisms/**/*.{ts,tsx}",
+  "src/components/common/listing/ListingPageTemplate.tsx",
+  "src/components/common/listing/constants.ts",
+  "src/components/common/listing/translations.ts",
+  "src/components/common/listing/atoms/**/*.{ts,tsx}",
+  "src/components/common/listing/molecules/**/*.{ts,tsx}",
+  "src/components/common/listing/organisms/**/*.{ts,tsx}",
+  "src/components/common/listing/utils/**/*.{ts,tsx}",
+  "src/components/common/workflow-stepper/WorkflowStepper.styles.ts",
+  "src/components/common/workflow-stepper/atoms/WorkflowStepError.tsx",
+  "src/components/common/workflow-stepper/atoms/WorkflowStepperFooter.tsx",
+  "src/components/common/workflow-stepper/molecules/WorkflowStepContentFrame.tsx",
+  "src/components/common/workflow-stepper/molecules/WorkflowStepperSidebar.tsx",
+  "src/components/common/workflow-stepper/organisms/WorkflowStepperTemplate.tsx",
+  "src/components/common/workflow-stepper/store/workflow-stepper-store.ts",
+  "src/components/common/details-drawer/**/*.{ts,tsx}",
+  "src/features/skills/components/CloneOrigin.tsx",
+  "!src/**/*.test.{ts,tsx}",
+  "!src/**/*.stories.{ts,tsx}",
+  "!src/**/types.ts",
+  "!src/components/common/details-drawer/index.ts",
+];
+
+export default {
+  ...baseConfig,
+  collectCoverageFrom: coverageGateFiles,
+  coverageProvider: "v8",
+  coverageReporters: ["text", "text-summary"],
+  coverageThreshold: {
+    global: {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+  },
+  testMatch: [
+    "<rootDir>/src/components/sidebar/index.test.tsx",
+    "<rootDir>/src/components/common/listing/**/*.test.{ts,tsx}",
+    "<rootDir>/src/components/common/details-drawer/**/*.test.{ts,tsx}",
+    "<rootDir>/src/features/skills/components/CloneOrigin.test.tsx",
+    "<rootDir>/src/components/common/workflow-stepper/**/*.test.{ts,tsx}",
+  ],
+};

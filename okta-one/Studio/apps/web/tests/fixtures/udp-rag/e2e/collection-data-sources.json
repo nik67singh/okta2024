@@ -1,0 +1,14 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "name": "E2E Product Documentation",
+    "connector_type": "web-crawler",
+    "status": "active"
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000102",
+    "name": "E2E Draft Release Notes",
+    "connector_type": "google-drive",
+    "status": "draft"
+  }
+]

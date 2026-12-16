@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "source": "pytest",
+  "generated_at_utc": "2026-07-01T13:02:00.927782+00:00",
+  "html_report": "/Users/nikhil.singh/OKTA-WORKSPACE/reports/test_report.html",
+  "summary": {
+    "collected": 22,
+    "passed": 11,
+    "failed": 2,
+    "skipped": 5,
+    "exitstatus": 1
+  }
+}

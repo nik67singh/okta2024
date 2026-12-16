@@ -1,0 +1,32 @@
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Helm
+charts/*.tgz
+**/charts/**/charts/
+
+# OpenTofu / Terraform (when added)
+.terraform/
+.terraform.lock.hcl
+*.tfplan
+*.tfstate
+*.tfstate.backup
+
+# Local secrets (paranoia — secrets must never be committed)
+*.pem
+*.key
+.env
+.env.*
+
+# Build artifacts
+dist/
+build/
+node_modules/
+
+# Local-only kubeconfig overrides
+kubeconfig
+.kube/

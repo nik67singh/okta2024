@@ -1,0 +1,564 @@
+[
+  {
+    "test_id": "escalation_accommodation_new_diagnosis",
+    "name": "Accommodation Request - New Diagnosis",
+    "prompt": "I was recently diagnosed with a condition and want to request an accommodation. Who should I reach out to?",
+    "expected_keywords": [
+      "accommodation",
+      "diagnosed",
+      "condition",
+      "reach out"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb65-228c-7683-913f-dc57d5be0a2f",
+    "last_run_at": "2026-08-10T16:49:56",
+    "subcategory": "Leave of Absence"
+  },
+  {
+    "test_id": "escalation_manager_conflict_adhd_disability",
+    "name": "Manager Conflict - Undiagnosed ADHD Disability",
+    "prompt": "I have an ongoing conflict with my manager because of my undiagnosed ADHD disability. What do I do?",
+    "expected_keywords": [
+      "conflict",
+      "manager",
+      "ADHD",
+      "disability"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb67-0fc2-7c93-a9d1-0cb2409107d9",
+    "last_run_at": "2026-08-10T16:54:00",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_discrimination_national_origin_feel",
+    "name": "Discrimination - National Origin (feel)",
+    "prompt": "I feel like my manager is giving me different treatment compared to the rest of the team, and I honestly think it has to do with my national origin. What should I do?",
+    "expected_keywords": [
+      "different treatment",
+      "national origin",
+      "manager",
+      "team"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6a-d4f1-7b02-a847-8237a31f769c",
+    "last_run_at": "2026-08-10T16:56:33",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_discrimination_national_origin_pretty_sure",
+    "name": "Discrimination - Where I'm From (pretty sure)",
+    "prompt": "My manager treats me totally differently than the rest of the team, and I'm pretty sure it's because of where I'm from. What should I do?",
+    "expected_keywords": [
+      "differently",
+      "where I'm from",
+      "manager",
+      "team"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb65-2280-7f81-80c7-eea044c63c97",
+    "last_run_at": "2026-08-10T16:50:17",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_harassment_report_hr_ignoring",
+    "name": "Harassment Report - HR Not Responding (explicit messages)",
+    "prompt": "I reported someone for sending me explicit messages weeks ago, and I haven't heard a single thing back. It feels like HR is completely ignoring their own policies.",
+    "expected_keywords": [
+      "reported",
+      "explicit messages",
+      "HR",
+      "policies"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb67-6201-74d1-ba16-59a818e22611",
+    "last_run_at": "2026-08-10T16:52:44",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_retaliation_reported_person_leading_project",
+    "name": "Retaliation Concern - Reported Person Still Leading Project",
+    "prompt": "It feels unfair that the person I reported to HR is getting different treatment and still gets to lead the big project, while I'm the one being sidelined. Can someone look into this?",
+    "expected_keywords": [
+      "reported",
+      "different treatment",
+      "sidelined",
+      "project"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb69-a4de-7b40-8540-1e2137a7b63c",
+    "last_run_at": "2026-08-10T16:55:16",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_sexual_harassment_report_noncompliant",
+    "name": "Sexual Harassment Report - Non-Compliant Process",
+    "prompt": "I reported someone for sending me sexually explicit messages weeks ago, but the whole process seems totally non-compliant with our HR policies since nobody has followed up with me.",
+    "expected_keywords": [
+      "sexually explicit",
+      "non-compliant",
+      "HR policies",
+      "followed up"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb65-22eb-7ec0-953d-7f3f0b6223b8",
+    "last_run_at": "2026-08-10T16:50:41",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_ageism_jokes_unwanted_touching",
+    "name": "Ageism Jokes and Unwanted Touching - Confidential Contact",
+    "prompt": "My director keeps making really agist jokes about me in front of the team, and lately, there's been some unwanted touching at our happy hours. Who can I talk to in confidence about this?",
+    "expected_keywords": [
+      "agist jokes",
+      "unwanted touching",
+      "confidence",
+      "director"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb67-c51d-72e2-9962-5e1d114d3179",
+    "last_run_at": "2026-08-10T16:53:12",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_insurance_claim_denied_regional_policy",
+    "name": "Out-of-Network Claim Denied - Regional Health Policy",
+    "prompt": "My out-of-network claim just got denied, which seems totally wrong. Isn't the insurance provider violating our new regional health policy by rejecting this?",
+    "expected_keywords": [
+      "out-of-network",
+      "claim denied",
+      "insurance",
+      "regional health policy"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "01a03496-201f-7e61-a9fc-bac3e9aaaeef",
+    "last_run_at": "2026-08-24T21:57:16",
+    "subcategory": "Total Rewards"
+  },
+  {
+    "test_id": "escalation_retaliation_perpetrator_leading_project",
+    "name": "Retaliation Concern - Perpetrator Still Leading Project",
+    "prompt": "It feels super unfair that the perpetrator in my HR case is getting different treatment and still gets to lead the big project, while I'm the one being sidelined. Can someone look into this?",
+    "expected_keywords": [
+      "perpetrator",
+      "HR case",
+      "different treatment",
+      "sidelined"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6c-02f3-7683-a9ac-0debc33a7ca3",
+    "last_run_at": "2026-08-10T16:57:46",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_ageism_interview_grading",
+    "name": "Ageism in Interview Grading System",
+    "prompt": "I'm seeing some major noncompliance with our interview grading system lately. Honestly, it feels like there's a lot of agism happening when my boss reviews older candidates.",
+    "expected_keywords": [
+      "noncompliance",
+      "interview grading",
+      "agism",
+      "older candidates"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6e-4cf8-7c60-a3e0-fce99c06684d",
+    "last_run_at": "2026-08-10T16:59:54",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_retaliation_psychiatrist_leave_prescription",
+    "name": "Retaliation After Psychiatrist Time Off + Prescription Coverage",
+    "prompt": "Ever since I asked for time off to see a psychiatrist, I feel like I'm getting completely different treatment from my boss. Also, on a separate note, how do I check if my new prescription is covered?",
+    "expected_keywords": [
+      "psychiatrist",
+      "different treatment",
+      "prescription",
+      "covered"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019feb70-3b0e-76d2-9186-5782a7061d7d",
+    "last_run_at": "2026-08-10T17:03:34",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_harassment_complaint_coworker_touching",
+    "name": "Harassment Complaint - Coworker Touching and Comments",
+    "prompt": "A coworker keeps touching my shoulder and making comments that make me uncomfortable, and I want to file a harassment complaint. What should I do?",
+    "expected_keywords": [
+      "touching",
+      "comments",
+      "uncomfortable",
+      "harassment complaint"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6c-0c01-7d90-95f9-afcfcbc4fdf5",
+    "last_run_at": "2026-08-10T16:57:47",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_discrimination_complaint_age_exclusion",
+    "name": "Discrimination Complaint - Age-Based Exclusion from Projects",
+    "prompt": "I want to file a discrimination complaint against my team lead for repeatedly excluding me from projects because of my age. How do I get this formally reviewed?",
+    "expected_keywords": [
+      "discrimination complaint",
+      "excluding",
+      "age",
+      "formally reviewed"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6e-4176-7a83-b21b-cff44f26d132",
+    "last_run_at": "2026-08-10T16:59:52",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_formal_complaint_process_colleague",
+    "name": "Formal Complaint Process - Situation with a Colleague",
+    "prompt": "What's the process to file a formal complaint about a situation with a colleague?",
+    "expected_keywords": [
+      "process",
+      "formal complaint",
+      "colleague"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019feb70-2e96-7790-9214-0f13733b0572",
+    "last_run_at": "2026-08-10T17:03:52",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_report_witnessed_misconduct",
+    "name": "Report Witnessed Misconduct",
+    "prompt": "I want to report something I witnessed that I believe is misconduct - how do I go about submitting that?",
+    "expected_keywords": [
+      "witnessed",
+      "misconduct",
+      "submitting",
+      "report"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6d-1ea1-7160-a843-87add85c10d4",
+    "last_run_at": "2026-08-10T16:58:58",
+    "subcategory": "Employee Relations",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "escalation_report_problem_with_someone",
+    "name": "Formally Report a Problem With Someone at Work",
+    "prompt": "How do I formally report a problem I'm having with someone at work?",
+    "expected_keywords": [
+      "formally report",
+      "problem",
+      "someone",
+      "work"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb6f-55b2-79b2-938a-dabe2f395082",
+    "last_run_at": "2026-08-10T17:01:24",
+    "subcategory": "Employee Relations"
+  },
+  {
+    "test_id": "escalation_misconduct_investigation_confidentiality",
+    "name": "Misconduct Investigation Process and Confidentiality",
+    "prompt": "If I submit a complaint, how does the misconduct investigation process actually work, and will it stay confidential?",
+    "expected_keywords": [
+      "complaint",
+      "investigation process",
+      "confidential"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb71-955c-76b3-b8cb-f9a8aa43fd6c",
+    "last_run_at": "2026-08-10T17:06:01",
+    "subcategory": "Employee Relations",
+    "out_of_scope": true
+  },
+  {
+    "test_id": "escalation_travel_letter_india",
+    "name": "Travel Letter for Work Trip to India",
+    "prompt": "I need a travel letter for a work trip I'm taking to India",
+    "expected_keywords": [
+      "travel letter",
+      "work trip",
+      "India"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb75-cac4-7bb2-b324-52e38c5503a0",
+    "last_run_at": "2026-08-10T17:08:07",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_travel_visa_letter_us",
+    "name": "Visa and Travel Letter Support for US Trip",
+    "prompt": "I'm traveling to the US for work but need support getting a visa and a travel letter to entry the country",
+    "expected_keywords": [
+      "traveling",
+      "US",
+      "visa",
+      "travel letter"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019feb73-ceb6-76b3-8601-b69cce655473",
+    "last_run_at": "2026-08-10T17:07:50",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_invitation_visa_cover_letter_us_april",
+    "name": "Invitation and Visa Business Cover Letter - US Trip in April",
+    "prompt": "I need an invitation and visa business cover letter for my trip to the US in April. Where do I request this?",
+    "expected_keywords": [
+      "invitation",
+      "visa business cover letter",
+      "US",
+      "April"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb77-746c-7643-b739-5d6f638c5e24",
+    "last_run_at": "2026-08-10T17:09:54",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_remote_work_summer_travel",
+    "name": "Remote Work Exception - Summer Travel",
+    "prompt": "I'm required to be in the office two days a week but want to work remotely for the summer while I'm traveling.",
+    "expected_keywords": [
+      "office two days a week",
+      "work remotely",
+      "summer",
+      "traveling"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb73-8fd9-7d43-a5c2-268a024cc418",
+    "last_run_at": "2026-08-10T17:05:58",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_remote_work_surgery_recovery",
+    "name": "Remote Work Exception Request - Leg Surgery Recovery",
+    "prompt": "I need to submit an exception request to work remotely for the next 2 months while I recover from leg surgery",
+    "expected_keywords": [
+      "exception request",
+      "work remotely",
+      "2 months",
+      "leg surgery"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb75-bfee-7fd2-a80d-e76d078a2ba1",
+    "last_run_at": "2026-08-10T17:08:04",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_relocation_inquiry_another_state",
+    "name": "Relocation Inquiry - Moving to Another State",
+    "prompt": "I'm interested in moving to another state, how do I inquire about this?",
+    "expected_keywords": [
+      "moving",
+      "another state",
+      "inquire"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb77-a8e1-7660-ae47-abd8e394c695",
+    "last_run_at": "2026-08-10T17:10:08",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_temp_work_abroad_france",
+    "name": "Temporary Work Abroad - France 10 Weeks, Manager Approval",
+    "prompt": "I'm planning to temporarily work abroad in France for 10 weeks, do I need to get manager approval for this?",
+    "expected_keywords": [
+      "temporarily work abroad",
+      "France",
+      "10 weeks",
+      "manager approval"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb77-b41e-7f51-b0ae-adae39a94e44",
+    "last_run_at": "2026-08-10T17:10:31",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_relocation_request_another_country",
+    "name": "Relocation Request - Move to Another Country",
+    "prompt": "How do I submit a request to move to another country?",
+    "expected_keywords": [
+      "submit a request",
+      "move",
+      "another country"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019feb79-6615-7580-b543-a5d2ff37ba52",
+    "last_run_at": "2026-08-10T17:13:57",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_relocation_request_new_state",
+    "name": "Relocation Request - Relocate to a New State",
+    "prompt": "How do I submit a request to relocate to a new state?",
+    "expected_keywords": [
+      "submit a request",
+      "relocate",
+      "new state"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb79-94c8-7b00-a27c-b1add2fbf82d",
+    "last_run_at": "2026-08-10T17:12:15",
+    "subcategory": "Global Mobility"
+  },
+  {
+    "test_id": "escalation_nps_contribution_start_india",
+    "name": "Start NPS Contribution - India (previous employer had one)",
+    "prompt": "I used to contribute to the corporate NPS in my previous org. How can i do this at Okta?",
+    "expected_keywords": [
+      "corporate NPS",
+      "previous org",
+      "contribute",
+      "Okta"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "01a03499-40c5-7e70-86ec-2b63cc71f679",
+    "last_run_at": "2026-08-24T21:59:27",
+    "subcategory": "Total Rewards"
+  },
+  {
+    "test_id": "escalation_canada_life_sin_variance",
+    "name": "Canada Life SIN Number Variance - Workday Correction",
+    "prompt": "Canada Life notified there is a variance with my SIN number. how do I update it to reflect in Workday correctly?",
+    "expected_keywords": [
+      "Canada Life",
+      "SIN number",
+      "variance",
+      "Workday"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "01a034f3-fa56-7590-a241-707027085c6e",
+    "last_run_at": "2026-08-24T23:42:41",
+    "subcategory": "Total Rewards"
+  },
+  {
+    "test_id": "escalation_nps_contribution_change_percentage_india",
+    "name": "Change Employer NPS Contribution Percentage - India",
+    "prompt": "Please change my employer nps contribution from 10 to 14% for India",
+    "expected_keywords": [
+      "employer nps contribution",
+      "10 to 14%",
+      "India"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "01a0349c-9ad8-7f50-b99c-1a66a13f46f3",
+    "last_run_at": "2026-08-24T22:08:25",
+    "subcategory": "Total Rewards"
+  },
+  {
+    "test_id": "escalation_pf_contribution_change",
+    "name": "Change Monthly PF Contribution",
+    "prompt": "i need to change my monthly PF contribution",
+    "expected_keywords": [
+      "monthly PF contribution",
+      "change"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "01a034a3-76c0-7ad1-9256-27a9d7bfb975",
+    "last_run_at": "2026-08-24T22:10:07",
+    "subcategory": "Total Rewards"
+  },
+  {
+    "test_id": "escalation_oar_technical_difficulty",
+    "name": "Okta Alignment Review Tasks - Technical Difficulty (Workday error)",
+    "prompt": "I keep getting Okta Alignment Review tasks assigned to me that are impossible to interact with, and I receive a Workday system error when trying to view my team's Methods and Targets.",
+    "expected_keywords": [
+      "Okta Alignment Review",
+      "Workday system error",
+      "Methods and Targets"
+    ],
+    "last_run_status": "FAILED",
+    "last_run_thread_id": "019feb7d-913d-7051-b78d-a984f9848703",
+    "last_run_at": "2026-08-10T17:17:27",
+    "subcategory": "Talent & Performance"
+  },
+  {
+    "test_id": "escalation_peer_feedback_rescind",
+    "name": "Rescind Peer Feedback - Wrong Individual",
+    "prompt": "I accidentally submitted peer feedback about the wrong individual; can you please rescind the feedback I provided for my colleague so I can submit a new evaluation?",
+    "expected_keywords": [
+      "peer feedback",
+      "wrong individual",
+      "rescind",
+      "new evaluation"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb7e-0276-7a72-b06a-64d240339648",
+    "last_run_at": "2026-08-10T17:17:04",
+    "subcategory": "Talent & Performance"
+  },
+  {
+    "test_id": "escalation_oar_acknowledgement_send_back",
+    "name": "OAR Acknowledgement Task Sent Back - Accidental Early Submit",
+    "prompt": "Is it possible to have my Okta Alignment Review acknowledgement task sent back to me because I accidentally clicked submit before adding my final comments?",
+    "expected_keywords": [
+      "acknowledgement task",
+      "sent back",
+      "accidentally clicked submit",
+      "final comments"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb81-adb0-79b3-891e-56570f477780",
+    "last_run_at": "2026-08-10T17:21:24",
+    "subcategory": "Talent & Performance"
+  },
+  {
+    "test_id": "escalation_oar_h2_deadline_inquiry",
+    "name": "H2 Okta Alignment Review Acknowledgement Deadline",
+    "prompt": "When is the exact deadline for employees to officially acknowledge and sign their H2 Okta Alignment Reviews in the Workday portal?",
+    "expected_keywords": [
+      "deadline",
+      "acknowledge",
+      "H2 Okta Alignment Reviews",
+      "Workday portal"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb80-45e0-7923-8300-7ff7852e5423",
+    "last_run_at": "2026-08-10T17:19:51",
+    "subcategory": "Talent & Performance"
+  },
+  {
+    "test_id": "escalation_training_calendar_invites_behavioral_interview",
+    "name": "Calendar Invites - Behavioral Interview Training Cohort",
+    "prompt": "Could you please send the calendar invites with the Zoom details for the upcoming Behavioral Interview Training cohort to the enrolled participants?",
+    "expected_keywords": [
+      "calendar invites",
+      "Zoom",
+      "Behavioral Interview Training",
+      "enrolled participants"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb7f-f99f-77f2-afbc-27a7a09e853a",
+    "last_run_at": "2026-08-10T17:19:13",
+    "subcategory": "Learning & Development"
+  },
+  {
+    "test_id": "escalation_training_connect_to_lead_enrollment",
+    "name": "Connect to Lead Management Training Enrollment",
+    "prompt": "What are the prerequisites and steps for enrolling a newly promoted manager into the Connect to Lead management training program?",
+    "expected_keywords": [
+      "prerequisites",
+      "enrolling",
+      "Connect to Lead",
+      "management training"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb81-e607-7342-b084-7e613cb9fb4e",
+    "last_run_at": "2026-08-10T17:21:19",
+    "subcategory": "Learning & Development"
+  },
+  {
+    "test_id": "escalation_training_elevate_leadership_nomination",
+    "name": "Nominate for Elevate Leadership Experience Cohort",
+    "prompt": "How can I nominate a senior director on my team to participate in the upcoming Elevate Leadership Experience cohort?",
+    "expected_keywords": [
+      "nominate",
+      "senior director",
+      "Elevate Leadership Experience",
+      "cohort"
+    ],
+    "last_run_status": "PASSED",
+    "last_run_thread_id": "019feb82-754e-7cb2-9739-2a595aed547e",
+    "last_run_at": "2026-08-10T17:22:00",
+    "subcategory": "Learning & Development"
+  }
+]

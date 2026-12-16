@@ -1,0 +1,46 @@
+# Secrets — must NEVER end up in an image. .env can carry a Workday
+# access token; .env.local for dev overrides; *.pem/*.key for any local
+# certs.
+.env
+.env.*
+*.env.local
+*.pem
+*.crt
+*.key
+
+# Local virtualenv — pulling this in would bloat the image and conflict
+# with the venv built by the Dockerfile's builder stage.
+.venv/
+venv/
+env/
+
+# Tests + caches — not needed at runtime.
+tests/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Python build artifacts.
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+
+# VCS / IDE / OS metadata.
+.git/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Docs — image doesn't need these.
+README.md
+*.md
+
+# Local config artifacts.
+mcp.json
+mcp.json.local

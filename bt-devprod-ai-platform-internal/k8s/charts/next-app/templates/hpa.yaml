@@ -1,0 +1,33 @@
+{{- if and .Values.hpa.enabled (not .Values.hpa.keda.enabled) }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "next-app.name" . }}
+  namespace: {{ include "next-app.namespace" . }}
+  labels:
+    {{- include "next-app.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '4'
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: {{ include "next-app.name" . }}
+  minReplicas: {{ .Values.hpa.minReplicas }}
+  maxReplicas: {{ .Values.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.targetCPU }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.targetMemory }}
+  behavior:
+    {{- toYaml .Values.hpa.behavior | nindent 4 }}
+{{- end }}

@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Argo Events resources on the tooling cluster.
+#
+# Shared platform layer (env- and product-agnostic):
+#   - network-policies.yaml
+#   - eventbus.yaml + eventbus-pdb.yaml   (NATS JetStream cluster)
+#   - rbac.yaml                           (Sensor → Workflow dispatch)
+#
+# Products-driven layer (rendered by Helm charts via multi-source Helm
+# Applications, NOT in this kustomization):
+#   - EventSource + GitHub webhook ExternalSecret →
+#       k8s/charts/agents-platform-events
+#       k8s/base/argocd/applications/agents-platform-events.yaml
+#   - Per-product Sensors →
+#       k8s/charts/agents-platform-sensor
+#       k8s/base/argocd/applications/agents-platform-sensor.yaml
+#
+# Both charts loop products.yaml — adding a new product = ONE entry in
+# products.yaml, no new YAML files here.
+resources:
+  - network-policies.yaml
+  - eventbus.yaml
+  - eventbus-pdb.yaml
+  - rbac.yaml
+  - ingress.yaml

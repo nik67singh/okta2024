@@ -1,0 +1,71 @@
+---
+# =============================================================================
+# Application: argo-workflows
+# =============================================================================
+# Installs Argo Workflows on the tooling cluster, replacing the manual
+# `helm upgrade --install` flow documented in
+# k8s/base/argo-workflows/values.yaml. Once this Application is synced,
+# Argo Workflows is GitOps-managed.
+#
+# Multi-source spec:
+#   - Source 1: Argo Helm repo (chart fetch)
+#   - Source 2: this git repo (the existing values file, unchanged)
+#
+# Destination: in-cluster (tooling). Argo Workflows must run on the tooling
+# cluster — that's where the controller, EventBus, and pipeline pods live.
+#
+# Bootstrapping: this Application must be created in an ArgoCD instance
+# running on the tooling cluster. Currently a chicken-and-egg: the main
+# `argocd` namespace ArgoCD that should host this manifest does not exist
+# yet; it's a planned addition (root-app of the platform). Until then,
+# either:
+#   1. Create this Application manually after main ArgoCD is installed:
+#        kubectl --context k-int-tooling apply -n argocd -f <this file>
+#   2. Or one of the sub-instances (argocd-dev) can adopt it temporarily by
+#      flipping `metadata.namespace: argocd` → `metadata.namespace: argocd-dev`.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-workflows
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: argo-workflows
+    app.kubernetes.io/part-of: argo
+    owner: tdi-devprod
+spec:
+  project: default
+  sources:
+    # Source 1: Argo Helm repo — fetches the chart at the pinned version.
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-workflows
+      targetRevision: "2.0.11"           # pinned in helm-versions.yaml
+      helm:
+        releaseName: argo-workflows
+        valueFiles:
+          - $values/k8s/base/argo-workflows/values.yaml
+    # Source 2: this repo — exposes the values file at $values/.
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: argo-workflows
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

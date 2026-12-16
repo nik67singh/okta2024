@@ -1,0 +1,21 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["."]
+addopts = "--tb=short -q --html=reports/smoke_report.html --self-contained-html"
+
+markers = [
+    "smoke: basic connectivity and config validation",
+    "openevals: LLM quality evaluation tests",
+    "performance: load and performance tests",
+]
+
+# ── Install tdi-ai-testing framework ──────────────────────────────────────────
+# From S3 (current):
+#   pip install https://s3.us-west-2.amazonaws.com/tdi-ai-testing-packages/tdi-ai-testing/latest/tdi_ai_testing-0.1.0-py3-none-any.whl
+#
+# From JFrog (when write access is granted):
+#   pip install tdi-ai-testing>=0.1.0 \
+#     --index-url https://artifactory.atko.biz/artifactory/api/pypi/pypi-local/simple/ \
+#     --extra-index-url https://pypi.org/simple/
+#
+# Package name: `tdi-ai-testing` | Import name: `tdi_ai_testing`

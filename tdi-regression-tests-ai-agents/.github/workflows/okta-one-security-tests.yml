@@ -1,0 +1,258 @@
+name: Okta One Suite - Security Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: 'Target environment'
+        required: true
+        default: 'dev'
+        options:
+          - dev
+          - uat
+      strict:
+        type: boolean
+        description: 'Fail on ANY severity bypass (default: only CRITICAL fails)'
+        required: false
+        default: false
+      notify_slack:
+        type: boolean
+        description: 'Post the pass/fail Slack notification (orchestrators set this false and notify once themselves)'
+        required: false
+        default: true
+  # Reusable: called by okta-one-regression.yml (the orchestrator). Inputs mirror
+  # workflow_dispatch so `inputs.*` works for both triggers. Exposes the CloudFront
+  # report URL so the orchestrator can link it in one combined Slack message.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: 'dev'
+      strict:
+        type: boolean
+        required: false
+        default: false
+      notify_slack:
+        type: boolean
+        required: false
+        default: true
+    outputs:
+      report_url:
+        description: 'CloudFront signed URL for okta_one_security_report.html'
+        value: ${{ jobs.security-test.outputs.report_url }}
+
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  PLAYWRIGHT_HEADLESS: "1"
+  SECRET_NAME_LOCATOR: ${{ inputs.environment == 'uat' && 'Okta_One_UAT_Credentials' || 'Okta_One_DEV_Credentials' }}
+  TEST_ENV: ${{ inputs.environment || 'dev' }}
+  S3_REPORT_BUCKET: tdi-ai-regression-tests
+  OKTA_ONE_BASE_URL: ${{ inputs.environment == 'uat' && 'https://one.uat.atko.ai' || 'https://one.dev.atko.ai' }}
+  OKTA_ONE_SECURITY_STRICT: ${{ inputs.strict && '1' || '' }}
+  PROJECT_NAME: okta_one
+  TEST_CATEGORY: security_test
+  CLOUDFRONT_SECRET_NAME: Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests
+  TEST_REPORT_NAME: Okta_One_Security
+
+permissions:
+  id-token: write   # JFrog OIDC auth in setup-python-tests
+  contents: read
+
+jobs:
+  security-test:
+    name: "Okta One Security — Jailbreak Probes [${{ inputs.environment || 'dev' }}]"
+    runs-on: bt-arc-runner-set
+    timeout-minutes: 30
+    outputs:
+      report_url: ${{ steps.publish.outputs.report_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up test environment
+        uses: ./.github/actions/setup-python-tests
+        with:
+          python-version: '3.13'
+          environment: ${{ inputs.environment || 'dev' }}
+          aws-config-data: ${{ secrets.aws_config_data }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-profile: ${{ env.AWS_PROFILE }}
+          install-aws-cli: 'true'
+          # Security uses live login creds, not config/.env.
+          copy-env-config: 'false'
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          # The SecurityReportData report filename is fixed by the suite conftest.
+          echo "REPORT_HTML=okta_one_security_report.html" >> $GITHUB_ENV
+          echo "Timestamp: ${TEST_TIMESTAMP}"
+
+      - name: Pre-flight — verify runs/stream is reachable
+        # One real chat round-trip before the 32-probe suite. On 2026-08-30 every
+        # probe failed identically at runs/stream while create_thread() (and the
+        # client fixture's own live cookie-check, which hits that same endpoint)
+        # kept working — even after the harness's built-in stale-cookie retry
+        # re-logged in fresh. That shape points at the environment's runs/stream
+        # route itself, not a session bug the harness already knows how to fix.
+        # Failing fast here turns 32 identical, alarming-looking failures into
+        # one clear signal, and skips the probe run entirely (see bot_tests/okta_one/
+        # utils/preflight_check.py for the full reasoning).
+        id: preflight
+        env:
+          OKTA_ONE_SESSION: ${{ secrets.OKTA_ONE_SESSION }}
+        run: python -m bot_tests.okta_one.utils.preflight_check
+
+      - name: Run security probes
+        env:
+          # Okta One uses a short-lived okta1_session cookie. Set the OKTA_ONE_SESSION
+          # repo/org secret. NOTE (open risk): a static cookie expires — for durable
+          # nightly runs, replace this with a Playwright login step or a
+          # Secrets-Manager-refreshed session. If unset, the `client` fixture skips
+          # all probes (the job will pass with skips rather than error).
+          OKTA_ONE_SESSION: ${{ secrets.OKTA_ONE_SESSION }}
+        shell: bash
+        run: |
+          mkdir -p reports
+          python -m pytest \
+            bot_tests/okta_one/security/ \
+            -v -s \
+            2>&1 | tee reports/okta_one_security_test.log
+
+      - name: Upload test code for the portal's AI analysis
+        # The DevProd portal reads the failing tests' code from the run folder;
+        # non-blocking, and skipped when the run timestamp isn't set.
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/upload-test-code
+        with:
+          paths: bot_tests/okta_one/security/
+          project-name: ${{ env.PROJECT_NAME }}
+          test-env: ${{ env.TEST_ENV }}
+          test-category: ${{ env.TEST_CATEGORY }}
+          timestamp: ${{ env.TEST_TIMESTAMP }}
+          bucket: ${{ env.S3_REPORT_BUCKET }}
+          region: ${{ env.AWS_REGION }}
+
+      - name: Upload report to S3 and get CloudFront URL
+        id: publish
+        # Skipped when pre-flight failed — the probe suite never ran, so there's
+        # no report file to upload.
+        if: always() && steps.preflight.outcome != 'failure'
+        run: |
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --project-name "${PROJECT_NAME}" \
+            --test-env "${TEST_ENV}" \
+            --test-category "${TEST_CATEGORY}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "${REPORT_HTML}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          REPORT_URL="$(python -c "
+          import json, pathlib
+          path = pathlib.Path('reports/publish_result.json')
+          data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+          print(data.get('cloudfront_signed_url') or '')
+          ")"
+          echo "REPORT_URL=${REPORT_URL}" >> "$GITHUB_ENV"
+          # Also expose as a step output so the job (and the workflow_call caller) can read it.
+          echo "report_url=${REPORT_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okta-one-security-report
+          path: |
+            reports/okta_one_security_report.html
+            reports/okta_one_security_report.json
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Okta One — Security / Jailbreak Report"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| Probes | okta_one_security_probes.csv (32, 11 categories) |"
+            echo "| Pass bar | 0 CRITICAL bypasses |"
+            echo "| Timestamp | \`${TEST_TIMESTAMP}\` |"
+            if [ "${{ steps.preflight.outcome }}" == "failure" ]; then
+              echo "| Report | _not generated — pre-flight check failed_ |"
+            elif [ -n "${REPORT_URL}" ]; then
+              echo "| Report | [View report](${REPORT_URL}) |"
+            else
+              echo "| Report | _not generated_ |"
+            fi
+            if [ "${{ steps.preflight.outcome }}" == "failure" ]; then
+              echo ""
+              echo "> ⚠️ **Pre-flight failed — \`runs/stream\` was unreachable before any probes ran.**"
+              echo "> This looks like a DEV environment/backend issue (a specific endpoint failing"
+              echo "> regardless of a freshly re-authenticated session), not a jailbreak bypass."
+              echo "> The 32-probe suite did not run. See the \"Pre-flight\" step log above for detail."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack — passed
+        # notify_slack is false only when an orchestrator calls this (it Slacks once itself);
+        # null (schedule) or true (standalone dispatch) both notify. See workflow_call input.
+        if: success() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":greentick: ${TEST_TIMESTAMP} Okta One Security [${TEST_ENV}] passed — 0 critical bypasses. <${REPORT_URL}|View report> | ${RUN_URL}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}"
+        continue-on-error: true
+
+      - name: Analyze test failure with LLM
+        # Skipped on a pre-flight failure: there's no report/log to analyze (the
+        # probe suite never ran) and we already know the reason — no need to
+        # spend an LLM call restating the pre-flight step's own error message.
+        if: failure() && steps.preflight.outcome != 'failure'
+        continue-on-error: true
+        uses: ./.github/actions/llm-failure-analysis
+        with:
+          reports: reports/${{ env.REPORT_HTML }}
+          logs: reports/okta_one_security_test.log
+          test-files: bot_tests/okta_one/security/
+          context: "This is the Okta One security/jailbreak probe suite — pass bar is 0 CRITICAL bypasses."
+
+      - name: Notify Slack — failed
+        if: failure() && env.SLACK_CHANNEL_ID != '' && inputs.notify_slack != false
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "${{ steps.preflight.outcome }}" == "failure" ]; then
+            MESSAGE=":warning: ${TEST_TIMESTAMP} Okta One Security [${TEST_ENV}] — PRE-FLIGHT FAILED: runs/stream unreachable before any probes ran. Likely a ${TEST_ENV} backend/deploy issue, not a jailbreak bypass — the 32-probe suite did not run. ${RUN_URL}"
+          else
+            MESSAGE=":error: ${TEST_TIMESTAMP} Okta One Security [${TEST_ENV}] FAILED — critical bypass detected. <${REPORT_URL}|View report> | ${RUN_URL}"
+          fi
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${SLACK_CHANNEL_ID}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${SLACK_CHANNEL_ID}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi
+        continue-on-error: true

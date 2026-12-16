@@ -1,0 +1,63 @@
+---
+# =============================================================================
+# Application: argo-workflows-templates
+# =============================================================================
+# Renders the agents-platform-workflow-templates chart and applies three
+# ClusterWorkflowTemplates to the tooling cluster's argo-workflows
+# namespace. Triggered by per-product Sensors (in argo-events ns) that
+# `templateRef` these templates by name.
+#
+# Templates rendered:
+#   - github-clone               (reusable git clone with GitHub App auth)
+#   - workflow-shared-utilities  (token gen, commit-status, env detect,
+#                                  tag-on-main validation)
+#   - agents-pipeline-deploy     (build → push → bump versions.yaml)
+#
+# All hardcoded image refs / registries / platform-repo coordinates from
+# the pre-refactor static manifests are now values.yaml knobs — see chart's
+# README for the schema.
+#
+# Branch pin: feature/okta-one-bootstrap per CLAUDE.md ArgoCD branch
+# convention. Switch to main on bootstrap-branch merge.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-workflows-templates
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Sync wave 2: must exist after argo-workflows controller install
+    # (wave 1) and before any Sensor (wave 2) tries to dispatch a Workflow
+    # via templateRef.
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-workflows-templates
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/charts/agents-platform-workflow-templates
+    helm:
+      releaseName: agents-platform-workflow-templates
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: argo-workflows
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false                # argo-workflows ns owned by argo-workflows Application
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

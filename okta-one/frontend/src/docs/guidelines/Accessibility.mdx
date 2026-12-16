@@ -1,0 +1,159 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Guidelines/Accessibility" />
+
+# Accessibility
+
+## Automated checks: `@storybook/addon-a11y`
+
+`@storybook/addon-a11y` is registered in `.storybook/main.ts` and wired into
+`preview.ts`:
+
+```ts
+// .storybook/preview.ts
+a11y: {
+  test: 'todo',
+},
+```
+
+This addon runs axe-core against every rendered story. `test: 'todo'` means
+violations show up as annotations in the Storybook UI (and in the addon's
+panel) without failing the run — nothing is currently gated on this.
+
+It's also wired into the Vitest Storybook integration
+(`.storybook/vitest.setup.ts` registers `@storybook/addon-a11y/preview`
+annotations, consumed by the `storybookTest` plugin in `vitest.config.ts`),
+so the same axe checks run against every story when `@storybook/addon-vitest`
+executes them — see
+[Testing Conventions](/?path=/docs/guidelines-testing-conventions--docs) for
+where that fits in the test layering. There is no `jest-axe` (or equivalent)
+in Jest unit tests, and no accessibility assertions in the Playwright E2E
+specs under `tests/e2e/` — story-level axe checks are the only automated a11y
+coverage in this repo today.
+
+**Practical effect:** giving a component a story is what gets it axe-checked.
+A component with no `.stories.tsx` has no accessibility coverage at all.
+
+## What Odyssey gives you for free vs. what you own
+
+[Odyssey Design System](/?path=/docs/guidelines-odyssey-design-system--docs)
+components carry their own accessible-name props — e.g. `Button` takes a
+typed `ariaLabel` prop for icon-only buttons:
+
+```tsx
+// WelcomeModal.tsx
+<Button
+  variant="floating"
+  startIcon={<CloseIcon />}
+  ariaLabel="Close"
+  onClick={onClose}
+/>
+```
+
+MUI's `Dialog` (the documented exception for `WelcomeModal` — see Odyssey
+guideline) also brings baseline dialog behavior for free: focus trapping and
+`role="dialog"`/`aria-modal` come from MUI itself, not from anything this
+codebase adds.
+
+The gap shows up wherever a component reaches past Odyssey/MUI into raw
+HTML or a fully custom widget — which happens for things neither library
+covers, like a portal-positioned context menu or a component that needs the
+native Popover API. In those cases, the aria attributes, keyboard handling,
+and focus management are all on you. Real examples in this codebase:
+
+- **`ThreadMenuButton`** and **`AccountMenuButton`** (`src/components/Navigation/components/`)
+  build a custom `role="menu"` / `role="menuitem"` widget portaled to
+  `document.body`, with manual `aria-expanded` on the trigger and explicit
+  focus handling: moving focus into the menu on open, restoring it to the
+  trigger (or a computed next element) on close, and intercepting `Tab` to
+  drive focus manually — because a portaled menu breaks native tab order.
+  See the comments in `ThreadMenuButton.tsx` around `handleMenuKeyDown` for
+  why.
+- **`ThinkingSteps`** (`src/components/Conversation/components/ThinkingSteps/`)
+  is a plain disclosure `<button>` with `aria-expanded={open}` toggling a
+  `Collapse` — the same pattern as the menu triggers above, without the
+  portal complexity.
+- **`CollapsedSidebar`** icon buttons are raw `<button>` elements, each with
+  its own `aria-label` (`"New Chat"`, `"Connect Tools"`, etc.) since an
+  icon-only `<button>` has no accessible name otherwise.
+
+## Patterns already in use — follow these
+
+**`aria-label` on icon-only controls.** Anywhere a button has no visible
+text, it gets an explicit `aria-label`: `CollapsedSidebar`'s nav icons,
+`FeedbackWidget`'s thumbs-up/down and copy buttons, `UserInput`'s dictation
+controls (`"Start dictation"`, `"Cancel recording"`, `"Confirm recording"`),
+and the `Navigation` menu triggers (`"Account options"`, `"Contact options"`,
+`"More options"`).
+
+**`aria-hidden` on decorative elements.** Purely decorative SVG/markup that
+would otherwise be announced with no useful content: `OrbitLoader`'s spinner
+and `ThinkingSteps`' step marker `<span>`.
+
+**`next/image` `alt` text.** Meaningful images get real `alt` text (the
+`"Okta One"` wordmark logo in `LoginForm` and `Navigation`); purely
+decorative images get `alt=""` plus `aria-hidden` (the Dex illustration in
+`LoginForm`, the connector logos above). `DexLogo`, which is an inline SVG
+rather than an `<Image>`, uses `role="img"` + `aria-label="Dex"` on the `svg`
+element to the same effect.
+
+**Visually-hidden text for a landmark that has no visible equivalent.**
+`LoginForm` renders an `<h1>` with no visible presence so the page has a
+real heading landmark, using a dedicated style object:
+
+```tsx
+// LoginForm.styles.ts
+export const visuallyHidden: SxProps<Theme> = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  padding: 0,
+  margin: '-1px',
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
+```
+
+```tsx
+// LoginForm.tsx
+<Box component="h1" sx={visuallyHidden}>
+  Okta One
+</Box>
+```
+
+This is the only occurrence of the pattern today — reach for it if a
+component needs text for assistive tech with no corresponding visible copy,
+rather than inventing a different hidden-text technique.
+
+**Deliberate focus management.** `UserInput` (`src/components/UserInput/`)
+re-focuses its textarea after submit, after a "New chat" navigation, and
+after speech-recognition confirm/cancel, all documented inline with _why_
+(e.g. the `requestAnimationFrame` deferral around App Router's post-nav
+focus reset). `ThreadMenuButton`/`AccountMenuButton` do the open/close focus
+choreography described above. If you're building something with a similar
+shape — a control that opens/closes, or that needs to reclaim focus after an
+async action — these are the components to model after, not first
+principles.
+
+## Watch out for this: `Tooltip`
+
+`src/components/Tooltip/Tooltip.tsx` is a from-scratch component (not from
+Odyssey or MUI) that anchors a native `popover="manual"` element and shows/
+hides it via `mouseenter`/`mouseleave` listeners only. It has no `focus`/
+`blur` handling and no `aria-describedby` linking the trigger to the tooltip
+content. In practice this means the tooltip's content is mouse-only —
+keyboard users tabbing through, say, `CollapsedSidebar`'s icon buttons never
+see it appear.
+
+This isn't necessarily broken today: every current usage (`CollapsedSidebar`)
+also puts the same text in the wrapped button's own `aria-label`, so the
+_accessible name_ is present either way — screen reader users get the label
+regardless of whether the visual tooltip shows. But if you use `Tooltip` for
+supplementary content that _isn't_ duplicated in an `aria-label` (a hint, an
+error detail, extra context), keyboard-only and screen-reader users will
+miss it. Either keep pairing `Tooltip` with a labeled control the way
+`CollapsedSidebar` does, or add focus/blur triggering and an
+`aria-describedby` link before relying on it for anything that isn't also
+expressed another way.

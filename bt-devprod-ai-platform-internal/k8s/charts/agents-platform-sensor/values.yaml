@@ -1,0 +1,60 @@
+---
+# =============================================================================
+# agents-platform-sensor — chart values
+# =============================================================================
+# Consumed by an ArgoCD Application using multi-source Helm. products.yaml
+# (loaded via $values/products.yaml) provides the products list; this chart
+# loops over each entry and emits one Sensor.
+#
+# A product opts INTO sensor generation by carrying the standard fields
+# (slug, repo). To temporarily exclude a product (e.g., during onboarding
+# before the GitHub App is installed on its repo), set
+# `<entry>.sensor.enabled: false` in products.yaml.
+#
+# Defaults below apply to all products; products.yaml entries can override
+# any per-product field.
+# =============================================================================
+
+# Products list — comes from products.yaml at render time. Same shape as the
+# product-namespace chart consumes. Each entry must have at least:
+#   slug:           kebab-case product identifier
+#   repo:           atko-bt/<repo-name>
+# Optional per-entry fields the Sensor uses:
+#   primaryBranch:  defaults to .Values.defaultPrimaryBranch
+#   sensor.enabled: defaults to true
+products: []
+
+# Default primary (dev-deploying) branch for products that don't override.
+# Every onboarded product ships from `main`; per-product overrides go in
+# products.yaml.<entry>.primaryBranch and are reserved for the rare case
+# where a product genuinely deploys from a different branch.
+defaultPrimaryBranch: main
+
+# Default ClusterWorkflowTemplate the Sensor dispatches Workflows from.
+# Override per product only if a product needs a custom pipeline (rare).
+defaultWorkflowTemplate: agents-pipeline-deploy
+
+# ServiceAccount the Sensor + dispatched Workflows run under. Bound to a
+# Role in argo-workflows namespace that grants `create workflows` permission
+# (see k8s/base/argo-events/rbac.yaml).
+sensorServiceAccount: argo-events-sa
+workflowServiceAccount: argo-workflows-sa
+# PR Workflow SA after I-000278 PIA exists. Do not point sensor-pr at this
+# until SRE attaches ai-platform-internal-argo-workflows-pr-tooling.
+prServiceAccount: argo-workflows-pr-sa
+
+# Tooling-cluster scheduling — Sensor pods must not land on the untainted
+# default node. Mirrors EventSource + EventBus (platform pool).
+scheduling:
+  nodeSelector:
+    workload-type: platform
+  tolerations:
+    - key: platform
+      operator: Exists
+      effect: NoSchedule
+
+# Common labels added to every emitted resource.
+commonLabels:
+  app.kubernetes.io/part-of: ai-platform-internal
+  owner: tdi-devprod
+  environment: tooling

@@ -1,0 +1,153 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Hooks/useSpeechRecognition" />
+
+# useSpeechRecognition
+
+**Source:** `src/hooks/useSpeechRecognition.ts`
+
+Wraps the browser's [Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API)
+(`SpeechRecognition`/`webkitSpeechRecognition`) behind a small imperative
+`start` / `confirm` / `cancel` interface, so a component can drive
+voice-to-text dictation without touching the underlying browser API directly.
+
+## Signature
+
+```ts
+const { isRecording, isSupported, start, confirm, cancel } =
+  useSpeechRecognition({
+    onTranscriptUpdate: (transcript: string) => void,
+    onCommit: (finalTranscript: string) => void,
+    onCancel: () => void,
+  });
+```
+
+### Params
+
+<table>
+  <thead>
+    <tr>
+      <th>Param</th>
+      <th>Type</th>
+      <th>Called</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>onTranscriptUpdate</code></td>
+      <td><code>(transcript: string) => void</code></td>
+      <td>On every recognition result, with the accumulated final transcript + current interim words.</td>
+    </tr>
+    <tr>
+      <td><code>onCommit</code></td>
+      <td><code>(finalTranscript: string) => void</code></td>
+      <td>Once, when recognition ends normally (via <code>confirm()</code>), with the full final transcript.</td>
+    </tr>
+    <tr>
+      <td><code>onCancel</code></td>
+      <td><code>() => void</code></td>
+      <td>Once, when recognition is aborted — either via <code>cancel()</code> or a recognition error.</td>
+    </tr>
+  </tbody>
+</table>
+
+Callbacks are stored in refs and refreshed in an effect on every render, so
+`start`/`confirm`/`cancel` stay referentially stable across renders without
+going stale — callers don't need to memoize the handlers for the hook's own
+sake (though downstream `useCallback`/`useEffect` deps in the caller may
+still want to).
+
+## Return value
+
+<table>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Type</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>isRecording</code>
+      </td>
+      <td>
+        <code>boolean</code>
+      </td>
+      <td>
+        <code>true</code> while a recognition session is active.
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>isSupported</code>
+      </td>
+      <td>
+        <code>boolean</code>
+      </td>
+      <td>
+        Computed once on mount (lazy <code>useState</code> initializer) —{' '}
+        <code>true</code> if the browser exposes <code>SpeechRecognition</code>{' '}
+        or <code>webkitSpeechRecognition</code> on <code>window</code>.
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>start</code>
+      </td>
+      <td>
+        <code>() =&gt; void</code>
+      </td>
+      <td>
+        Begins a new recognition session. No-ops if the API isn't available.
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>confirm</code>
+      </td>
+      <td>
+        <code>() =&gt; void</code>
+      </td>
+      <td>
+        Stops recognition normally — triggers <code>onCommit</code> with the
+        accumulated transcript.
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <code>cancel</code>
+      </td>
+      <td>
+        <code>() =&gt; void</code>
+      </td>
+      <td>
+        Aborts recognition immediately — triggers <code>onCancel</code>, and
+        suppresses the pending <code>onCommit</code>.
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+## Behavior
+
+- `continuous: true` and `interimResults: true` are always set, so results
+  stream in as the user speaks rather than waiting for a pause.
+- `lang` is set from `navigator.language` — recognition language always
+  matches the browser's locale, not a configurable prop.
+- Final transcript pieces accumulate in a ref (`accumulatedFinalRef`) across
+  multiple `onresult` events; interim (non-final) text is recomputed each
+  event and concatenated onto the accumulated final text before calling
+  `onTranscriptUpdate`.
+- `cancel()` and a native recognition `onerror` both set an internal
+  "cancelled" flag before stopping, so the `onend` handler knows to skip
+  `onCommit` — `onCommit` only fires after a _normal_ end (via `confirm()`
+  or the browser ending recognition on its own without an error).
+- On unmount, an effect calls `recognitionRef.current?.abort()` to release
+  the microphone if a session is still active.
+
+## Testing
+
+No dedicated unit test file exists for this hook yet (`useSpeechRecognition.test.ts`
+is not present). Coverage today is indirect, via `UserInput`'s own tests/stories.

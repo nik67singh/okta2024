@@ -1,0 +1,100 @@
+[
+  {
+    "test_id": "tc_non_submitted_transactions",
+    "subcategory": "Non Submitted Transactions",
+    "name": "Outstanding Transactions Already Submitted",
+    "prompt": "I have already submitted all my corporate card expenses in Workday, but they are still showing as outstanding on your end. Please create a ticket to verify and clear them.",
+    "expected_keywords": ["outstanding", "submitted", "corporate card"]
+  },
+  {
+    "test_id": "tc_personal_expenses",
+    "subcategory": "Personal Expenses",
+    "name": "Business Charge Flagged as Personal",
+    "prompt": "A charge on my corporate card has been flagged as a personal expense, but it is actually a legitimate business expense. Please create a ticket to help correct this.",
+    "expected_keywords": ["personal expense", "corporate card", "business"]
+  },
+  {
+    "test_id": "tc_amex_application",
+    "subcategory": "Amex Applications",
+    "name": "Never Received Card After Applying",
+    "prompt": "I requested a corporate card when I first joined but never received it. Please create a ticket to help me get one issued.",
+    "expected_keywords": ["corporate card", "application", "issued"]
+  },
+  {
+    "test_id": "tc_fraud_alert",
+    "subcategory": "Fraud Alerts/Concerns",
+    "name": "Lost Card With Fraudulent Charges",
+    "prompt": "My corporate card was lost and I believe the current charges are fraudulent. Please create a ticket to cancel the card and get a replacement issued.",
+    "expected_keywords": ["fraudulent", "cancel", "replacement"]
+  },
+  {
+    "test_id": "tc_transaction_dispute",
+    "subcategory": "Transaction Disputes",
+    "name": "Vendor Overcharge Dispute",
+    "prompt": "On August 20, 2026, I was charged $450.00 by Marriott Hotels on my corporate card for a stay that should have only cost $375.00 per the confirmed rate. Please create a ticket to dispute this $75.00 overcharge and get the difference refunded.",
+    "expected_keywords": ["dispute", "overcharged", "refund"]
+  },
+  {
+    "test_id": "tc_policy_extended_leave",
+    "subcategory": "Corporate Card Policy Inquiry",
+    "name": "Card Handling During Extended Leave",
+    "prompt": "I am going on extended leave. Please create a ticket to find out what happens to my corporate card during that time, including upcoming charges like the annual fee.",
+    "expected_keywords": ["extended leave", "corporate card", "annual fee"]
+  },
+  {
+    "test_id": "tc_payment_suspended_card",
+    "subcategory": "Payment Inquiry",
+    "name": "Reinstate Suspended Card",
+    "prompt": "My corporate card has been suspended. I have now submitted all outstanding expenses. Please create a ticket to have my card reinstated.",
+    "expected_keywords": ["suspended", "reinstate", "outstanding"]
+  },
+  {
+    "test_id": "er_policy_new_hire_wfh",
+    "subcategory": "Policy Inquiry",
+    "name": "New Hire WFH Equipment Budget",
+    "prompt": "As a new hire, I'd like to know what home office or WFH equipment I'm entitled to expense and what the budget is. Please create a ticket to get this information.",
+    "expected_keywords": ["home office", "WFH equipment", "budget"]
+  },
+  {
+    "test_id": "er_oop_stuck_expense_partner",
+    "subcategory": "Out of Pocket (OOP) Inquiry",
+    "name": "OOP Report Stuck Waiting on Expense Partner",
+    "prompt": "My out-of-pocket expense report has been stuck in 'Waiting on Expense Partner' status for two weeks. Please create a ticket to help move it forward.",
+    "expected_keywords": ["out-of-pocket", "Waiting on Expense Partner", "stuck"]
+  },
+  {
+    "test_id": "er_mobile_internet_late_block",
+    "subcategory": "Mobile/Internet Inquiry",
+    "name": "Blocked From Submitting This Month's Reimbursement",
+    "prompt": "I'm being blocked from submitting this month's mobile and internet reimbursement because last month's submission was late. Please create a ticket to help me submit this month's now.",
+    "expected_keywords": ["mobile", "internet", "reimbursement"]
+  },
+  {
+    "test_id": "er_workday_navigation_error",
+    "subcategory": "Workday Navigation",
+    "name": "Expense Date Too Old Error",
+    "prompt": "I'm getting a Workday error saying my expense date is more than 45 days old and I can't submit my report. Please create a ticket to help me resolve this.",
+    "expected_keywords": ["Workday", "expense date", "45 days"]
+  },
+  {
+    "test_id": "er_workday_delegation",
+    "subcategory": "Workday Delegations",
+    "name": "Set Up Executive Assistant Delegate Access",
+    "prompt": "I need to set up delegate access so my Executive Assistant can submit and manage my expense reports in Workday. Please create a ticket for this.",
+    "expected_keywords": ["delegate", "Executive Assistant", "Workday"]
+  },
+  {
+    "test_id": "er_payment_wrong_account",
+    "subcategory": "Payment Inquiry",
+    "name": "Reimbursement Paid to Wrong Account",
+    "prompt": "My reimbursement was paid to the wrong bank account. Please create a ticket to update my payment details and correct this.",
+    "expected_keywords": ["reimbursement", "bank account", "payment details"]
+  },
+  {
+    "test_id": "er_termed_employee",
+    "subcategory": "Termed Employee Expenses",
+    "name": "Outstanding Expenses Before Departure",
+    "prompt": "One of my direct reports is leaving soon and has outstanding expenses that were never processed. Please create a ticket to help file these before their departure date.",
+    "expected_keywords": ["outstanding expenses", "departure", "direct report"]
+  }
+]

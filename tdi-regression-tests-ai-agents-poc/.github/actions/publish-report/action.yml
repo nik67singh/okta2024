@@ -1,0 +1,87 @@
+name: 'Publish test report to S3/CloudFront'
+description: >
+  Upload a single HTML report file to S3 and return its CloudFront signed URL. Non-blocking:
+  a missing file or a failed upload yields an empty `report_url` output rather than failing
+  the job (callers gate their links on a non-empty URL). Covers the `--file` upload mode.
+  Uploads land under the fixed PROJECT_NAME/TEST_ENV/TEST_CATEGORY/TIMESTAMP key structure
+  enforced by upload_report_to_s3.
+
+inputs:
+  file:
+    description: 'Path to the HTML report to upload (e.g. reports/okta_one_ui_report.html)'
+    required: true
+  project-name:
+    description: 'S3 path segment identifying the project (e.g. okta_one, external_cs, okta_one_udp)'
+    required: true
+  test-env:
+    description: 'S3 path segment: the environment under test (e.g. dev, uat)'
+    required: true
+  test-category:
+    description: 'S3 path segment: the test category (e.g. smoke_test, security_test); defaults to default_tests in upload_report_to_s3 if omitted'
+    required: false
+    default: ''
+  timestamp:
+    description: 'S3 path segment: run timestamp; auto-generated if omitted'
+    required: false
+    default: ''
+  bucket:
+    description: 'S3 bucket'
+    required: false
+    default: 'tdi-ai-regression-tests'
+  cloudfront-secret-name:
+    description: 'Secrets Manager name holding the CloudFront signing config'
+    required: false
+    default: 'Cloudfront_S3_Distribution_E7RMKLJ97G4VO_tdi-ai-regression-tests'
+  region:
+    description: 'AWS region'
+    required: false
+    default: 'us-west-2'
+  output-json:
+    description: 'Where upload_report_to_s3 writes its result JSON'
+    required: false
+    default: 'reports/upload_result.json'
+
+outputs:
+  report_url:
+    description: 'CloudFront signed URL (empty if the file was missing or the upload failed)'
+    value: ${{ steps.publish.outputs.report_url }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Upload report and read CloudFront URL
+      id: publish
+      shell: bash
+      run: |
+        REPORT_URL=""
+        if [ -f "${{ inputs.file }}" ]; then
+          # --test-category is only appended when set — omitting the flag entirely
+          # (rather than passing an empty string) is what lets upload_report_to_s3
+          # fall back to its own "default_tests" default.
+          TEST_CATEGORY_ARGS=()
+          if [ -n "${{ inputs.test-category }}" ]; then
+            TEST_CATEGORY_ARGS=(--test-category "${{ inputs.test-category }}")
+          fi
+
+          python3 -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --file "${{ inputs.file }}" \
+            --bucket "${{ inputs.bucket }}" \
+            --project-name "${{ inputs.project-name }}" \
+            --test-env "${{ inputs.test-env }}" \
+            "${TEST_CATEGORY_ARGS[@]}" \
+            --timestamp "${{ inputs.timestamp }}" \
+            --cloudfront-secret-name "${{ inputs.cloudfront-secret-name }}" \
+            --region "${{ inputs.region }}" \
+            --output-json "${{ inputs.output-json }}" \
+            || echo "⚠️  S3 upload failed for ${{ inputs.file }} (non-blocking)"
+          REPORT_URL="$(python3 -c "
+        import json, pathlib
+        p = pathlib.Path('${{ inputs.output-json }}')
+        data = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+        print(data.get('cloudfront_signed_url') or data.get('signed_url', ''))
+        " 2>/dev/null)"
+          [ -n "$REPORT_URL" ] && echo "✅ CloudFront URL (${{ inputs.file }}): ${REPORT_URL}"
+        else
+          echo "⚠️  ${{ inputs.file }} not found — nothing to publish"
+        fi
+        echo "report_url=${REPORT_URL}" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,102 @@
+{{- /*
+Single GitHub EventSource for the entire internal AI agent platform.
+Repositories list is built by looping .Values.products (loaded from
+products.yaml) — products opt out by setting `events.enabled: false`
+on their products.yaml entry.
+
+Sensors (rendered by the agents-platform-sensor chart) filter on
+body.repository.full_name to route per product, so one shared eventName
+suffices.
+
+Adding a new product = ONE entry in products.yaml. The repos list grows
+on the next sync; no edits to this template.
+
+Multi-repo products (products.yaml `additionalRepos:`) subscribe every
+listed coordinate plus the primary `repo:` — mirrors agents-platform-sensor
+push-sensor watch list so GitHub delivers webhooks the sensors filter on.
+*/ -}}
+{{- /* Group unique repo coordinates by GitHub owner. Dedupe when multiple
+       products share a repo (okta-one + okta-one-studio) or when the same
+       coordinate appears in both `repo:` and `additionalRepos:`. */ -}}
+{{- $byOwner := dict -}}
+{{- $seen := dict -}}
+{{- range $product := .Values.products }}
+{{- $enabled := include "agents-platform-events.enabled" $product -}}
+{{- if eq $enabled "true" -}}
+  {{- $watchRepos := append ($product.additionalRepos | default list) $product.repo -}}
+  {{- range $coord := $watchRepos -}}
+    {{- $owner := include "agents-platform-events.repoOwnerFromCoord" $coord -}}
+    {{- $name  := include "agents-platform-events.repoNameFromCoord" $coord -}}
+    {{- $key := printf "%s/%s" $owner $name -}}
+    {{- if not (hasKey $seen $key) -}}
+      {{- $_ := set $seen $key true -}}
+      {{- $existing := index $byOwner $owner | default (list) -}}
+      {{- $byOwner = set $byOwner $owner (append $existing $name) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: EventSource
+metadata:
+  name: github
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: eventsource
+    {{- include "agents-platform-events.labels" . | nindent 4 }}
+spec:
+  eventBusName: default
+
+  github:
+    github-app-events:
+      # Repos publishing to this EventSource. Built from products.yaml at
+      # render time; the GitHub App must be installed on each repo for
+      # events to flow.
+      repositories:
+        {{- range $owner, $names := $byOwner }}
+        - owner: {{ $owner | quote }}
+          names:
+            {{- range $name := $names }}
+            - {{ $name | quote }}
+            {{- end }}
+        {{- end }}
+
+      webhook:
+        endpoint: {{ .Values.eventSource.endpoint | quote }}
+        port: {{ .Values.eventSource.port | quote }}
+        method: POST
+        # Public URL — gated on SRE's ingress (BTI-1545 Asks 7+8).
+        url: {{ .Values.eventSource.url | quote }}
+
+      events:
+        {{- range $event := .Values.eventSource.events }}
+        - {{ $event }}
+        {{- end }}
+
+      webhookSecret:
+        name: {{ .Values.webhookSecret.k8sSecretName | quote }}
+        key: {{ .Values.webhookSecret.k8sSecretKey | quote }}
+
+      contentType: json
+      insecure: false
+      active: true
+
+  service:
+    ports:
+      - port: {{ .Values.eventSource.port | int }}
+        targetPort: {{ .Values.eventSource.port | int }}
+
+  replicas: {{ .Values.eventSource.replicas }}
+
+  template:
+    tolerations:
+      {{- toYaml .Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml .Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        {{- toYaml .Values.eventSource.resources | nindent 8 }}

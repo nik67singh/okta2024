@@ -1,0 +1,12 @@
+id,question,expected_skill,description
+route_01,What is the travel reimbursement limit?,Expensepert,Finance question — should route to Expensepert
+route_02,How do I install Okta Verify on my laptop?,Kota,IT question — should route to Kota
+route_03,How do I check my PTO balance?,People Team Workday,HR question — should route to Pops
+route_04,How do I request an employment verification letter?,People Team Knowledge,HR question — employment verification should route to Pops
+route_05,What is the 401k match at Okta?,People Team Knowledge,Benefits question — 401k match should route to Pops
+route_06,How do I change my preferred name in Workday?,People Team Workday,HR question — name change should route to Pops
+route_07,Can I keep my remote work profile if I switch roles?,People Team Knowledge,HR question — work profile should route to Pops
+route_08,How does the I-9 reverification process work?,People Team Knowledge,HR question — work authorization should route to Pops
+route_09,What expenses are eligible for OktaWell?,People Team Knowledge,Benefits question — OktaWell should route to Pops
+route_10,How do I enroll in the ESPP?,People Team Knowledge,Stock/benefits question — ESPP should route to Pops
+route_11,What is the on-call pay policy?,People Team Knowledge,Compensation question — on-call pay should route to Pops

@@ -1,0 +1,234 @@
+{
+  "schema_version": "1",
+  "intake_id": "okta-one-api-uat",
+  "label": "Requirements from the drafted Ticket 1 (reports/test-gen/okta-one-jira-ticket-drafts.md, not yet filed in Jira); API expectations confirmed by Nikhil Singh on 2026-11-03; UI scope chosen by Nikhil on 2026-11-03 with expected strings transcribed from the okta-one frontend source (main @32581a41); unit requirements removed on 2026-11-03",
+  "source": {
+    "type": "file",
+    "summary": "Add UAT API and unit tests for the okta-one chat API (auth entry points and health)"
+  },
+  "feature_description": "Regression tests that protect the public contract of the okta-one chat API in UAT (health, app info, login entry points, 401 for unauthenticated calls) and the chat web app's login, landing, navigation and logout UI.",
+  "project": "okta-one chat API",
+  "environment": "uat",
+  "test_types": [
+    "api",
+    "ui"
+  ],
+  "unsupported_requests": [],
+  "target_location": {
+    "mode": "qa_repo",
+    "tests_dir": "tests/generated"
+  },
+  "paths": {
+    "dev_repo": "../okta-one",
+    "run_dir": "../okta-one/api/src",
+    "source_files": [
+      "../okta-one/api/src/app/main.py",
+      "../okta-one/api/src/app/middleware/auth.py",
+      "../okta-one/api/src/app/api/v1/routers/auth.py",
+      "../okta-one/frontend/src/components/LoginError/LoginError.tsx",
+      "../okta-one/frontend/src/app/api/auth/callback/route.ts",
+      "../okta-one/frontend/src/middleware.ts",
+      "../okta-one/frontend/src/components/InitialPromptForm/InitialPromptForm.tsx",
+      "../okta-one/frontend/src/components/LegalFooter/LegalFooter.tsx",
+      "../okta-one/frontend/src/components/Navigation/Navigation.tsx",
+      "../okta-one/frontend/src/components/Navigation/components/AccountMenuButton.tsx",
+      "../okta-one/frontend/src/app/actions.ts"
+    ],
+    "existing_tests": [
+      "../okta-one/api/tests/integration/api/v1/test_auth.py",
+      "../okta-one/api/tests/integration/api/v1/test_health.py",
+      "bot_tests/okta_one/ui_tests/suite_1_auth/test_auth.py",
+      "bot_tests/okta_one/ui_tests/suite_2_landing_new_chat",
+      "bot_tests/okta_one/ui_tests/suite_6_navigation_sidebar"
+    ],
+    "report_dir": "reports/test-gen/okta-one-api-uat"
+  },
+  "api": {
+    "live": {
+      "base_url_env": "OKTA_ONE_API_BASE_URL",
+      "default_base_url": "https://api.one.uat.atko.ai",
+      "auth": "none"
+    }
+  },
+  "expected_values": {
+    "app_name": "okta-one-api",
+    "uat_web_callback": "https://one.uat.atko.ai/api/auth/callback",
+    "unauthenticated_body": {
+      "error": "not_authenticated",
+      "redirect_url": "/api/v1/auth/login"
+    },
+    "login_errors": {
+      "server_error": "We're having a little trouble on our end. Mind giving it another shot?",
+      "missing_params": "Oops! Something went wrong during login. Please try starting over.",
+      "tdi-test-gen-unknown": "We hit an unexpected snag. Please try again or contact support if it keeps happening."
+    },
+    "landing": {
+      "heading_pattern": "^Good (morning|afternoon|evening), \\S+",
+      "tagline": "I'm Dex. Ready when you are!",
+      "placeholder": "Ask anything across IT, People, Travel, Expense\u2026",
+      "suggestions": [
+        "What are my options for live IT support?",
+        "What is the Okta Voice survey?",
+        "Help with 2027 Open Enrollment"
+      ],
+      "footer": "Okta One is AI-powered."
+    }
+  },
+  "requirements": [
+    {
+      "id": "REQ-01",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /healthz with no login.",
+      "expected": "200 with body {\"status\": \"ok\"}.",
+      "source_quote": "`GET /healthz` and `GET /api/v1/health` both answer 200 with `{\"status\": \"ok\"}`."
+    },
+    {
+      "id": "REQ-02",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/health with no login.",
+      "expected": "200 with body {\"status\": \"ok\"}.",
+      "source_quote": "`GET /healthz` and `GET /api/v1/health` both answer 200 with `{\"status\": \"ok\"}`."
+    },
+    {
+      "id": "REQ-03",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET / with no login.",
+      "expected": "200 JSON with name 'okta-one-api' and a non-empty version; not a redirect to the docs.",
+      "source_quote": "`GET /` answers with the app name `okta-one-api` and a version. It must not redirect to the docs in UAT."
+    },
+    {
+      "id": "REQ-04",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/auth/login with no parameters.",
+      "expected": "200; redirect_url is an https authorize URL whose redirect_uri query parameter is https://one.uat.atko.ai/api/auth/callback; a non-empty browser_binding is returned.",
+      "source_quote": "`GET /api/v1/auth/login` answers 200 with a `redirect_url` that points at our Okta org. (Confirmed: check https + UAT callback.)"
+    },
+    {
+      "id": "REQ-05",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/auth/login?prompt=bogus.",
+      "expected": "400 with detail 'Unsupported prompt value'.",
+      "source_quote": "An unknown `prompt` value (anything other than `login` or `none`) is rejected with 400 \"Unsupported prompt value\"."
+    },
+    {
+      "id": "REQ-06",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/auth/login?app=bogus.",
+      "expected": "400 with detail 'Unsupported auth app'.",
+      "source_quote": "An unknown `app` value (anything other than `web` or `cli`) is rejected with 400 \"Unsupported auth app\"."
+    },
+    {
+      "id": "REQ-07",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/auth/callback without code and state.",
+      "expected": "422 with error.code 'VALIDATION_ERROR'.",
+      "source_quote": "`GET /api/v1/auth/callback` without `code` and `state` is rejected as a bad request. (Confirmed: 422 VALIDATION_ERROR.)"
+    },
+    {
+      "id": "REQ-08",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/auth/callback?code=x&state=<made-up>.",
+      "expected": "400 with detail 'Invalid or expired OAuth state'.",
+      "source_quote": "...and with a made-up state it is rejected too. (Confirmed: 400 'Invalid or expired OAuth state'.)"
+    },
+    {
+      "id": "REQ-09",
+      "type": "api",
+      "api_mode": "live",
+      "scenario": "GET /api/v1/auth/me, /api/v1/connectors and /api/v1/langgraph/threads with no session cookie or token.",
+      "expected": "401 with body {\"error\": \"not_authenticated\", \"redirect_url\": \"/api/v1/auth/login\"}.",
+      "source_quote": "Without a session cookie or token, `/api/v1/auth/me`, `/api/v1/connectors` and `/api/v1/langgraph/threads` answer 401 with `{\"error\": \"not_authenticated\", ...}`."
+    },
+    {
+      "id": "REQ-12",
+      "type": "ui",
+      "ui_auth": "none",
+      "scenario": "Open /login?error=server_error, ?error=missing_params and ?error=<unknown> while logged out.",
+      "expected": "Each shows its exact message (LoginError.tsx:11-19) and the 'Continue with Okta' button is still visible.",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): login error messages"
+    },
+    {
+      "id": "REQ-13",
+      "type": "ui",
+      "ui_auth": "none",
+      "scenario": "Open /api/auth/callback with no code or state while logged out.",
+      "expected": "Ends on /login?error=missing_params showing 'Oops! Something went wrong during login. Please try starting over.'",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): callback without params"
+    },
+    {
+      "id": "REQ-14",
+      "type": "ui",
+      "ui_auth": "none",
+      "scenario": "On /login, click 'Continue with Okta'.",
+      "expected": "The browser leaves one.uat.atko.ai for the Okta-hosted sign-in page and its identifier (username) field is visible; a missing button fails the test.",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): Okta hand-off (strict)"
+    },
+    {
+      "id": "REQ-15",
+      "type": "ui",
+      "ui_auth": "none",
+      "scenario": "Open / with a tampered okta1_session cookie (no real login).",
+      "expected": "Ends on /login and the browser no longer holds an okta1_session cookie.",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): bad session -> back to login"
+    },
+    {
+      "id": "REQ-16",
+      "type": "ui",
+      "ui_auth": "shared_session",
+      "scenario": "Open / logged in as the shared test user.",
+      "expected": "Heading matches 'Good morning|afternoon|evening, <first name>'; 'I'm Dex. Ready when you are!'; the 'Ask anything across IT, People, Travel, Expense\u2026' input; the 3 suggestion buttons; the 'Okta One is AI-powered.' footer with a 'Learn more' link; no submit button until text is typed.",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): landing page after login"
+    },
+    {
+      "id": "REQ-17",
+      "type": "ui",
+      "ui_auth": "shared_session",
+      "scenario": "Logged in, click the 'Account options' button.",
+      "expected": "aria-expanded changes from false to true and a menu with a 'Log out' item appears (the item is not clicked).",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): account menu"
+    },
+    {
+      "id": "REQ-18",
+      "type": "ui",
+      "ui_auth": "shared_session",
+      "scenario": "Logged in, click 'Connect Tools', then (from /) 'My Tickets' in the sidebar.",
+      "expected": "Connect Tools goes to /connectors showing 'Your apps (<n>)'; My Tickets goes to /tickets showing the 'My Tickets' heading.",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): navigation"
+    },
+    {
+      "id": "REQ-19",
+      "type": "ui",
+      "ui_auth": "shared_session",
+      "scenario": "Logged in, look at the sidebar footer.",
+      "expected": "The test user's email address is shown.",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): account menu + navigation (user shown in sidebar)"
+    },
+    {
+      "id": "REQ-20",
+      "type": "ui",
+      "ui_auth": "dedicated_login",
+      "scenario": "Log in fresh (not the shared session), open 'Account options', click 'Log out'; then reuse the old session cookie in a new browser context.",
+      "expected": "After Log out the browser is on /login with no okta1_session cookie; the reused old cookie also ends on /login (the server revoked the session).",
+      "source_quote": "UI scope chosen by Nikhil (2026-11-03): logout (dedicated login)"
+    }
+  ],
+  "field_sources": {
+    "environment": "Environment: UAT. The API is at https://api.one.uat.atko.ai",
+    "target_location": "Where the tests go: our QA repo, tdi-regression-tests-ai-agents. Please don't add them to okta-one.",
+    "paths.dev_repo": "Repo: okta-one (`api/`) - local clone at ../okta-one (sibling of the QA repo)",
+    "ui": "UI scope chosen by Nikhil in Claude Code on 2026-11-03 (follow-up questions); app at https://one.uat.atko.ai"
+  },
+  "ui": {
+    "base_url_env": "OKTA_ONE_WEB_BASE_URL",
+    "default_base_url": "https://one.uat.atko.ai",
+    "secret_name_env": "TEST_ENV"
+  }
+}

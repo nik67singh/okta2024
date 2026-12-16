@@ -1,0 +1,34 @@
+# Local PostgreSQL with pgvector for agent development.
+# Start: docker compose up -d
+# Stop:  docker compose down
+# Reset: docker compose down -v  (deletes data)
+#
+# After starting, apply schema + seed:
+#   psql postgresql://agent:localdev@localhost:5433/agent -f scripts/create_skills_schema.sql
+#   psql postgresql://agent:localdev@localhost:5433/agent -f scripts/local/seed_data.sql
+#
+# Then set in .env:
+#   USE_LOCAL_DB=1
+#   LOCAL_DB_HOST=localhost
+#   LOCAL_DB_PORT=5433
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: okta-one-agent-db
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: localdev
+      POSTGRES_DB: agent
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pgdata:

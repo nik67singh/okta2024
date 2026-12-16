@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Base Helm addon Applications. Overlays patch per-env config
+# (ECR registries, deleted addons, destination clusters, etc.).
+# Mirrors external: k8s/base/helm-addons/kustomization.yaml
+resources:
+  - argocd-image-updater.yaml
+  - k8s-monitoring.yaml

@@ -1,0 +1,771 @@
+@import "tailwindcss";
+
+/* for streamdown */
+@source "../node_modules/streamdown/dist/*.js";
+
+@font-face {
+	font-family: "Aeonik-Bold";
+	src: url("/sfsites/c/resource/OktaSupportCenterResources/fonts/Aeonik-Bold.ttf")
+		format("truetype");
+}
+
+@font-face {
+	font-family: "Aeonik-Light";
+	src: url("/sfsites/c/resource/OktaSupportCenterResources/fonts/Aeonik-Light.otf")
+		format("opentype");
+}
+
+@font-face {
+	font-family: "Aeonik-Mono";
+	src: url("/sfsites/c/resource/OktaSupportCenterResources/fonts/Aeonik-Mono.woff2")
+		format("opentype");
+}
+
+@font-face {
+	font-family: "Roboto Mono";
+	src: url("/sfsites/c/resource/OktaSupportCenterResources/fonts/Roboto-Mono.ttf")
+		format("opentype");
+}
+
+@font-face {
+	font-family: "Inter";
+	src: url("/sfsites/c/resource/OktaSupportCenterResources/fonts/Inter-Regular.woff")
+		format("opentype");
+}
+
+body,
+:host {
+	/* Primary Fonts - Regular */
+	--primary-font-size-11: 400 11px/16px "Aeonik-Regular";
+	--primary-font-size-12: 400 12px/16px "Aeonik-Regular";
+	--primary-font-size-12-Alt: 400 12px/18px "Aeonik-Regular";
+	--primary-font-size-13: 400 13px/20px "Aeonik-Regular";
+	--primary-font-size-14: 400 14px/20px "Aeonik-Regular";
+	--primary-font-size-14-Alt: 400 14px/22px "Aeonik-Regular";
+	--primary-font-size-16: 400 16px/24px "Aeonik-Regular";
+	--primary-font-size-18: 400 18px/28px "Aeonik-Regular";
+	--primary-font-size-20: 400 20px/28px "Aeonik-Regular";
+	--primary-font-size-24: 400 24px/32px "Aeonik-Regular";
+	--primary-font-size-28: 400 28px/36px "Aeonik-Regular";
+	--primary-font-size-32: 400 32px/40px "Aeonik-Regular";
+	--primary-font-size-40: 400 40px/48px "Aeonik-Regular";
+	--primary-font-size-48: 400 48px/56px "Aeonik-Regular";
+	--primary-font-size-56: 400 56x/68px "Aeonik-Regular";
+	--primary-font-size-64: 400 64px/76px "Aeonik-Regular";
+	--primary-font-size-72: 400 72px/88px "Aeonik-Regular";
+	--primary-font-size-80: 400 80px/96px "Aeonik-Regular";
+	--primary-font-size-88: 400 88px/104px "Aeonik-Regular";
+
+	/* Secondary Fonts - Regular */
+	--secondary-font-size-11: 500 11px/16px "Aeonik-Regular";
+	--secondary-font-size-12: 500 12px/16px "Aeonik-Regular";
+	--secondary-font-size-12-Alt: 500 12px/18px "Aeonik-Regular";
+	--secondary-font-size-13: 500 13px/20px "Aeonik-Regular";
+	--secondary-font-size-14: 500 14px/20px "Aeonik-Regular";
+	--secondary-font-size-14-Alt: 500 14px/22px "Aeonik-Regular";
+	--secondary-font-size-16: 500 16px/24px "Aeonik-Regular";
+	--secondary-font-size-18: 500 18px/28px "Aeonik-Regular";
+	--secondary-font-size-20: 500 20px/28px "Aeonik-Regular";
+	--secondary-font-size-24: 500 24px/32px "Aeonik-Regular";
+	--secondary-font-size-28: 500 28px/36px "Aeonik-Regular";
+	--secondary-font-size-32: 500 32px/40px "Aeonik-Regular";
+	--secondary-font-size-40: 500 40px/48px "Aeonik-Regular";
+	--secondary-font-size-48: 500 48px/56px "Aeonik-Regular";
+	--secondary-font-size-56: 500 56x/68px "Aeonik-Regular";
+	--secondary-font-size-64: 500 64px/76px "Aeonik-Regular";
+	--secondary-font-size-72: 500 72px/88px "Aeonik-Regular";
+	--secondary-font-size-80: 500 80px/96px "Aeonik-Regular";
+	--secondary-font-size-88: 500 88px/104px "Aeonik-Regular";
+
+	/* Primary Fonts - Light */
+	--primary-font-light-size-11: 400 11px/16px "Aeonik-Light";
+	--primary-font-light-size-12: 400 12px/16px "Aeonik-Light";
+	--primary-font-light-size-12-Alt: 400 12px/18px "Aeonik-Light";
+	--primary-font-light-size-13: 400 13px/20px "Aeonik-Light";
+	--primary-font-light-size-14: 400 14px/20px "Aeonik-Light";
+	--primary-font-light-size-14-Alt: 400 14px/22px "Aeonik-Light";
+	--primary-font-light-size-16: 400 16px/24px "Aeonik-Light";
+	--primary-font-light-size-18: 400 18px/28px "Aeonik-Light";
+	--primary-font-light-size-20: 400 20px/28px "Aeonik-Light";
+	--primary-font-light-size-24: 400 24px/32px "Aeonik-Light";
+	--primary-font-light-size-28: 400 28px/36px "Aeonik-Light";
+	--primary-font-light-size-32: 400 32px/40px "Aeonik-Light";
+	--primary-font-light-size-40: 400 40px/48px "Aeonik-Light";
+	--primary-font-light-size-48: 400 48px/56px "Aeonik-Light";
+	--primary-font-light-size-56: 400 56x/68px "Aeonik-Light";
+	--primary-font-light-size-64: 400 64px/76px "Aeonik-Light";
+	--primary-font-light-size-72: 400 72px/88px "Aeonik-Light";
+	--primary-font-light-size-80: 400 80px/96px "Aeonik-Light";
+	--primary-font-light-size-88: 400 88px/104px "Aeonik-Light";
+
+	/* Secondary Fonts - Light */
+	--secondary-font-light-size-11: 500 11px/16px "Aeonik-Light";
+	--secondary-font-light-size-12: 500 12px/16px "Aeonik-Light";
+	--secondary-font-light-size-12-Alt: 500 12px/18px "Aeonik-Light";
+	--secondary-font-light-size-13: 500 13px/20px "Aeonik-Light";
+	--secondary-font-light-size-14: 500 14px/20px "Aeonik-Light";
+	--secondary-font-light-size-14-Alt: 500 14px/22px "Aeonik-Light";
+	--secondary-font-light-size-16: 500 16px/24px "Aeonik-Light";
+	--secondary-font-light-size-18: 500 18px/28px "Aeonik-Light";
+	--secondary-font-light-size-20: 500 20px/28px "Aeonik-Light";
+	--secondary-font-light-size-24: 500 24px/32px "Aeonik-Light";
+	--secondary-font-light-size-28: 500 28px/36px "Aeonik-Light";
+	--secondary-font-light-size-32: 500 32px/40px "Aeonik-Light";
+	--secondary-font-light-size-40: 500 40px/48px "Aeonik-Light";
+	--secondary-font-light-size-48: 500 48px/56px "Aeonik-Light";
+	--secondary-font-light-size-56: 500 56x/68px "Aeonik-Light";
+	--secondary-font-light-size-64: 500 64px/76px "Aeonik-Light";
+	--secondary-font-light-size-72: 500 72px/88px "Aeonik-Light";
+	--secondary-font-light-size-80: 500 80px/96px "Aeonik-Light";
+	--secondary-font-light-size-88: 500 88px/104px "Aeonik-Light";
+
+	/* Primary Inter fonts */
+	--primary-font-inter-size-11: 400 11px/16px "Aeonik-Regular";
+	--primary-font-inter-size-12: 400 12px/16px "Aeonik-Regular";
+	--primary-font-inter-size-12-Alt: 400 12px/18px "Aeonik-Regular";
+	--primary-font-inter-size-13: 400 13px/20px "Aeonik-Regular";
+	--primary-font-inter-size-14: 400 14px/20px "Aeonik-Regular";
+	--primary-font-inter-size-14-Alt: 400 14px/22px "Aeonik-Regular";
+	--primary-font-inter-size-16: 400 16px/24px "Aeonik-Regular";
+	--primary-font-inter-size-18: 400 18px/28px "Aeonik-Regular";
+	--primary-font-inter-size-20: 400 20px/28px "Aeonik-Regular";
+	--primary-font-inter-size-24: 400 24px/32px "Aeonik-Regular";
+	--primary-font-inter-size-28: 400 28px/36px "Aeonik-Regular";
+	--primary-font-inter-size-32: 400 32px/40px "Aeonik-Regular";
+	--primary-font-inter-size-40: 400 40px/48px "Aeonik-Regular";
+	--primary-font-inter-size-48: 400 48px/56px "Aeonik-Regular";
+	--primary-font-inter-size-56: 400 56x/68px "Aeonik-Regular";
+	--primary-font-inter-size-64: 400 64px/76px "Aeonik-Regular";
+	--primary-font-inter-size-72: 400 72px/88px "Aeonik-Regular";
+	--primary-font-inter-size-80: 400 80px/96px "Aeonik-Regular";
+	--primary-font-inter-size-88: 400 88px/104px "Aeonik-Regular";
+
+	/* Secondary Inter fonts */
+	--secondary-font-inter-size-11: 500 11px/16px "Aeonik-Regular";
+	--secondary-font-inter-size-12: 500 12px/16px "Aeonik-Regular";
+	--secondary-font-inter-size-12-Alt: 500 12px/18px "Aeonik-Regular";
+	--secondary-font-inter-size-13: 500 13px/20px "Aeonik-Regular";
+	--secondary-font-inter-size-14: 500 14px/20px "Aeonik-Regular";
+	--secondary-font-inter-size-14-Alt: 500 14px/22px "Aeonik-Regular";
+	--secondary-font-inter-size-16: 500 16px/24px "Aeonik-Regular";
+	--secondary-font-inter-size-18: 500 18px/28px "Aeonik-Regular";
+	--secondary-font-inter-size-20: 500 20px/28px "Aeonik-Regular";
+	--secondary-font-inter-size-24: 500 24px/32px "Aeonik-Regular";
+	--secondary-font-inter-size-28: 500 28px/36px "Aeonik-Regular";
+	--secondary-font-inter-size-32: 500 32px/40px "Aeonik-Regular";
+	--secondary-font-inter-size-40: 500 40px/48px "Aeonik-Regular";
+	--secondary-font-inter-size-48: 500 48px/56px "Aeonik-Regular";
+	--secondary-font-inter-size-56: 500 56x/68px "Aeonik-Regular";
+	--secondary-font-inter-size-64: 500 64px/76px "Aeonik-Regular";
+	--secondary-font-inter-size-72: 500 72px/88px "Aeonik-Regular";
+	--secondary-font-inter-size-80: 500 80px/96px "Aeonik-Regular";
+	--secondary-font-inter-size-88: 500 88px/104px "Aeonik-Regular";
+
+	/* Existing */
+	--font-size-01: var(--primary-font-size-11);
+	--font-size-02: var(--primary-font-size-12);
+	--font-size-03: var(--primary-font-size-13);
+	--font-size-04: var(--primary-font-size-14);
+	--font-size-05: var(--primary-font-size-16);
+	--font-size-06: var(--primary-font-size-18);
+	--font-size-07: var(--primary-font-size-20);
+	--font-size-08: var(--primary-font-size-24);
+	--font-size-09: var(--primary-font-size-28);
+	--font-size-10: var(--primary-font-size-32);
+	--font-size-11: var(--primary-font-size-40);
+	--font-size-12: var(--primary-font-size-48);
+	--font-size-13: var(--primary-font-size-56);
+	--font-size-14: var(--primary-font-size-64);
+
+	/* Functional Dark Neutral Colors */
+	--color-dark-neutral-25: #111111;
+	--color-dark-neutral-50: #171717;
+	--color-dark-neutral-100: #1e1e1e;
+	--color-dark-neutral-200: #242424;
+	--color-dark-neutral-300: #2a2a2a;
+	--color-dark-neutral-400: #383838;
+	--color-dark-neutral-500: #555555;
+	--color-dark-neutral-600: #808080;
+	--color-dark-neutral-700: #ababab;
+	--color-dark-neutral-800: #c5c5c5;
+	--color-dark-neutral-900: #e5e5e5;
+	--color-dark-neutral-1000: #fbfbfb;
+
+	/* Functional Dark Blue Colors */
+	--color-dark-blue-25: #0b0f26;
+	--color-dark-blue-50: #0f1535;
+	--color-dark-blue-100: #131b44;
+	--color-dark-blue-200: #161f50;
+	--color-dark-blue-300: #1a245d;
+	--color-dark-blue-400: #22307c;
+	--color-dark-blue-500: #3449ba;
+	--color-dark-blue-600: #6177e9;
+	--color-dark-blue-700: #99a7f1;
+	--color-dark-blue-800: #b9c3f5;
+	--color-dark-blue-900: #e0e4fb;
+	--color-dark-blue-1000: #fafbfe;
+
+	/* Functional Dark Green Colors */
+	--color-dark-green-25: #03140b;
+	--color-dark-green-50: #041c0f;
+	--color-dark-green-100: #052413;
+	--color-dark-green-200: #062a16;
+	--color-dark-green-300: #06311a;
+	--color-dark-green-400: #094122;
+	--color-dark-green-500: #0d6234;
+	--color-dark-green-600: #13934e;
+	--color-dark-green-700: #67bc8e;
+	--color-dark-green-800: #98d2b2;
+	--color-dark-green-900: #d2ebde;
+	--color-dark-green-1000: #f7fcf9;
+
+	/* Functional Dark Red Colors */
+	--color-dark-red-25: #230807;
+	--color-dark-red-50: #2f0b09;
+	--color-dark-red-100: #3c0f0c;
+	--color-dark-red-200: #46110e;
+	--color-dark-red-300: #521410;
+	--color-dark-red-400: #6b1a15;
+	--color-dark-red-500: #a0271f;
+	--color-dark-red-600: #da534a;
+	--color-dark-red-700: #e89590;
+	--color-dark-red-800: #f0b7b4;
+	--color-dark-red-900: #f8e0de;
+	--color-dark-red-1000: #fefafa;
+
+	/* Functional Dark Yellow Colors */
+	--color-dark-yellow-25: #141103;
+	--color-dark-yellow-50: #1b1804;
+	--color-dark-yellow-100: #231f05;
+	--color-dark-yellow-200: #292406;
+	--color-dark-yellow-300: #312a08;
+	--color-dark-yellow-400: #41380a;
+	--color-dark-yellow-500: #62540f;
+	--color-dark-yellow-600: #947f17;
+	--color-dark-yellow-700: #c5aa1f;
+	--color-dark-yellow-800: #e3c423;
+	--color-dark-yellow-900: #fde66f;
+	--color-dark-yellow-1000: #fffbe9;
+
+	/* Functional Dark Purple Colors */
+	--color-dark-purple-25: #130c28;
+	--color-dark-purple-50: #1a1137;
+	--color-dark-purple-100: #221546;
+	--color-dark-purple-200: #281952;
+	--color-dark-purple-300: #2e1d60;
+	--color-dark-purple-400: #3d267f;
+	--color-dark-purple-500: #5c3abf;
+	--color-dark-purple-600: #8b66f4;
+	--color-dark-purple-700: #b59df8;
+	--color-dark-purple-800: #ccbcfa;
+	--color-dark-purple-900: #e9e2fd;
+	--color-dark-purple-1000: #fbfaff;
+
+	/* Functional Dark Teal Colors */
+	--color-dark-teal-25: #081311;
+	--color-dark-teal-50: #0b1a17;
+	--color-dark-teal-100: #0e221e;
+	--color-dark-teal-200: #102823;
+	--color-dark-teal-300: #132f29;
+	--color-dark-teal-400: #1a3e37;
+	--color-dark-teal-500: #275e53;
+	--color-dark-teal-600: #3b8d7e;
+	--color-dark-teal-700: #58bca9;
+	--color-dark-teal-800: #8ed2c5;
+	--color-dark-teal-900: #ceebe6;
+	--color-dark-teal-1000: #f7fcfb;
+
+	/* Functional Dark Orange Colors */
+	--color-dark-orange-25: #1b0e06;
+	--color-dark-orange-50: #261309;
+	--color-dark-orange-100: #31180b;
+	--color-dark-orange-200: #391c0d;
+	--color-dark-orange-300: #42210f;
+	--color-dark-orange-400: #582c14;
+	--color-dark-orange-500: #85421e;
+	--color-dark-orange-600: #c8642d;
+	--color-dark-orange-700: #ea976a;
+	--color-dark-orange-800: #f1b99b;
+	--color-dark-orange-900: #f9e1d3;
+	--color-dark-orange-1000: #fefaf8;
+
+	/* Functional Dark Gold Colors */
+	--color-dark-gold-25: #181001;
+	--color-dark-gold-50: #211601;
+	--color-dark-gold-100: #2b1c01;
+	--color-dark-gold-200: #322001;
+	--color-dark-gold-300: #3b2601;
+	--color-dark-gold-400: #4e3302;
+	--color-dark-gold-500: #754c02;
+	--color-dark-gold-600: #b17304;
+	--color-dark-gold-700: #ec9905;
+	--color-dark-gold-800: #f4bc57;
+	--color-dark-gold-900: #fae2b8;
+	--color-dark-gold-1000: #fefaf3;
+
+	/* Functional Static Neutral Colors */
+	--color-static-neutral-50: #8e8e8e;
+	--color-static-neutral-100: #686868;
+	--color-static-neutral-200: #555555;
+	--color-static-neutral-300: #3e3e3e;
+
+	/* Functional Static Blue Colors */
+	--color-static-blue-50: #7487eb;
+	--color-static-blue-100: #3f59e4;
+	--color-static-blue-200: #3449ba;
+	--color-static-blue-300: #263588;
+	--okta-blue-b-200-sky: #3f59e4;
+
+	/* Functional Static Green Colors */
+	--color-static-green-50: #2ba161;
+	--color-static-green-100: #10783f;
+	--color-static-green-200: #0d6234;
+	--color-static-green-300: #094726;
+
+	/* Functional Static Red Colors */
+	--color-static-red-50: #df6b63;
+	--color-static-red-100: #c32f26;
+	--color-static-red-200: #a0271f;
+	--color-static-red-300: #761c17;
+
+	/* Functional Static Yellow Colors */
+	--color-static-yellow-50: #fde981;
+	--color-static-yellow-100: #f8d626;
+	--color-static-yellow-200: #e3c423;
+	--color-static-yellow-300: #c5aa1f;
+
+	/* Functional Static White and Black Colors */
+	--color-static-white: #ffffff;
+	--color-static-black: #000000;
+
+	/* Brand Raw Colors - Group 1 */
+	--color-brand-raw-carbon: #191919;
+	--color-brand-raw-slate: #6b665f;
+	--color-brand-raw-gravel: #afaba1;
+
+	/* Brand Raw Colors - Group 2 */
+	--color-brand-raw-sand: #e8dcc7;
+	--color-brand-raw-cream: #f6f1e7;
+	--color-brand-raw-snow: #fefefa;
+	--color-brand-light-snow: #fafafa;
+	--color-brand-light-cream: #f3f2f2;
+	--color-brand-raw-gray: #cfd6f8;
+
+	/* Brand Raw Colors - Group 3 */
+	--color-brand-raw-cobalt: #1a31a9;
+	--color-brand-raw-sky: #3f59e4;
+	--color-brand-raw-cloud: #b6c9ff;
+
+	/* Brand Raw Colors - Group 4 */
+	--color-brand-raw-ocean: #096256;
+	--color-brand-raw-seafoam: #4cb7a3;
+	--color-brand-raw-turquoise: #b1e4de;
+
+	/* Brand Raw Colors - Group 5 */
+	--color-brand-raw-eggplant: #4016a0;
+	--color-brand-raw-violet: #7549f2;
+	--color-brand-raw-lilac: #b49bfc;
+
+	/* Brand Raw Colors - Group 6 */
+	--color-brand-raw-forest: #0f5c34;
+	--color-brand-raw-emerald: #149750;
+	--color-brand-raw-pistachio: #8fc88a;
+
+	/* Brand Raw Colors - Group 7 */
+	--color-brand-raw-clay: #763101;
+	--color-brand-raw-tangerine: #e27133;
+	--color-brand-raw-melon: #f2ac84;
+
+	/* Brand Raw Colors - Group 8 */
+	--color-brand-raw-walnut: #744e00;
+	--color-brand-raw-goldenrod: #ef9b05;
+	--color-brand-raw-wheat: #f4d594;
+
+	/* Brand Raw Colors - Group 9 */
+	--color-brand-light-gray: #f1f1f1;
+	--color-brand-dark-gray: #c4c4c4;
+	--color-brand-light-white: #e0e1e2;
+	--color-brand-dark-gray: #c4c4c4;
+	--color-brand-light-orange: #dddddd;
+	--color-brand-light-yellow: #f6f6f6;
+
+	/* Hover Colors */
+	--color-hover-auth0-purple: #3f59e4;
+	--clor-hover-ohc-blue: #3f59e4;
+	--color-hover-ohc-dark-blue: #1d2345;
+	--color-hover-ohc-light-blue: #3e5ae4;
+
+	/* Auth0 Brand Color Gradients */
+	--gradient-light-purple: var(
+		--Gradients-Light-Purple-Gradient,
+		linear-gradient(222deg, #3f59e4 0%, #4016a0 21.83%, #1e1e1e 99.07%)
+	);
+
+	/* Spacing */
+	--text-gap: 8px;
+	--spacing-x-small: 4px;
+	--spacing-small: 8px;
+	--spacing-x-medium: 10px;
+	--spacing-medium: 16px;
+	--spacing-2x-medium: 20px;
+	--spacing-3x-medium: 22px;
+	--spacing-large: 24px;
+
+	--spacing-x-large: 32px;
+	--spacing-2x-large: 40px;
+	--spacing-3x-large: 64px;
+	--layout-content-reduced-width: 1298px;
+	--layout-content-width: 1312px;
+
+	/* Border Radius */
+	--border-radius-xs: 2px;
+	--border-radius-s: 4px;
+	--border-radius-m: 8px;
+	--border-radius-l: 12px;
+	--border-radius-xl: 24px;
+	--border-radius-ext: 24px;
+	--border-radius-max: 999px;
+
+	/* Figma button colors */
+	--color_bg_button_primary: #3f59e4;
+	--color_bg_button_primary_hover: #3449ba;
+	--color_bg_button_primary_pressed: #263588;
+	--color_bg_button_inverse_static: #111111;
+	--color_bg_button_inverse_static_hover: rgba(17, 17, 17, 0.75);
+	--color_fg_on_button_inverse_static: rgba(17, 17, 17, 0.75);
+	--color_bg_button_danger: #c32f26;
+	--color_fg_on_button_primary: #ffffff;
+
+	.padding-left-medium {
+		padding-left: var(--spacing-medium);
+	}
+
+	.page-title {
+		font: var(--primary-font-size-32);
+		letter-spacing: 0.2px;
+	}
+
+	.page-title-compact {
+		font: var(--primary-font-size-24);
+		letter-spacing: 0.48px;
+	}
+
+	.section-title {
+		font: var(--primary-font-size-20);
+		letter-spacing: 0.4px;
+	}
+
+	.section-sub-title {
+		font-family: "Inter";
+		font-weight: 400;
+		font-size: 16px;
+		line-height: 24px;
+		letter-spacing: 0px;
+	}
+	.action-button {
+		font: var(--secondary-font-size-14-Alt);
+		letter-spacing: 0px;
+	}
+	.form-label {
+		font-family: "Inter";
+		font-weight: 500;
+		font-size: 14px;
+		line-height: 22px;
+		letter-spacing: 0px;
+	}
+	.form-text {
+		font-family: "Inter";
+		font-weight: 500;
+		font-size: 14px;
+		line-height: 22px;
+		letter-spacing: 0px;
+	}
+	.caption {
+		font-family: "Inter";
+		font-weight: 400;
+		font-size: 13px;
+		line-height: 20px;
+		letter-spacing: 0px;
+	}
+	.caption-emphasis {
+		font-family: "Inter";
+		font-weight: 500;
+		font-size: 13px;
+		line-height: 20px;
+		letter-spacing: 0px;
+	}
+	.menu-item {
+		font-family: "Inter";
+		font-weight: 500;
+		font-size: 13px;
+		line-height: 20px;
+		letter-spacing: 0px;
+	}
+	.overline {
+		font-family: "Inter";
+		font-weight: 600;
+		font-size: 11px;
+		line-height: 16px;
+		letter-spacing: 0.77px;
+		text-transform: uppercase;
+	}
+	.overline-mono {
+		font-family: "Inter";
+		font-weight: 500;
+		font-size: 14px;
+		line-height: 20px;
+		letter-spacing: 1.4px;
+		text-transform: uppercase;
+	}
+	.eyebrow {
+		font-family: "Roboto Mono";
+		font-weight: 500;
+		font-size: 14px;
+		line-height: 20px;
+		letter-spacing: 1px;
+	}
+
+	/* Body */
+	.body-50 {
+		font: var(--primary-font-inter-size-12);
+		letter-spacing: 0px;
+	}
+	.body-emphasis-50 {
+		font: var(--secondary-font-inter-size-12);
+		letter-spacing: 0px;
+	}
+	.body-100 {
+		font: var(--primary-font-inter-size-14-Alt);
+	}
+	.body-emphasis-100 {
+		font: var(--secondary-font-inter-size-14-Alt);
+	}
+	.body-200 {
+		font: var(--primary-font-inter-size-16);
+	}
+	.body-emphasis-200 {
+		font: var(--secondary-font-inter-size-16);
+	}
+	.body-300 {
+		font: var(--primary-font-light-size-18);
+	}
+	.body-emphasis-300 {
+		font: var(--secondary-font-inter-size-18);
+	}
+	.body-400 {
+		font: var(--primary-font-inter-size-20);
+	}
+	.body-emphasis-400 {
+		font: var(--secondary-font-inter-size-20);
+	}
+	.body-500 {
+		font: var(--primary-font-inter-size-24);
+	}
+	.body-emphasis-500 {
+		font: var(--secondary-font-inter-size-24);
+	}
+
+	/* Heading */
+	.heading-100 {
+		font: var(--secondary-font-size-20);
+		letter-spacing: 0.4px;
+	}
+	.heading-200 {
+		font: var(--secondary-font-size-24);
+		letter-spacing: 0.48px;
+	}
+	.heading-300 {
+		font: var(--primary-font-size-32);
+		letter-spacing: 0.01px;
+	}
+	.heading-400 {
+		font: var(--primary-font-size-40);
+		letter-spacing: 0.8px;
+	}
+	.heading-500 {
+		font: var(--primary-font-size-48);
+		letter-spacing: 0.96px;
+	}
+	.heading-600 {
+		font: var(--primary-font-size-56);
+		letter-spacing: 0.96px;
+	}
+	.heading-700 {
+		font: var(--primary-font-size-64);
+		letter-spacing: 0.96px;
+	}
+	.heading-800 {
+		font: var(--primary-font-size-72);
+		letter-spacing: 0.96px;
+	}
+	.heading-900 {
+		font: var(--primary-font-size-80);
+		letter-spacing: 0.96px;
+	}
+	.heading-1000 {
+		font: var(--primary-font-size-88);
+		letter-spacing: 0.96px;
+	}
+	.code-50 {
+		font-family: "Roboto Mono";
+		font-weight: 400;
+		font-size: 12px;
+		line-height: 18px;
+		letter-spacing: 0px;
+	}
+	.code-100 {
+		font-family: "Roboto Mono";
+		font-weight: 400;
+		font-size: 14px;
+		line-height: 22px;
+		letter-spacing: 0px;
+	}
+	.code-200 {
+		font-family: "Roboto Mono";
+		font-weight: 400;
+		font-size: 16px;
+		line-height: 24px;
+		letter-spacing: 0px;
+	}
+	.code-300 {
+		font-family: "Roboto Mono";
+		font-weight: 400;
+		font-size: 18px;
+		line-height: 28px;
+		letter-spacing: 0px;
+	}
+
+	.body-100 .result-text__value {
+		color: var(--color-brand-raw-carbon);
+	}
+
+	/* Additional Stylings */
+	.pointer-default {
+		cursor: pointer;
+	}
+
+	.anchor-decoration-none {
+		text-decoration: none;
+	}
+
+	/* Default Base CSS */
+	a {
+		cursor: pointer;
+		color: var(--color-dark-neutral-1000);
+		text-decoration: none;
+	}
+	a:hover {
+		color: var(--clor-hover-ohc-blue);
+	}
+
+	a:focus {
+		color: var(--clor-hover-ohc-blue);
+	}
+
+	c-olc-cove-case-deflection a:visited {
+		color: #0072b9 !important;
+	}
+
+	a.anchor-decoration-none {
+		color: var(--color-dark-neutral-1000);
+	}
+
+	a.anchor-custom {
+		cursor: pointer;
+		color: var(--color-dark-neutral-1000);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	a.anchor-custom:hover,
+	a.anchor-custom:focus,
+	a.anchor-custom:active {
+		color: var(--clor-hover-ohc-blue);
+		text-decoration: none;
+	}
+
+	a.alt-link {
+		cursor: pointer;
+		color: var(--clor-hover-ohc-blue);
+		text-decoration: none;
+	}
+
+	a.alt-link:hover {
+		color: var(--clor-hover-ohc-blue);
+	}
+
+	.alt-link a {
+		cursor: pointer;
+		color: var(--color-static-black);
+		text-decoration: underline;
+	}
+
+	.alt-link a:hover {
+		color: var(--clor-hover-ohc-blue);
+	}
+
+	.slds-file-selector__button.slds-button.slds-button_neutral {
+		border: 2px solid #000;
+		color: #000;
+		background: border-box;
+	}
+
+	.slds-file-selector__button.slds-button.slds-button_neutral:hover,
+	.slds-file-selector__button.slds-button.slds-button_neutral:focus {
+		border-color: #000;
+		color: #000;
+	}
+
+	.article-content a {
+		color: var(--clor-hover-ohc-blue);
+		text-decoration: underline;
+	}
+
+	.article-content a:hover {
+		color: var(--clor-hover-ohc-blue);
+	}
+
+	/* Button CSS */
+	.outline-inverse-button {
+		background-color: transparent;
+		color: var(--color-static-white);
+		padding: 9px 16px;
+		border: 1px solid var(--color-static-white);
+		border-radius: var(--border-radius-s);
+		white-space: nowrap;
+		font: var(--secondary-font-inter-size-14-Alt);
+	}
+
+	.outline-inverse-button:hover,
+	.outline-inverse-button:focus {
+		border-color: rgba(255, 255, 255, 0.75);
+	}
+
+	.secondary-button {
+		background-color: var(--color-brand-raw-carbon);
+		color: var(--color-static-white);
+		padding: 9px 16px;
+		border-radius: var(--border-radius-s);
+		border: none;
+		white-space: nowrap;
+		font: var(--secondary-font-inter-size-14-Alt);
+	}
+
+	.secondary-button:hover,
+	.secondary-button:focus {
+		background-color: rgba(25, 25, 25, 0.75);
+	}
+
+	background-color: var(--color-static-white);
+	color: var(--color-brand-raw-carbon);
+	font: var(--primary-font-inter-size-16);
+}
+
+/* Utility to hide native scrollbars while preserving scroll behavior */
+.hide-scrollbar {
+	-ms-overflow-style: none; /* IE and Edge */
+	scrollbar-width: none; /* Firefox */
+}
+.hide-scrollbar::-webkit-scrollbar {
+	display: none; /* Chrome, Safari, Opera */
+}

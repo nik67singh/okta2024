@@ -1,0 +1,14 @@
+# Change this file to configure load testing for your agent.
+# Any fields omitted will fallback to the values defined in the schema.
+
+# At the minimum, define the agent slug, host, and endpoints. Other fields are optional.
+
+# ------------ DEFAULT DEPLOYMENT (COMBINED MODE) -------------
+agent:
+  slug: my-agent            # kebab case agent identifier
+  host: http://0.0.0.0:8089  # base host (not including endpoint) to query
+endpoints:      # list of endpoints, appended to the host, to query
+  chat: /test/endpoint
+s3_reporting:
+  bucket:
+    tdi-test-locust-reports-my-agent

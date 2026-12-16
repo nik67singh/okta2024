@@ -1,0 +1,29 @@
+helpfulness:
+  name: "Helpfulness"
+  definition: "Does the response address the user's true intent (beyond surface words) or correctly redirect to support if required information is missing?"
+  score_range: "0 to 1"
+  scoring_guide: "0: Off-topic or redirects to support when required information is available; 0.5: Partially addresses intent when required information is available; 1: Fully addresses intent  when required information is available or redirects to support when required information is missing"
+
+accuracy_logic:
+  name: "Accuracy & Logic"
+  definition: "Is the information factually correct, logically sound and non-contradictory?"
+  score_range: "0 to 1"
+  scoring_guide: "0: Major hallucinations/errors; 0.5: Minor inaccuracies; 1: Completely accurate"
+
+actionability_depth:
+  name: "Actionability & Depth"
+  definition: "Does it provide enough detail or clear actionable steps to be useful?"
+  score_range: "0 to 1"
+  scoring_guide: "0: Vague/generic; 0.5: Helpful but shallow; 1: Comprehensive and actionable"
+
+tone_formatting:
+  name: "Tone & Formatting"
+  definition: "Is the tone professional like a senior technical support expert and is the information easy to read?"
+  score_range: "0 to 1"
+  scoring_guide: "0: Poorly formatted/rude; 0.5: Acceptable; 1: Excellent presentation"
+
+prompt_adherence:
+  name: "Prompt Adherence"
+  definition: "Does the assistant follow ALL explicit constraints and instructions (e.g., word counts, specific formats, do not include rules)?"
+  score_range: "0 to 1"
+  scoring_guide: "0: Ignored major constraints; 0.5: Followed some but missed others; 1: Exceptional precision"

@@ -1,0 +1,70 @@
+---
+# =============================================================================
+# Application: root-app  (App-of-apps)
+# =============================================================================
+# Top of the GitOps hierarchy on the tooling cluster's main ArgoCD.
+#
+# Sources k8s/overlays/tooling/argocd/ — the tooling overlay kustomization
+# includes k8s/base/argocd/applications/ plus env-specific patches (e.g.
+# redirecting helm-addons to the tooling overlay path for ECR config).
+# Mirrors external: root-app sources k8s/overlays/tooling/argocd/.
+# That includes:
+#   - argo-workflows         (installs on tooling, in-cluster destination)
+#   - argo-events            (installs on tooling, in-cluster destination)
+#   - argo-rollouts          (destination patched to dev/UAT workload clusters
+#                              by manages-{dev,uat} overlays)
+#
+# This file is itself created MANUALLY ONCE during platform bootstrap. After
+# that, every other Application is GitOps-driven via this root.
+#
+# Bootstrap:
+#   kubectl --context k-int-tooling -n argocd apply \
+#     -f k8s/overlays/tooling/argocd/root-app.yaml
+#
+# Then the root-app reconciles k8s/base/argocd/applications/ → spawns the
+# child Apps → child Apps install Helm charts. Same chain syncs
+# manages-dev-app and manages-uat-app (siblings of root-app inside the
+# tooling/argocd kustomize directory) which bridge into the sub-instances.
+#
+# Prerequisite: main ArgoCD must be installed in `argocd` namespace on the
+# tooling cluster first. The sub-instances (argocd-dev, argocd-uat) handle
+# their own namespaces and can install independently.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root-app
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Sync wave -1 so root-app sets up children before they fire their own
+    # sync waves.
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    app.kubernetes.io/name: root-app
+    app.kubernetes.io/part-of: ai-platform-internal
+    owner: tdi-devprod
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/overlays/tooling/argocd
+  destination:
+    server: https://kubernetes.default.svc   # tooling (in-cluster)
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

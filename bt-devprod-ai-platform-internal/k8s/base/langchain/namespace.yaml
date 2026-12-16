@@ -1,0 +1,25 @@
+---
+# =============================================================================
+# Namespace: langchain
+# =============================================================================
+# Hosts the self-hosted LangSmith stack (backend, frontend, queue, ingest,
+# host-backend, platform-backend, ace-backend, playground, embedded
+# ClickHouse). Pod Identity associations for `langsmith-app` (and the
+# unused-but-provisioned langsmith-observability-{loki,tempo}) are namespace-
+# scoped to this name — DO NOT rename without coordinating with SRE.
+#
+# Istio sidecar injection is enabled so frontend/backend pods get the data-
+# plane proxy needed by the agents-gateway in istio-ingress.
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: langchain
+  labels:
+    app.kubernetes.io/name: langchain
+    app.kubernetes.io/part-of: langchain-platform
+    owner: tdi-architecture
+    istio-injection: enabled
+    # Namespace selector hook used by cross-namespace NetworkPolicies (mirrors
+    # the products-driven `agents-platform: "true"` convention).
+    agents-platform: "true"

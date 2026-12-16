@@ -1,0 +1,304 @@
+{{- /*
+PR Sensors — products-driven with shared-repo routing.
+
+Standalone repos (one enabled product per GitHub repo):
+  <slug>-pr  →  agents-pipeline-pr
+
+Shared repos (two or more enabled products on the same GitHub repo):
+  <rootSlug>-pr  →  agents-pipeline-pr-router  (dispatches touched products only)
+  rootSlug = the enabled products.yaml entry on that repo with no `path:` set
+  (e.g. okta-one for atko-bt/okta-one). Workflow: <rootSlug>-pr-dispatch-*.
+
+Push Sensors (sensor-push.yaml) are unchanged. PR webhooks lack changed-file
+lists, so shared-repo routing uses the router's GitHub Pulls Files API call.
+*/ -}}
+{{- $repoCounts := dict -}}
+{{- range $product := .Values.products -}}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) -}}
+{{- if eq $enabled "true" -}}
+{{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo -}}
+{{- $count := index $repoCounts $repo | default 0 | int -}}
+{{- $_ := set $repoCounts $repo (add $count 1) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Per-product PR Sensors for standalone repos (exactly one enabled product). */ -}}
+{{- range $product := .Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) }}
+{{- if eq $enabled "true" }}
+{{- $repo := required (printf "products.yaml entry %q is missing required `repo:` field" $product.slug) $product.repo }}
+{{- if eq (index $repoCounts $repo | int) 1 }}
+
+{{ "\n" }}---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $product.slug }}-pr
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    {{- include "agents-platform-sensor.productLabels" (dict "Values" $.Values "product" $product) | nindent 4 }}
+spec:
+  eventBusName: default
+
+  dependencies:
+    - name: {{ $product.slug }}-pr
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - pull_request
+          - path: body.action
+            type: string
+            value:
+              - "^opened$"
+              - "^synchronize$"
+              - "^reopened$"
+          - path: body.pull_request.head.repo.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+          - path: body.pull_request.base.ref
+            type: string
+            value:
+              - {{ printf "^%s$" (include "agents-platform-sensor.primaryBranch" (dict "Values" $.Values "product" $product)) | quote }}
+
+  triggers:
+    - template:
+        name: {{ $product.slug }}-ci-pr
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $product.slug }}-ci-pr-
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: agents-pipeline-pr
+                  product: {{ $product.slug }}
+                  repository: {{ $product.slug }}
+                  trigger: pull_request
+              spec:
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: agents-pipeline-pr
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: event-type
+                      value: pull_request
+                    - name: product
+                      value: {{ $product.slug | quote }}
+                    - name: repo
+                      value: {{ $repo | quote }}
+                    - name: repo-url
+                      value: {{ printf "https://github.com/%s.git" $repo | quote }}
+                    - name: before-revision
+                      value: ""
+                    - name: pr-number
+                      value: ""
+                    - name: revision
+                      value: ""
+                    - name: branch
+                      value: ""
+                    - name: actor
+                      value: ""
+                    - name: base-sha
+                      value: ""
+                    - name: ci-path
+                      value: {{ $product.path | default "" | quote }}
+                    - name: sibling-paths
+                      value: {{ include "agents-platform-sensor.siblingPaths" (dict "Values" $.Values "product" $product) | quote }}
+          parameters:
+            - src:
+                dependencyName: {{ $product.slug }}-pr
+                dataKey: body.number
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: {{ $product.slug }}-pr
+                dataKey: body.pull_request.head.sha
+              dest: spec.arguments.parameters.6.value
+            - src:
+                dependencyName: {{ $product.slug }}-pr
+                dataKey: body.pull_request.base.ref
+              dest: spec.arguments.parameters.7.value
+            - src:
+                dependencyName: {{ $product.slug }}-pr
+                dataKey: body.sender.type
+              dest: spec.arguments.parameters.8.value
+            - src:
+                dependencyName: {{ $product.slug }}-pr
+                dataKey: body.pull_request.base.sha
+              dest: spec.arguments.parameters.9.value
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* Shared-repo PR Sensor — one per repo with 2+ enabled products. */ -}}
+{{- range $repo, $count := $repoCounts }}
+{{- if ge ($count | int) 2 }}
+{{- $rootSlug := include "agents-platform-sensor.repoRootProductSlug" (dict "Values" $.Values "repo" $repo) }}
+{{- $branchSet := dict }}
+{{- range $product := $.Values.products }}
+{{- $enabled := include "agents-platform-sensor.enabled" (dict "Values" $.Values "product" $product) }}
+{{- if and (eq $product.repo $repo) (eq $enabled "true") }}
+{{- $branch := include "agents-platform-sensor.primaryBranch" (dict "Values" $.Values "product" $product) }}
+{{- $_ := set $branchSet $branch true }}
+{{- end }}
+{{- end }}
+
+{{ "\n" }}---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: {{ $rootSlug }}-pr
+  namespace: argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/name: argo-events
+    app.kubernetes.io/component: sensor
+    product: {{ $rootSlug | quote }}
+    repository: {{ $rootSlug | quote }}
+    {{- range $k, $v := $.Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  eventBusName: default
+
+  dependencies:
+    - name: {{ $rootSlug }}-pr
+      eventSourceName: github
+      eventName: github-app-events
+      filters:
+        data:
+          - path: headers.X-Github-Event
+            type: string
+            value:
+              - pull_request
+          - path: body.action
+            type: string
+            value:
+              - "^opened$"
+              - "^synchronize$"
+              - "^reopened$"
+          - path: body.pull_request.head.repo.full_name
+            type: string
+            value:
+              - {{ printf "^%s$" $repo | quote }}
+          - path: body.pull_request.base.ref
+            type: string
+            value:
+              {{- range $branch, $_ := $branchSet }}
+              - {{ printf "^%s$" $branch | quote }}
+              {{- end }}
+
+  triggers:
+    - template:
+        name: {{ $rootSlug }}-pr-dispatch
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: {{ $rootSlug }}-pr-dispatch-
+                namespace: argo-workflows
+                labels:
+                  workflows.argoproj.io/cluster-workflow-template: agents-pipeline-pr-router
+                  product: {{ $rootSlug }}
+                  repository: {{ $rootSlug }}
+                  trigger: pull_request
+              spec:
+                entrypoint: main
+                serviceAccountName: {{ $.Values.workflowServiceAccount }}
+                workflowTemplateRef:
+                  name: agents-pipeline-pr-router
+                  clusterScope: true
+                arguments:
+                  parameters:
+                    - name: event-type
+                      value: pull_request
+                    - name: repo
+                      value: {{ $repo | quote }}
+                    - name: repo-url
+                      value: {{ printf "https://github.com/%s.git" $repo | quote }}
+                    - name: products-json
+                      value: {{ include "agents-platform-sensor.repoProductsJson" (dict "Values" $.Values "repo" $repo) | quote }}
+                    - name: before-revision
+                      value: ""
+                    - name: pr-number
+                      value: ""
+                    - name: revision
+                      value: ""
+                    - name: branch
+                      value: ""
+                    - name: actor
+                      value: ""
+                    - name: base-sha
+                      value: ""
+          parameters:
+            - src:
+                dependencyName: {{ $rootSlug }}-pr
+                dataKey: body.number
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: {{ $rootSlug }}-pr
+                dataKey: body.pull_request.head.sha
+              dest: spec.arguments.parameters.6.value
+            - src:
+                dependencyName: {{ $rootSlug }}-pr
+                dataKey: body.pull_request.base.ref
+              dest: spec.arguments.parameters.7.value
+            - src:
+                dependencyName: {{ $rootSlug }}-pr
+                dataKey: body.sender.type
+              dest: spec.arguments.parameters.8.value
+            - src:
+                dependencyName: {{ $rootSlug }}-pr
+                dataKey: body.pull_request.base.sha
+              dest: spec.arguments.parameters.9.value
+
+  replicas: 1
+  template:
+    serviceAccountName: {{ $.Values.sensorServiceAccount }}
+    tolerations:
+      {{- toYaml $.Values.scheduling.tolerations | nindent 6 }}
+    nodeSelector:
+      {{- toYaml $.Values.scheduling.nodeSelector | nindent 6 }}
+    container:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+{{- end }}
+{{- end }}

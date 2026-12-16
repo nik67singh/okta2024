@@ -1,0 +1,174 @@
+{
+  "schema_version": "1.0",
+  "source": "performance",
+  "test_type": "sustained",
+  "test_name": "Sustained Load Test (1 min)",
+  "generated_at_utc": "2026-05-11T12:34:58Z",
+  "config": {
+    "Agent": "external_cs",
+    "Endpoint": "https://ai-agents.dev.agents.okta.com/api",
+    "Assistant ID": "react_agent"
+  },
+  "summary": {
+    "duration_minutes": 1,
+    "actual_duration_seconds": 60.739,
+    "total_requests": 20,
+    "successful": 18,
+    "failed": 2,
+    "success_rate": 90.0,
+    "throughput_rps": 0.329
+  },
+  "latency_seconds": {
+    "min": 2.35,
+    "avg": 3.043,
+    "median": 2.993,
+    "p95": 3.903,
+    "p99": 3.903,
+    "max": 3.903,
+    "stdev": 0.403
+  },
+  "requests": [
+    {
+      "query_id": null,
+      "query": "How to request new Okta Service Account For Test Automation User?",
+      "success": true,
+      "latency_seconds": 2.878,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What are the security best practices for authentication?",
+      "success": false,
+      "latency_seconds": 2.881,
+      "error": "Rate limit reached: Thanks for asking. The security best practices explicitly listed are:\n\n1. Secure credential storage: Never store raw passwords on the client-side. Use secure methods for storing tokens, such as platfo",
+      "response_length": 0
+    },
+    {
+      "query_id": null,
+      "query": "How does OAuth 2.0 work?",
+      "success": true,
+      "latency_seconds": 3.388,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What is MFA and how to enable it?",
+      "success": true,
+      "latency_seconds": 3.035,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to configure SSO for my application?",
+      "success": true,
+      "latency_seconds": 3.327,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What are Okta policies and how to create them?",
+      "success": true,
+      "latency_seconds": 2.705,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to troubleshoot login issues?",
+      "success": true,
+      "latency_seconds": 3.506,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What is SAML and how does it work with Okta?",
+      "success": true,
+      "latency_seconds": 2.856,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to integrate Okta with AWS?",
+      "success": true,
+      "latency_seconds": 2.757,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What are Okta groups and how to manage them?",
+      "success": true,
+      "latency_seconds": 2.822,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to request new Okta Service Account For Test Automation User?",
+      "success": true,
+      "latency_seconds": 2.962,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What are the security best practices for authentication?",
+      "success": false,
+      "latency_seconds": 3.011,
+      "error": "Rate limit reached: Thanks for asking. Here are the security best practices explicitly listed for direct authentication:\n\n1. Secure credential storage: never store raw passwords on the client side. Use secure methods for",
+      "response_length": 0
+    },
+    {
+      "query_id": null,
+      "query": "How does OAuth 2.0 work?",
+      "success": true,
+      "latency_seconds": 3.082,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What is MFA and how to enable it?",
+      "success": true,
+      "latency_seconds": 3.634,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to configure SSO for my application?",
+      "success": true,
+      "latency_seconds": 3.903,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What are Okta policies and how to create them?",
+      "success": true,
+      "latency_seconds": 3.023,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to troubleshoot login issues?",
+      "success": true,
+      "latency_seconds": 3.34,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What is SAML and how does it work with Okta?",
+      "success": true,
+      "latency_seconds": 2.35,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "How to integrate Okta with AWS?",
+      "success": true,
+      "latency_seconds": 2.604,
+      "response_length": 500
+    },
+    {
+      "query_id": null,
+      "query": "What are Okta groups and how to manage them?",
+      "success": true,
+      "latency_seconds": 2.611,
+      "response_length": 500
+    }
+  ]
+}

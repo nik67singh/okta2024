@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: litellm
+spec:
+  template:
+    spec:
+      containers:
+        - name: litellm
+          env:
+            - name: REDIS_HOST
+              value: master.ai-platform-internal-prod-redis.cekw9q.usw2.cache.amazonaws.com
+            - name: PROXY_BASE_URL
+              value: https://llm.prod.atko.ai
+            - name: LITELLM_KB_ENV
+              value: prod

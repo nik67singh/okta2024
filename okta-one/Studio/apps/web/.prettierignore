@@ -1,0 +1,4 @@
+openapi/
+storybook-static/
+src/lib/generated/studio/
+.storybook/public/mockServiceWorker.js

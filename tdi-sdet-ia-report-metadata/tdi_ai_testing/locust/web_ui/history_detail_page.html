@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Run {{RUN_ID}}</title>
+  <link rel="stylesheet" href="/assets/base.css">
+  <style>
+    body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 2rem; }
+    h1 { font-size: 1.3rem; color: #fff; margin-bottom: 1rem; text-align: center; }
+    th { text-align: right; font-size: .78rem; cursor: help; }
+    td { text-align: right; font-size: .83rem; }
+    a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="not-found" style="display:none; text-align:center; color:var(--text-faint); margin-top:3rem; font-size:1.1rem;">
+    Run not found. It may have expired or the ID is incorrect.
+  </div>
+
+  <div id="dashboard">
+  <h1>Run: {{RUN_ID}}</h1>
+
+  <div class="stats-bar">
+    <div class="stat-tile">
+      <div class="stat-label">Mode</div>
+      <div class="stat-value" id="mode">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">One Shot</div>
+      <div class="stat-value" id="one-shot">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Timestamp</div>
+      <div class="stat-value" id="ts">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Host</div>
+      <div class="stat-value" id="host">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Auth Method</div>
+      <div class="stat-value" id="auth-method">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Sent</div>
+      <div class="stat-value" id="sent">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">OK</div>
+      <div class="stat-value" id="ok">-</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">Failures</div>
+      <div class="stat-value" id="fails">-</div>
+    </div>
+  </div>
+
+  <div class="stats-bar">
+    <div class="stat-tile stat-tile-wide">
+      <div class="stat-label">Targets</div>
+      <div class="stat-value" id="target">-</div>
+    </div>
+    <div class="stat-tile stat-tile-wide">
+      <div class="stat-label">Grafana</div>
+      <div class="stat-value"><a id="grafana" target="_blank" rel="noopener noreferrer">-</a></div>
+    </div>
+    <div class="stat-tile stat-tile-wide">
+      <div class="stat-label">Splunk</div>
+      <div class="stat-value"><a id="splunk" target="_blank" rel="noopener noreferrer">-</a></div>
+    </div>
+    <div class="stat-tile stat-tile-wide">
+      <div class="stat-label">Report</div>
+      <div class="stat-value"><a href="/history/{{RUN_ID}}/report" target="_blank" rel="noopener noreferrer">View Full Report ↗</a></div>
+    </div>
+    <div class="stat-tile stat-tile-wide">
+      <div class="stat-label">Logs</div>
+      <div class="stat-value"><a href="/history/{{RUN_ID}}/logs" target="_blank" rel="noopener noreferrer">View Logs ↗</a></div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-label">TTFT Column Mode</div>
+      <div class="stat-value"><select id="latency-mode-select"><option value="ttft">TTFT</option><option value="adjusted">Adjusted</option></select></div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align:left" data-tooltip="Phase number">#</th>
+        <th style="text-align:left" data-tooltip="RAMP = gradually spinning up users to target. HOLD = steady-state measurement at target load.">Stage</th>
+        <th id="th-duration" style="text-align:left;display:none;" data-tooltip="How long this stage actually ran for, in seconds. One-shot/burst mode fires each stage's exact Users count once rather than holding for a fixed duration, so this varies stage to stage.">Duration (s)</th>
+        <th data-tooltip="Phase start time in UTC">Start (UTC)</th>
+        <th data-tooltip="Phase end time in UTC">End (UTC)</th>
+        <th data-tooltip="Actual requests per second (total attempts / duration)">RPS</th>
+        <th data-tooltip="Total request attempts sent = OK + Fails + Incomplete. Counts every HTTP request issued, including unfinished ones.">Total Sent</th>
+        <th data-tooltip="Successful responses (HTTP 200 only)">OK</th>
+        <th data-tooltip="Failed responses (non-200). Hover each cell for a per-status-code breakdown">Fails</th>
+        <th data-tooltip="Success rate: OK / Total × 100">Success%</th>
+        <th id="th-inprogress" style="border-left:2px solid var(--purple);" data-tooltip="Requests still IN PROGRESS = Total Sent − OK − Fails. Sent but no response yet (e.g. a create succeeded but its stream call hasn't returned). After the run stops this is relabeled 'Incomplete' — requests that started but never finished within the run.">In Progress</th>
+        <th id="th-latency3-avg" style="border-left:2px solid var(--blue);" data-tooltip="Time to first token: elapsed from sending the stream request to the first streamed SSE event, in milliseconds. Measures perceived responsiveness, independent of total generation time.">Avg (TTFT)</th>
+        <th id="th-latency3-p95" data-tooltip="95th percentile time to first token, in milliseconds">P95 (TTFT)</th>
+        <th id="th-latency3-p99" data-tooltip="99th percentile time to first token, in milliseconds">P99 (TTFT)</th>
+        <th style="border-left:2px solid var(--warning);" data-tooltip="Total completion time: elapsed from sending the stream request to the LAST streamed SSE event — the whole answer finished streaming. Applies to the streamed call only.">Avg (Complete)</th>
+        <th data-tooltip="95th percentile total completion time (send → last streamed token), in milliseconds">P95 (Complete)</th>
+        <th data-tooltip="99th percentile total completion time (send → last streamed token), in milliseconds">P99 (Complete)</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"><tr><td colspan="17" class="empty-state">Loading...</td></tr></tbody>
+  </table>
+  <div id="status-breakdown"></div>
+  <div id="charts" style="margin-top:2rem;display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;"></div>
+  </div>
+
+  <div class="nav" style="margin-top:1.5rem;">
+    <a href="/history" style="display:inline-block; margin-bottom:1rem;">← Back to History</a><br>
+    <a href="/">Home</a>
+    <a href="/tests">Run Tests</a>
+    <a href="/stats">Live Stats</a>
+    <a href="/logs">Logs</a>
+  </div>
+  <script src="/assets/charts.js"></script>
+  <script type="application/json" id="environments-data">{{ENVIRONMENTS}}</script>
+  <script>
+    const ENVIRONMENTS = JSON.parse(document.getElementById('environments-data').textContent);
+
+    async function load() {
+      const resp = await fetch('/api/history/{{RUN_ID}}');
+      if (!resp.ok) {
+        document.getElementById('dashboard').style.display = 'none';
+        document.getElementById('not-found').style.display = 'block';
+        return;
+      }
+      const data = await resp.json();
+      // History is always a finished run — these tasks started but never finished within it.
+      const inProgTh = document.getElementById('th-inprogress');
+      if (inProgTh) {
+        inProgTh.textContent = 'Incomplete';
+        inProgTh.setAttribute('data-tooltip', 'Tasks that STARTED but never finished within the run (Sent − Completed − Fail) — still in flight when the test stopped, so they got no final response.');
+      }
+      const modeEl = document.getElementById('mode');
+      modeEl.textContent = data.mode ? data.mode.toUpperCase() : '-';
+      modeEl.className = 'mode-tag' + (data.mode === 'stress' ? ' mode-stress' : data.mode === 'rps' ? ' mode-rps' : '');
+      document.getElementById('ts').textContent = data.timestamp;
+      document.getElementById('host').textContent = data.host;
+      document.getElementById('auth-method').textContent = data.auth_method ? data.auth_method.toUpperCase() : '-';
+      document.getElementById('sent').textContent = data.total_sent || (data.total_ok + data.total_failures) || data.total_requests || '-';
+      document.getElementById('ok').textContent = data.total_ok || data.total_requests || '-';
+      document.getElementById('fails').textContent = data.total_failures;
+      document.getElementById('target').textContent =
+        Object.entries(data.endpoints || {}).map(([k, v]) => `${k}: ${v}`).join(' | ') || '-';
+      const oneShotEl = document.getElementById('one-shot');
+      oneShotEl.textContent = data.one_shot ? "ON" : "OFF";
+      oneShotEl.className = 'one-shot-tag ' + (data.one_shot ? 'on' : 'off');
+      document.getElementById('th-duration').style.display = data.one_shot ? '' : 'none';
+
+      // Backwards compatibility
+      const results = data.results || data.stages_config || [];
+
+      setExternalDashboardLinks(data, ENVIRONMENTS);
+
+      const tbody = document.getElementById('tbody');
+      const latencyMode = getLatencyMode();
+      tbody.innerHTML = results.map(s => {
+        const hasData = s.requests > 0 || s.failures > 0;
+        const isRamp = s.type === 'ramp';
+        const typeTag = isRamp ? '<span style="color:var(--warning);font-size:.7rem;margin-left:.3rem;">RAMP</span>' : '<span style="color:var(--accent);font-size:.7rem;margin-left:.3rem;">HOLD</span>';
+        const l3Avg = latencyField(s, latencyMode, 'avg_ms');
+        const l3P95 = latencyField(s, latencyMode, 'p95_ms');
+        const l3P99 = latencyField(s, latencyMode, 'p99_ms');
+        const durationCell = data.one_shot
+          ? `<td style="text-align:left;font-size:.75rem;">${s.status === 'pending' ? '-' : (s.elapsed_sec || 0) + 's'}</td>`
+          : '';
+        return `
+        <tr>
+          <td style="text-align:left;color:var(--text-muted);">${s.stage}</td>
+          <td style="text-align:left;font-weight:600;white-space:nowrap;">${s.label} ${typeTag}${endpointToggleButton(s)}</td>
+          ${durationCell}
+          <td style="font-size:.75rem;">${s.start_time}</td>
+          <td style="font-size:.75rem;">${s.end_time}</td>
+          <td>${hasData ? (s.actual_rps || 0).toFixed(1) : '-'}</td>
+          <td>${hasData ? (s.requests + (s.in_progress || 0)) : '-'}</td>
+          <td>${hasData ? (s.requests - s.failures) : '-'}</td>
+          <td data-tooltip="${failsTooltip(s.status_counts)}">${hasData ? s.failures : '-'}</td>
+          <td class="${hasData ? colorClass(s.success_rate) : ''}">${hasData ? (s.success_rate || 0).toFixed(1) + '%' : '-'}</td>
+          <td style="border-left:2px solid var(--purple);" class="${hasData && s.in_progress ? 'warn' : ''}">${hasData ? (s.in_progress || 0) : '-'}</td>
+          <td style="border-left:2px solid var(--blue);">${hasData && l3Avg ? l3Avg.toFixed(0) : '-'}</td>
+          <td>${hasData && l3P95 ? l3P95.toFixed(0) : '-'}</td>
+          <td>${hasData && l3P99 ? l3P99.toFixed(0) : '-'}</td>
+          <td style="border-left:2px solid var(--warning);">${hasData && s.complete_avg_ms ? s.complete_avg_ms.toFixed(0) : '-'}</td>
+          <td>${hasData && s.complete_p95_ms ? s.complete_p95_ms.toFixed(0) : '-'}</td>
+          <td>${hasData && s.complete_p99_ms ? s.complete_p99_ms.toFixed(0) : '-'}</td>
+        </tr>` + endpointRows(s, latencyMode, data.one_shot);
+      }).join('');
+      renderStatusBreakdownByEndpoint('status-breakdown', data.status_breakdown_by_endpoint);
+      renderCharts(results, latencyMode);
+    }
+    initLatencyModeSelect(document.getElementById('latency-mode-select'), load);
+    load();
+  </script>
+</body>
+</html>

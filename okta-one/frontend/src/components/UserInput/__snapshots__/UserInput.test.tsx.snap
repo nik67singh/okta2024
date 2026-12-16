@@ -1,0 +1,33 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`UserInput should match snapshot 1`] = `
+<DocumentFragment>
+  <div
+    class="MuiBox-root css-sog0qf"
+  >
+    <form
+      class="css-j1kvww"
+      id=":r1:"
+      name=":r1:"
+    >
+      <div
+        class="css-1rf7fcc"
+      />
+      <div>
+        <div
+          class="input-wrapper"
+        >
+          <textarea
+            autocomplete="off"
+            name=":r0:"
+            placeholder="Ask me anything"
+            required=""
+            rows="1"
+            style="padding-right: 12px; opacity: 1; transition: opacity 0.15s ease;"
+          />
+        </div>
+      </div>
+    </form>
+  </div>
+</DocumentFragment>
+`;

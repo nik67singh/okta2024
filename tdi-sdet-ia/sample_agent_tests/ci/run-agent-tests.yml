@@ -1,0 +1,307 @@
+name: Run Agent Tests
+
+# Copy this file to .github/workflows/run-agent-tests.yml in your repo.
+#
+# Runs smoke and eval tests for your AI agent.
+# Reports are uploaded to S3 and a signed CloudFront URL is printed
+# to the job summary — same pipeline as tdi-sdet-ia.
+#
+# Trigger options
+# ───────────────
+#  • workflow_dispatch  — manual trigger from the Actions tab
+#  • push / PR         — auto-run smoke suite on any change under agent_tests/
+#
+# Required GitHub Secrets
+# ───────────────────────
+#  aws_config_data     — ~/.aws/config content for okta-bt-ia-devprod-cicd profile
+#  LANGCHAIN_API_KEY   — LangSmith key (evals only)
+#
+# JFrog authentication uses GitHub OIDC (github-atko-bt); the consumer repository
+# must be allowed by that provider's identity mapping. No JFrog token is stored here.
+#
+# Required GitHub Variables (or override via workflow_dispatch inputs)
+# ────────────────────────────────────────────────────────────────────
+#  AGENT_KEY           — slug matching "slug" in agents_config.json  (default: my_agent)
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'agent_tests/**'
+  pull_request:
+    branches: [master, main]
+    paths:
+      - 'agent_tests/**'
+  workflow_dispatch:
+    inputs:
+      i_TEST_TYPE:
+        type: choice
+        description: 'Test suite to run'
+        required: false
+        default: 'smoke'
+        options:
+          - smoke
+          - evals
+          - all
+      i_TEST_ENV:
+        type: choice
+        description: 'Target environment'
+        required: false
+        default: 'dev'
+        options:
+          - dev
+          - uat
+          - prod
+      i_AGENT_KEY:
+        type: string
+        description: 'Agent slug (matches "slug" in agents_config.json)'
+        required: false
+        default: ''
+      i_SECRET_NAME_LOCATOR:
+        type: string
+        description: 'AWS Secrets Manager container holding this agent credentials/config (e.g. SLACK_CHANNEL_ID). Leave blank to skip Slack notifications.'
+        required: false
+        default: ''
+      i_TEST_REPORT_NAME:
+        type: string
+        description: 'Base report name (leave blank to auto-generate)'
+        required: false
+        default: ''
+      i_S3_REPORT_PATH:
+        type: string
+        description: 'Base S3 path for reports (leave blank to auto-generate)'
+        required: false
+        default: ''
+
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  SECRET_NAME_LOCATOR: ${{ github.event.inputs.i_SECRET_NAME_LOCATOR || '' }}
+  S3_REPORT_BUCKET: tdi-ai-test-report-sample
+  CLOUDFRONT_SECRET_NAME: Test_Automation_Cloudfront
+  TEST_ENV: ${{ github.event.inputs.i_TEST_ENV || 'dev' }}
+  TEST_TYPE: ${{ github.event.inputs.i_TEST_TYPE || 'smoke' }}
+  ARTIFACTORY_URL: https://artifactory.atko.biz
+  OIDC_PROVIDER_NAME: github-atko-bt
+  AUDIENCE: https://artifactory.atko.biz
+
+
+permissions:
+  id-token: write
+  contents: read
+
+
+jobs:
+  agent-tests:
+    name: "${{ github.event.inputs.i_AGENT_KEY || vars.AGENT_KEY || 'agent' }} / ${{ github.event.inputs.i_TEST_TYPE || 'smoke' }} / ${{ github.event.inputs.i_TEST_ENV || 'dev' }} (${{ github.ref_name }})"
+    runs-on: bt-arc-runner-set
+
+    steps:
+      # ── 1. Source ─────────────────────────────────────────────────────────────
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # ── 2. Python + authenticated package manager ─────────────────────────────
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Set up Python virtual environment
+        run: |
+          python -m venv /tmp/pip-venv
+          echo "/tmp/pip-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Set up JFrog CLI
+        uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: ${{ env.ARTIFACTORY_URL }}
+        with:
+          oidc-provider-name: ${{ env.OIDC_PROVIDER_NAME }}
+          oidc-audience: ${{ env.AUDIENCE }}
+          disable-auto-build-publish: true
+
+      # ── 3. Install tdi-ai-testing ─────────────────────────────────────────────
+      # Resolve via the virtual repository, not the python-local publish target.
+      - name: Install tdi-ai-testing
+        run: |
+          jf pipc --repo-resolve=python
+          jf pip install tdi-ai-testing
+
+      # ── 4. Test dependencies ──────────────────────────────────────────────────
+      - name: Install agent_tests dependencies
+        working-directory: agent_tests
+        run: |
+          jf pipc --repo-resolve=python
+          jf pip install -r requirements.txt
+
+      # ── 5. AWS ────────────────────────────────────────────────────────────────
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &>/dev/null; then
+            echo "✅ AWS CLI already installed: $(aws --version)"
+          else
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            echo "✅ AWS CLI installed: $(aws --version)"
+          fi
+
+      - name: Configure AWS credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Verify AWS credentials
+        run: |
+          aws sts get-caller-identity --profile "${AWS_PROFILE}" \
+            || echo "⚠️  AWS credential check failed — S3 upload may not work"
+        continue-on-error: true
+
+      - name: Get Slack Channel ID from AWS Secret Manager
+        if: ${{ env.SECRET_NAME_LOCATOR != '' }}
+        run: |
+          SLACK_CHANNEL_ID=$(aws secretsmanager get-secret-value --no-cli-pager --region "${AWS_REGION}" --profile "${AWS_PROFILE}" --secret-id "${SECRET_NAME_LOCATOR}" --query SecretString --output text | python3 -c "import json, sys; print(json.load(sys.stdin).get('SLACK_CHANNEL_ID', ''))" 2>/dev/null || echo "")
+
+          if [ -z "$SLACK_CHANNEL_ID" ]; then
+            echo "⚠️  SLACK_CHANNEL_ID not found in secret ${SECRET_NAME_LOCATOR} — Slack notifications will be skipped"
+          fi
+
+          echo "SLACK_CHANNEL_ID=${SLACK_CHANNEL_ID}" >> $GITHUB_ENV
+        continue-on-error: true
+
+      # ── 6. Report metadata ────────────────────────────────────────────────────
+      - name: Resolve agent key and test paths
+        run: |
+          AGENT_KEY="${{ github.event.inputs.i_AGENT_KEY || vars.AGENT_KEY || 'my_agent' }}"
+          TEST_TYPE="${{ env.TEST_TYPE }}"
+
+          INPUT_S3="${{ github.event.inputs.i_S3_REPORT_PATH }}"
+          INPUT_NAME="${{ github.event.inputs.i_TEST_REPORT_NAME }}"
+          S3_REPORT_PATH="${INPUT_S3:-${AGENT_KEY}/${TEST_TYPE}/}"
+          TEST_REPORT_NAME="${INPUT_NAME:-${AGENT_KEY}_${TEST_TYPE}}"
+
+          echo "AGENT_KEY=${AGENT_KEY}"             >> $GITHUB_ENV
+          echo "S3_REPORT_PATH=${S3_REPORT_PATH}"   >> $GITHUB_ENV
+          echo "TEST_REPORT_NAME=${TEST_REPORT_NAME}" >> $GITHUB_ENV
+
+      - name: Set dynamic report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          print(now.strftime('%Y-%m-%dT%H:%M:%S') + f'.{int(now.microsecond/1000):03d}Z')
+          ")"
+          REPORT_BASENAME="${TEST_REPORT_NAME}_${TEST_ENV}_${TEST_TIMESTAMP}"
+          REPORT_HTML="${REPORT_BASENAME}.html"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_BASENAME=${REPORT_BASENAME}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}"         >> $GITHUB_ENV
+
+          echo "Report: ${REPORT_HTML}"
+
+      # ── 7. Run tests ──────────────────────────────────────────────────────────
+      - name: Notify Slack — test starting
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message ":info: Running ${TEST_REPORT_NAME} [${TEST_ENV}] — ${RUN_URL}" \
+            || echo "⚠️  Slack notify skipped (credentials not available)"
+        continue-on-error: true
+
+      - name: Run pytest
+        working-directory: agent_tests
+        env:
+          AGENT_KEY: ${{ env.AGENT_KEY }}
+          TEST_ENV: ${{ env.TEST_ENV }}
+          AGENTS_CONFIG_PATH: ./agents_config.json
+          LANGCHAIN_API_KEY: ${{ secrets.LANGCHAIN_API_KEY }}
+          LANGCHAIN_TRACING_V2: 'true'
+          LANGCHAIN_PROJECT: ${{ env.TEST_REPORT_NAME }}
+        run: |
+          mkdir -p reports
+
+          case "${TEST_TYPE}" in
+            smoke)  TEST_PATH="smoke/" ;;
+            evals)  TEST_PATH="evals/" ;;
+            all)    TEST_PATH="." ;;
+            *)
+              echo "::error::Unknown TEST_TYPE '${TEST_TYPE}'"
+              exit 1
+          esac
+
+          python -m pytest -v -s "${TEST_PATH}" \
+            --html="reports/${REPORT_HTML}" \
+            --self-contained-html
+          echo "✅ Tests done — report: reports/${REPORT_HTML}"
+
+      # ── 8. Upload to S3 + CloudFront ──────────────────────────────────────────
+      - name: Upload reports to S3 and get CloudFront URL
+        if: always()
+        working-directory: agent_tests
+        run: |
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --base-path "${S3_REPORT_PATH}" \
+            --test-env "${TEST_ENV}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "${REPORT_HTML}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          REPORT_URL="$(python -c "
+          import json, pathlib
+          path = pathlib.Path('reports/publish_result.json')
+          data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+          print(data.get('cloudfront_signed_url') or '')
+          ")"
+          echo "REPORT_URL=${REPORT_URL}" >> "$GITHUB_ENV"
+
+          {
+            echo "## Agent Test Report — ${TEST_REPORT_NAME}"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Agent | \`${AGENT_KEY}\` |"
+            echo "| Suite | \`${TEST_TYPE}\` |"
+            echo "| Environment | \`${TEST_ENV}\` |"
+            echo "| S3 bucket | \`${S3_REPORT_BUCKET}\` |"
+            echo "| S3 path | \`${S3_REPORT_PATH}${TEST_ENV}/${TEST_TIMESTAMP}\` |"
+            echo "| Report file | \`${REPORT_HTML}\` |"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "| CloudFront URL | [View report](${REPORT_URL}) |"
+            else
+              echo "| CloudFront URL | _not generated_ |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # ── 9. Slack result ───────────────────────────────────────────────────────
+      - name: Notify Slack — success
+        if: success()
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message ":greentick: ${TEST_TIMESTAMP} ${TEST_REPORT_NAME} [${TEST_ENV}] passed. <${REPORT_URL}|View report> | ${RUN_URL}" \
+            || true
+        continue-on-error: true
+
+      - name: Notify Slack — failure
+        if: failure()
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python -m tdi_ai_testing.tools.slack_notify \
+            --channel-id "${SLACK_CHANNEL_ID}" \
+            --message ":error: ${TEST_TIMESTAMP} ${TEST_REPORT_NAME} [${TEST_ENV}] FAILED. <${REPORT_URL}|View report> | ${RUN_URL}" \
+            || true
+        continue-on-error: true

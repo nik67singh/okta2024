@@ -1,0 +1,180 @@
+---
+# =============================================================================
+# NetworkPolicies: appset-plugin (tooling cluster)
+# =============================================================================
+# The plugin Service is called by argocd-dev/uat (port 8080) and must be
+# reachable from those sub-instance namespaces. Egress allows GitHub API +
+# AWS Secrets Manager + DNS + Pod Identity Agent.
+# =============================================================================
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: appset-plugin
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: appset-plugin
+
+---
+# Allow the argocd sub-instances on this cluster to call the plugin on
+# port 8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-argocd-subinstances
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [argocd, argocd-dev, argocd-uat, argocd-prod]
+      ports:
+        - port: 8080
+          protocol: TCP
+
+---
+---
+# Allow kubelet to do liveness/readiness probes against the plugin pod.
+# Probe traffic originates from the node IP — VPC primary CIDR for
+# `bt-sre-platform-tooling` is 172.27.109.0/24 (verified via
+# `aws ec2 describe-vpcs` against account 414348678967, us-west-2).
+# Pod IPs come from the secondary CIDR 100.64.0.0/16 via VPC CNI custom
+# networking, but probes don't traverse pod IPs — they come from nodes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet-probes
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector:
+    matchLabels:
+      app: appset-plugin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.27.109.0/24    # tooling VPC primary CIDR
+      ports:
+        - port: 8080
+          protocol: TCP
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-monitoring
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# AWS API (api.github.com:443) for fetching products.yaml + per-product
+# ci.yaml. AWS Secrets Manager (regional endpoint :443) for fetching the
+# GitHub App private key via ESO. ECR API (regional endpoint :443) for
+# bootstrap image.tag lookups. ECR image pull is handled by the kubelet,
+# not the pod, so image layers don't traverse this policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-pod-identity
+  namespace: appset-plugin
+  labels:
+    owner: tdi-devprod
+    environment: tooling
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - port: 80
+          protocol: TCP

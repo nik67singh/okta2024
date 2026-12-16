@@ -1,0 +1,99 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv
+env/
+venv/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Testing
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+tests/
+*_test.py
+test_*.py
+*_test_*.py
+
+# Ruff
+.ruff_cache/
+
+# Build
+*.manifest
+*.spec
+.pybuilder/
+target/
+
+# Environments
+.env
+.env.local
+.env.*.local
+*.local.env
+
+# Temporary files
+temp-task-def.json
+*.tmp
+*.temp
+
+# PyPI
+.pypirc
+
+# Test and development files
+enhanced_test_client.py
+enhanced_test_server.py
+fastmcp_test.py
+simple_test_server.py
+test_advanced_rag.py
+test_simple_server.py
+production_server.py
+
+# Deployment specific files
+docker-compose.yml
+docker-healthcheck*.sh
+Dockerfile.enhanced
+Dockerfile.production
+Dockerfile.rest-api
+
+
+# Optional documentation
+TESTING_GUIDE.md
+ADVANCED_RAG_README.md
+README-DEPLOYMENT.md
+CHANGELOG.md
+
+# Lock files (can be regenerated)
+uv.lock
+uv-requirements.txt
+
+# OS
+.DS_Store

@@ -1,0 +1,28 @@
+[
+  {
+    "bot_name": "external_cs",
+    "agent_id": "",
+    "slug": "external_cs",
+    "name": "external-cs",
+    "description": "AI agent for external_cs customer service.",
+    "assistant_id": "react_agent",
+    "bedrock_model_id": "anthropic.claude-3-sonnet-20240229-v1:0",
+    "deployment_name": null,
+    "eval_types": ["hallucination", "llm_judge", "semantic_similarity"],
+    "langsmith_dataset": null,
+    "environments": {
+      "dev": {
+        "graph_id": "",
+        "dataset": "external_cs_demo.csv"
+      },
+      "uat": {
+        "graph_id": "",
+        "dataset": null
+      },
+      "prod": {
+        "graph_id": "",
+        "dataset": null
+      }
+    }
+  }
+]

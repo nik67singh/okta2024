@@ -1,0 +1,425 @@
+{{- /*
+Namespace-wide NetworkPolicies — one set per product.
+
+Loops .Values.products and emits the platform's standard 11-NP set into
+each product's namespace. These are namespace-wide (podSelector: {}) and
+have no service-specific identity, so a single Application (this chart)
+owns them. Service charts (ai-agent, next-app, mcp-server, ...) used to
+render the same NPs which produced ArgoCD SharedResourceWarning warnings
+when multiple services co-tenanted a namespace.
+
+Sync wave -1: namespaces (wave -3) and ResourceQuota/LimitRange (wave -2)
+must already exist; service charts default to wave 0+ which gives them a
+window to attach to a fully-formed namespace.
+
+Per-env nodeCIDRs for the kubelet-probes NP come from
+.Values.networkPolicy.nodeCIDRs — Karpenter/EKS node subnet CIDRs set via
+the per-env Application's valuesObject (manages-{dev,uat,prod}/
+product-namespace-app.yaml). Probe port is
+.Values.networkPolicy.kubeletProbePort (default 15020; Istio-rewritten
+app HTTP probes). Default nodeCIDRs in values.yaml is the broader
+172.27.0.0/16 for local helm template smoke tests only.
+*/ -}}
+{{- include "product-namespace.validateEnv" . -}}
+{{- $nodeCIDRs := .Values.networkPolicy.nodeCIDRs | default (list) -}}
+{{- if not $nodeCIDRs -}}
+{{- fail "ERROR: .Values.networkPolicy.nodeCIDRs is required (non-empty list of node subnet CIDRs)." -}}
+{{- end -}}
+{{- $probePort := .Values.networkPolicy.kubeletProbePort | default 15020 -}}
+{{- $commonLabels := .Values.commonLabels -}}
+{{- range $product := .Values.products }}
+{{- $namespace := include "product-namespace.namespace" $product }}
+{{- /* No right-chomp on the $labels line below: the trailing newline must
+       survive into the loop body so the `---` document separator at iteration
+       boundaries lands on its own line. With `-}}` here, the previous
+       iteration's last NP merges into the next iteration's first NP because
+       `protocol: TCP---apiVersion: ...` is parsed as a single document
+       (last-wins on metadata.namespace), silently losing one NP per boundary.
+       Same fix applied in peer-authentication.yaml. */}}
+{{- $labels := include "product-namespace.productLabels" (dict "Values" $.Values "product" $product) }}
+---
+# 1. Default deny all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# 2. Allow intra-namespace traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $namespace }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $namespace }}
+---
+# 3. Allow ingress from Istio IngressGateway (data plane in istio-ingress —
+#    separate from istio-system which holds only istiod / control plane).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-istio
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-ingress
+---
+# 4. Allow ingress from monitoring (Prometheus/Alloy scrapes service /metrics).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-monitoring
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+---
+# 5. Allow ingress from node subnet CIDRs for kubelet liveness/readiness/
+#    startup probes. Istio rewrites app HTTP probes to kubeletProbePort
+#    (15020); traffic originates from the node IP in these CIDRs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-kubelet-probes
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $nodeCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - port: {{ $probePort }}
+          protocol: TCP
+---
+# 6. Egress: DNS (kube-system).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# 7. Egress: Istio control plane (istiod for mTLS cert rotation + xDS config).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-istio
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+      ports:
+        - port: 15012
+          protocol: TCP
+        - port: 15014
+          protocol: TCP
+        - port: 15010
+          protocol: TCP
+---
+# 8. Egress: LangSmith / LangGraph (for agents that submit traces and call
+#    LangGraph). Always-on at the namespace level — products without
+#    langgraph just don't use it. Keeps the policy set uniform.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-langchain
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: langchain
+---
+# 8b. Egress: LiteLLM in-cluster Service (ClusterIP 80 and 4000 → proxy).
+#     Always-on at the namespace level like allow-egress-to-langchain, but
+#     pinned to the proxy pods (not every port in ns litellm). Public
+#     llm.{env}.atko.ai already uses allow-egress-https (:443).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-litellm
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: litellm
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+              app.kubernetes.io/component: proxy
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 4000
+          protocol: TCP
+---
+# 9. Egress: EKS Pod Identity Agent (169.254.170.23:80).
+#    Pods call this link-local endpoint to obtain AWS credentials.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-pod-identity
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - port: 80
+          protocol: TCP
+---
+# 10. Egress: HTTPS (port 443) — allow-all at L3. Hostname-level enforcement
+#     is handled at the network level (TGW) by the SRE team.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-https
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 443
+          protocol: TCP
+---
+# 11. Egress: AWS managed services in the primary VPC (172.27.0.0/16).
+#   ElastiCache (Redis :6379) and Aurora PostgreSQL (cluster endpoints +
+#   RDS Proxy ENIs :5432) reside in primary VPC subnets. VPC CNI
+#   NetworkPolicy treats them as external traffic and blocks them
+#   without an explicit ipBlock rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-aws-managed-services
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+      ports:
+        - port: 6379    # ElastiCache (Redis, TLS)
+          protocol: TCP
+        - port: 5432    # Aurora PostgreSQL (cluster + RDS Proxy)
+          protocol: TCP
+---
+# 12. Egress: HTTP (port 80) to private RFC1918 ranges. Required for
+#     internal cross-account services that expose HTTP-only listeners —
+#     currently the TDI AI team's enhanced-kendra-mcp-alb (172.27.132.0/22)
+#     which serves Kendra / ServiceNow / Workday MCP endpoints over plain
+#     HTTP. Scoped to 172.27.0.0/16 (same scope as #11) so accidental
+#     plaintext egress to public internet endpoints stays blocked. HTTPS /
+#     port 443 in #10 remains the wide-open path for general outbound.
+#     Stopgap until upstream services terminate TLS at the ALB or we route
+#     through an HTTPS-terminating egress proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-http-internal
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.27.0.0/16
+      ports:
+        - port: 80
+          protocol: TCP
+{{- if $product.acceptsSandboxIngress }}
+---
+# 13. Ingress: sandbox namespaces calling the dev LangGraph agent (port 8000).
+#     Sandbox pods proxy via http://okta-one-agent.okta-one.svc.cluster.local:8000.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-from-sandbox
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              sandbox: "true"
+      ports:
+        - port: 8000
+          protocol: TCP
+{{- end }}
+{{- if $product.sandbox }}
+---
+# 14. Egress: shared dev LangGraph agent (sandbox namespaces reuse the
+#     okta-one dev agent rather than spinning up their own).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-okta-one-agent
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: okta-one
+      ports:
+        - port: 8000
+          protocol: TCP
+{{- end }}
+{{- if $product.egressToUdpRagMcp }}
+---
+# 15. Egress: UDP RAG MCP services (in-cluster mesh path on :8080 / :8090).
+#     Enabled per product via products.yaml `egressToUdpRagMcp: true`
+#     (okta-one-studio + okta-one). Complements
+#     k8s/base/network-policies/udp-rag/cross-ns-allow-studio.yaml
+#     (ingress into udp-rag from both namespaces). Legacy ALB URLs worked via
+#     allow-egress-http-internal (port 80); cluster DNS URLs require this rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-udp-rag-mcp
+  namespace: {{ $namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: udp-rag
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: mcp-server
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8090
+          protocol: TCP
+{{- end }}
+{{- end }}

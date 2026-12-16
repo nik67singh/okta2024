@@ -1,0 +1,289 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: appconfig-flag-router   (DPE-448)
+# =============================================================================
+# PUSH dispatch router for AppConfig feature-flag promotion. Triggered by the
+# okta-one push Sensor (sensor-flag-promotion) on branch pushes to the shared
+# repo. Determines which product(s) + env(s) had their flag file changed and
+# submits one appconfig-flag-promotion child Workflow per (product, env).
+#
+# Mirrors agents-pipeline-push-router's authoritative net-diff approach: GitHub
+# push webhooks don't carry a merge-strategy-independent change set, so we ask
+# the GitHub Compare API (before...after) for the true net diff, then match
+# each product's flag path (config/feature-flags/<product>/<env>.json). Env is
+# the matched filename (dev|uat|prod) — NOT the git ref.
+#
+# Fail-CLOSED (unlike the deploy push-router's fail-open): if the Compare API
+# is unavailable we cannot know WHICH env files changed, and an over-fire would
+# risk an unintended prod flag promotion. So a compare error on a real push
+# (non-zero `before`) FAILS the router loudly rather than promoting blindly.
+# A zero `before` (branch creation) has nothing to diff → submits nothing.
+#
+# Does NOT clone, build, or set commit status — the child owns validate/publish/
+# deploy/status.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: appconfig-flag-router
+  labels:
+    {{- range $k, $v := .Values.commonLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  serviceAccountName: argo-workflows-sa
+
+  podMetadata:
+    labels:
+      owner: tdi-devprod
+      environment: tooling
+
+  arguments:
+    parameters:
+      - name: event-type
+      - name: repo               # owner/name (e.g. atko-bt/okta-one)
+      - name: products-json      # per-product flag config (repoProductsFlagJson helper)
+      - name: revision           # body.after
+      - name: branch             # body.ref (refs/heads/<b>)
+      - name: before-revision    # body.before
+        value: ""
+      - name: actor
+        value: ""
+
+  entrypoint: main
+  activeDeadlineSeconds: 600
+  parallelism: 5
+
+  # This router runs on EVERY push to the watched repo's primary branch and
+  # no-ops (submits nothing) when the net diff touched no flag file — the common
+  # case. Auto-clean those no-op runs quickly so they don't pile up in the UI;
+  # keep failures a day for debugging. (Real promotions are separate child
+  # Workflows from the appconfig-flag-promotion template.)
+  ttlStrategy:
+    secondsAfterSuccess: 300      # no-op/success runs removed after 5m
+    secondsAfterFailure: 3600     # failures retained 1h for triage
+  podGC:
+    strategy: OnWorkflowSuccess
+
+  tolerations:
+    {{- toYaml .Values.scheduling.tolerations | nindent 4 }}
+
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: workload-type
+                operator: In
+                values:
+                  - {{ index .Values.scheduling.nodeSelector "workload-type" | default "ci" | quote }}
+
+  templates:
+    - name: main
+      dag:
+        tasks:
+          - name: generate-github-token
+            templateRef:
+              name: workflow-shared-utilities
+              template: generate-github-token
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: repositories
+                  value: '{{ `{{workflow.parameters.repo}}` }}'
+                - name: permissions
+                  value: '{"contents":"read"}'
+
+          - name: detect-flags-touched
+            depends: generate-github-token.Succeeded
+            template: detect-flags-touched
+            arguments:
+              parameters:
+                - name: github-token
+                  value: '{{ `{{tasks.generate-github-token.outputs.parameters.github-token}}` }}'
+
+          - name: submit-flag-promotion
+            depends: detect-flags-touched.Succeeded
+            template: submit-flag-promotion
+            arguments:
+              parameters:
+                - name: product
+                  value: '{{ `{{item.slug}}` }}'
+                - name: repo
+                  value: '{{ `{{item.repo}}` }}'
+                - name: env
+                  value: '{{ `{{item.env}}` }}'
+                - name: appconfig-application
+                  value: '{{ `{{item.appconfigApplication}}` }}'
+                - name: appconfig-flags-profile
+                  value: '{{ `{{item.appconfigFlagsProfile}}` }}'
+                - name: flag-json-path
+                  value: '{{ `{{item.flagJsonPath}}` }}'
+                - name: slack-webhook-slug
+                  value: '{{ `{{item.slackWebhookSlug}}` }}'
+            withParam: '{{ `{{tasks.detect-flags-touched.outputs.parameters.flags-to-run}}` }}'
+
+    # =========================================================================
+    # Net diff (Compare API before...after) → match each product's flag path →
+    # emit /tmp/flags-to-run.json (one element per changed <env>.json). Empty
+    # array = no flag file changed → submit nothing (correct no-op).
+    # =========================================================================
+    - name: detect-flags-touched
+      # Compare is fail-closed (exit 1). OnError only covers pod infra;
+      # Always retries GitHub blips without promoting on a bad compare.
+      retryStrategy:
+        limit: 2
+        retryPolicy: Always
+        backoff:
+          duration: 5s
+          factor: 2
+      inputs:
+        parameters:
+          - name: github-token
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            TOKEN="{{ `{{inputs.parameters.github-token}}` }}"
+            REPO="{{ `{{workflow.parameters.repo}}` }}"
+            REF="{{ `{{workflow.parameters.branch}}` }}"
+            BEFORE="{{ `{{workflow.parameters.before-revision}}` }}"
+            AFTER="{{ `{{workflow.parameters.revision}}` }}"
+            PRODUCTS_JSON='{{ `{{workflow.parameters.products-json}}` }}'
+
+            CHANGED=""
+            HEADERS=$(mktemp); BODY=$(mktemp)
+            cleanup() { rm -f "$HEADERS" "$BODY"; }
+            trap cleanup EXIT
+            is_zero_sha() { [[ -z "$1" || "$1" =~ ^0+$ ]]; }
+
+            if is_zero_sha "$BEFORE"; then
+              echo "before-revision empty/zero (branch creation) — nothing to diff; submitting nothing."
+            else
+              PAGE=1; PER_PAGE=100
+              while true; do
+                URL="https://api.github.com/repos/${REPO}/compare/${BEFORE}...${AFTER}?per_page=${PER_PAGE}&page=${PAGE}"
+                echo "compare fetch: page ${PAGE}" >&2
+                HTTP_CODE=$(curl -sS --max-time 120 --connect-timeout 15 \
+                  -o "$BODY" -D "$HEADERS" -w "%{http_code}" \
+                  -H "Authorization: token ${TOKEN}" \
+                  -H "Accept: application/vnd.github+json" \
+                  "$URL" || echo "curl-failed")
+                # Fail-CLOSED: any compare failure on a real push aborts rather
+                # than risk an unintended (esp. prod) promotion.
+                if [ "$HTTP_CODE" != "200" ]; then
+                  MSG=$(jq -r '.message // empty' "$BODY" 2>/dev/null || true)
+                  echo "ERROR: GitHub compare failed (status ${HTTP_CODE}: ${MSG}). Fail-closed — no flags promoted."
+                  echo "Re-run the promotion manually once resolved, or re-push the flag change."
+                  exit 1
+                fi
+                PAGE_FILES=$(jq -r '.files[]?.filename // empty' "$BODY")
+                if [ -n "$PAGE_FILES" ]; then CHANGED="${CHANGED}${PAGE_FILES}"$'\n'; fi
+                grep -qiE 'rel="next"|rel=next' "$HEADERS" || break
+                PAGE=$((PAGE + 1))
+                if [ "$PAGE" -gt 30 ]; then
+                  echo "ERROR: compare exceeded 3000-file cap — fail-closed."
+                  exit 1
+                fi
+              done
+            fi
+
+            echo "changed files:"; printf '%s\n' "$CHANGED"
+
+            python3 - "$REF" "$CHANGED" "$PRODUCTS_JSON" << 'PYEOF'
+            import json, re, sys
+            ref, changed_str, products_json = sys.argv[1], sys.argv[2], sys.argv[3]
+            changed = {ln for ln in changed_str.strip().splitlines() if ln.strip()}
+            products = json.loads(products_json)
+
+            to_run = []
+            # Flags promote on BRANCH pushes only (env is the filename, not a tag).
+            if ref.startswith("refs/heads/") and changed:
+                for p in products:
+                    if ref != "refs/heads/%s" % (p.get("primaryBranch") or "main"):
+                        continue
+                    base = (p.get("flagBasePath") or "").rstrip("/")
+                    if not base:
+                        continue
+                    pat = re.compile(r"^%s/(dev|uat|prod)\.json$" % re.escape(base))
+                    for f in sorted(changed):
+                        m = pat.match(f)
+                        if not m:
+                            continue
+                        to_run.append({
+                            "slug": p["slug"],
+                            "repo": p["repo"],
+                            "env": m.group(1),
+                            "appconfigApplication": p["appconfigApplication"],
+                            "appconfigFlagsProfile": p["appconfigFlagsProfile"],
+                            "flagJsonPath": f,
+                            "slackWebhookSlug": p.get("slackWebhookSlug") or p["slug"],
+                        })
+            print("flags to promote: %s" % [(e["slug"], e["env"]) for e in to_run])
+            with open("/tmp/flags-to-run.json", "w") as fh:
+                json.dump(to_run, fh)
+            PYEOF
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits:   { cpu: 200m, memory: 256Mi }
+      outputs:
+        parameters:
+          - name: flags-to-run
+            valueFrom:
+              path: /tmp/flags-to-run.json
+
+    # =========================================================================
+    # Submit one appconfig-flag-promotion child per changed (product, env).
+    # =========================================================================
+    - name: submit-flag-promotion
+      inputs:
+        parameters:
+          - name: product
+          - name: repo
+          - name: env
+          - name: appconfig-application
+          - name: appconfig-flags-profile
+          - name: flag-json-path
+          - name: slack-webhook-slug
+      resource:
+        action: create
+        manifest: |
+          apiVersion: argoproj.io/v1alpha1
+          kind: Workflow
+          metadata:
+            generateName: {{ `{{inputs.parameters.product}}` }}-flags-{{ `{{inputs.parameters.env}}` }}-
+            namespace: argo-workflows
+            labels:
+              workflows.argoproj.io/cluster-workflow-template: appconfig-flag-promotion
+              product: {{ `{{inputs.parameters.product}}` }}
+              trigger: push
+              environment: {{ `{{inputs.parameters.env}}` }}
+              dispatched-by: appconfig-flag-router
+          spec:
+            entrypoint: main
+            serviceAccountName: argo-workflows-sa
+            workflowTemplateRef:
+              name: appconfig-flag-promotion
+              clusterScope: true
+            arguments:
+              parameters:
+                - name: product
+                  value: {{ `{{inputs.parameters.product}}` | quote }}
+                - name: env
+                  value: {{ `{{inputs.parameters.env}}` | quote }}
+                - name: repo
+                  value: {{ `{{inputs.parameters.repo}}` | quote }}
+                - name: revision
+                  value: {{ `{{workflow.parameters.revision}}` | quote }}
+                - name: appconfig-application
+                  value: {{ `{{inputs.parameters.appconfig-application}}` | quote }}
+                - name: appconfig-flags-profile
+                  value: {{ `{{inputs.parameters.appconfig-flags-profile}}` | quote }}
+                - name: flag-json-path
+                  value: {{ `{{inputs.parameters.flag-json-path}}` | quote }}
+                - name: actor
+                  value: {{ `{{workflow.parameters.actor}}` | quote }}
+                - name: slack-webhook-slug
+                  value: {{ `{{inputs.parameters.slack-webhook-slug}}` | quote }}

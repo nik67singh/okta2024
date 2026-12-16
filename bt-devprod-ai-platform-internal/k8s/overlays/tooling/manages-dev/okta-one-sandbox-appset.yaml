@@ -1,0 +1,313 @@
+---
+# ApplicationSet: polls GitHub every 60s for PRs labeled "needs-sandbox".
+# Creates one ArgoCD Application per matching PR (okta-one-sandbox-pr-{n})
+# and deletes it when the PR is closed or the label is removed.
+#
+# Three sources per Application:
+#   product-namespace — owns Namespace + NetworkPolicies + ResourceQuota
+#   ai-agent          — deploys the FastAPI api pod (internal, port 8000)
+#   next-app          — deploys the Next.js frontend pod (pr-{n}.dev.atko.ai)
+#
+# No automated sync — the sandbox pipeline triggers ArgoCD sync explicitly
+# after images are pushed, preventing ImagePullBackOff during builds.
+# DEV ONLY.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: okta-one-sandbox
+  namespace: argocd-dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  labels:
+    owner: tdi-devprod
+    environment: dev
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  goTemplate: true
+
+  # Cascade-delete Application + all K8s resources when PR closes or label is removed.
+  syncPolicy:
+    applicationsSync: sync
+    preserveResourcesOnDeletion: false
+
+  generators:
+    - pullRequest:
+        github:
+          owner: atko-bt
+          repo: okta-one
+          labels:
+            - needs-sandbox
+          appSecretName: argocd-github-app-secret
+        requeueAfterSeconds: 60
+
+  template:
+    metadata:
+      name: 'okta-one-sandbox-pr-{{.number}}'
+      namespace: argocd-dev
+      annotations:
+        argocd.argoproj.io/sync-wave: "4"
+      labels:
+        owner: tdi-devprod
+        environment: dev
+        sandbox: "true"
+        app.kubernetes.io/part-of: ai-platform-internal
+      finalizers: [resources-finalizer.argocd.argoproj.io]  # cascade-deletes namespace + resources
+
+    spec:
+      project: ai-platform-internal
+
+      sources:
+        # Namespace + NetworkPolicies + PeerAuthentication + ResourceQuota + LimitRange.
+        # Must be first — sync waves ensure these exist before pods schedule.
+        - repoURL: 'https://github.com/atko-bt/bt-devprod-ai-platform-internal.git'
+          targetRevision: 'feature/okta-one-bootstrap'
+          path: k8s/charts/product-namespace
+          helm:
+            releaseName: 'okta-one-sandbox-pr-{{.number}}-ns'
+            valuesObject:
+              env: dev
+              networkPolicy:
+                nodeCIDR: 172.27.0.0/16
+              products:
+                - slug: okta-one-pr-{{.number}}
+                  namespace: okta-one-pr-{{.number}}
+                  sandbox: true
+                  quotas:
+                    dev:
+                      requests: { cpu: "4", memory: 8Gi }
+                      limits:   { cpu: "8", memory: 16Gi }
+                      pods: "20"
+
+        # FastAPI backend — internal only (port 8000), no public ingress.
+        - repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+          chart: ai-agent
+          # 1.0.5 redis.yaml pins nodePool + ai-agents taints. 1.0.0 redis
+          # would Pending on the default pool.
+          targetRevision: "1.0.5"
+          helm:
+            releaseName: 'okta-one-sandbox-pr-{{.number}}-api'
+            values: |
+              name: okta-one-sandbox-pr-{{.number}}-api
+              namespace: okta-one-pr-{{.number}}
+              createNamespace: false
+
+              image:
+                repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/okta-one/api-sandbox
+                tag: sandbox-pr-{{.number}}-{{.head_short_sha}}
+                pullPolicy: Always
+
+              replicas: 1
+
+              ingress:
+                enabled: false
+
+              hpa:
+                enabled: false
+
+              pdb:
+                enabled: false
+
+              # I-000276: per-PR Redis so unique TOKEN_SECRET cannot decrypt
+              # live Dex tokens on shared Valkey (okta1:user: / okta1:session:).
+              redis:
+                enabled: true
+
+              env:
+                LOG_LEVEL: INFO
+                ENVIRONMENT: development
+                DEBUG: "true"
+                CORS_ORIGINS: '["https://pr-{{.number}}.dev.atko.ai"]'
+                FRONTEND_URL: "https://pr-{{.number}}.dev.atko.ai"
+                OKTA_REDIRECT_URI: "https://pr-{{.number}}.dev.atko.ai/api/auth/callback"
+                # Shared dev LangGraph agent (cross-namespace). Do NOT use
+                # langsmith.dev.atko.ai — POST /lgp/.../threads returns 405.
+                LANGGRAPH_API_URL: "http://okta-one-agent.okta-one.svc.cluster.local:8000"
+                # Force root-path `/threads` on the in-cluster agent. Per-PR SM
+                # copies dev api and may carry LANGGRAPH_DEPLOYMENT_ID (LangSmith
+                # /lgp/ routing) — wrong for self-hosted agent.
+                LANGGRAPH_DEPLOYMENT_ID: ""
+                # Override bad COOKIE_DOMAIN copied from dev api SM (one.dev.atko.ai).
+                COOKIE_DOMAIN: ""
+                AWS_SECRET_NAME: "ai-platform-internal/dev/okta-one/sandbox-pr-{{.number}}"
+                # Must be present in the pod (even empty) so secrets.py does
+                # not inject live ElastiCache REDIS_* from the copied SM blob.
+                REDIS_HOST: redis
+                REDIS_PORT: "6379"
+                REDIS_PASSWORD: ""
+                REDIS_SSL: "false"
+                REDIS_DB: "0"
+
+              secretKey: ai-platform-internal/dev/okta-one/sandbox-pr-{{.number}}
+
+              # langgraph.enabled still true (uvicorn command + AWS_REGION).
+              # Dropping the live Valkey SM key would leave ExternalSecret
+              # data: empty and ESO rejects it. One dummy key keeps it valid.
+              extraSecretKeys:
+                - envVar: SANDBOX_REDIS_ISOLATED
+                  secretKey: sandbox_redis_isolated
+                  smKey: ai-platform-internal/dev/okta-one/sandbox-pr-{{.number}}
+                  smProperty: REDIS_HOST
+
+              labels:
+                owner: tdi-devprod
+                environment: dev
+                sandbox: "true"
+
+              priorityClassName: agents-platform-best-effort
+
+              # Stay off the platform pool (istiod / ClickHouse). Sandboxes
+              # share ai-agents with product runtimes; best-effort priority
+              # lets critical/standard pods preempt them under pressure.
+              # Chart emits karpenter.sh/nodepool from nodePool (do not also
+              # set it under nodeSelector — that would duplicate the key).
+              nodePool: ai-agents
+              nodeSelector:
+                kubernetes.io/arch: arm64
+
+              tolerations:
+                - key: ai-agents
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule
+
+              rollout:
+                steps:
+                  - setWeight: 100
+                analysis:
+                  enabled: false
+
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  cpu: 500m
+                  memory: 1Gi
+
+              # Per-PR middleware DB (okta_one_pr_{n}) + pgbouncer sidecar mirrors dev
+              # okta-one-api once SandboxPod IAM grants rds-db:connect on user
+              # middleware (docs/sre-asks/okta-one-sandbox-api-db-iam.md). Until
+              # that lands, pgbouncer IAM auth fails → history GET waits ~30s on the
+              # feedback pool → 500 ("Couldn't load this conversation"). LangGraph
+              # thread/state calls succeed; only feedback enrichment breaks chat.
+              # Keep rds* keys commented for easy re-enable after SRE applies v4.
+              langgraph:
+                enabled: true
+                runtime:
+                  enabled: false
+                awsRegion: us-west-2
+                serverCommand: "python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
+                pgbouncer:
+                  enabled: false
+                  # Re-enable with rdsHost/rdsDbName/rdsDbUser when SandboxPod IAM v4+ is live:
+                  # rdsHost: "okta-one-dev.cluster-cf48aisqcu7g.us-west-2.rds.amazonaws.com"
+                  # rdsDbName: "okta_one_pr_{{.number}}"
+                  # rdsDbUser: middleware
+                  # image:
+                  #   repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/pgbouncer
+                  #   tag: v1.25.2-p0
+
+              probes:
+                healthPath: /healthz
+
+        # Next.js frontend — public at pr-{n}.dev.atko.ai.
+        # NEXT_PUBLIC_BASE_URL is baked into the image at build time by Kaniko.
+        - repoURL: '414348678967.dkr.ecr.us-west-2.amazonaws.com/helm'
+          chart: next-app
+          targetRevision: "1.0.0"
+          helm:
+            releaseName: 'okta-one-sandbox-pr-{{.number}}-frontend'
+            values: |
+              name: okta-one-sandbox-pr-{{.number}}-frontend
+              namespace: okta-one-pr-{{.number}}
+              createNamespace: false
+
+              image:
+                repository: 814562774165.dkr.ecr.us-west-2.amazonaws.com/okta-one/frontend-sandbox
+                tag: sandbox-pr-{{.number}}-{{.head_short_sha}}
+                pullPolicy: Always
+
+              replicas: 1
+
+              ingress:
+                enabled: true
+                gateway: istio-system/agents-gateway
+                host: pr-{{.number}}.dev.atko.ai
+
+              hpa:
+                enabled: false
+
+              pdb:
+                enabled: false
+
+              env:
+                NODE_ENV: production
+                NEXT_TELEMETRY_DISABLED: "1"
+                API_INTERNAL_URL: "http://okta-one-sandbox-pr-{{.number}}-api.okta-one-pr-{{.number}}.svc.cluster.local:8000"
+
+              labels:
+                owner: tdi-devprod
+                environment: dev
+                sandbox: "true"
+
+              priorityClassName: agents-platform-best-effort
+
+              # Stay off the platform pool (istiod / ClickHouse). Sandboxes
+              # share ai-agents with product runtimes; best-effort priority
+              # lets critical/standard pods preempt them under pressure.
+              # Chart emits karpenter.sh/nodepool from nodePool (do not also
+              # set it under nodeSelector — that would duplicate the key).
+              nodePool: ai-agents
+              nodeSelector:
+                kubernetes.io/arch: arm64
+
+              tolerations:
+                - key: ai-agents
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule
+
+              rollout:
+                steps:
+                  - setWeight: 100
+                analysis:
+                  enabled: false
+
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+
+      destination:
+        name: platform-pipeline-eks-cluster-dev
+        namespace: 'okta-one-pr-{{.number}}'
+
+      syncPolicy:
+        # No automated sync — pipeline triggers ArgoCD sync explicitly after
+        # images are pushed, preventing ImagePullBackOff during builds.
+        syncOptions:
+          - CreateNamespace=false
+          - PrunePropagationPolicy=foreground
+          - PruneLast=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 3m
+
+      ignoreDifferences:
+        - group: argoproj.io
+          kind: Rollout
+          jsonPointers:
+            - /spec/replicas
+        - group: networking.istio.io
+          kind: VirtualService
+          jqPathExpressions:
+            - .spec.http[].route[].weight
+        - kind: Service
+          jqPathExpressions:
+            - .spec.selector

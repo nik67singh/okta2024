@@ -1,0 +1,48 @@
+---
+# =============================================================================
+# Application: platform-scheduling-dev
+# =============================================================================
+# Cluster-scoped scheduling primitives (PriorityClass tiers) for the dev
+# workload cluster. Same tier model as external
+# (litellm-infra-external/k8s/base/karpenter/priority-classes.yaml); tier
+# descriptions are internal-product-specific. DevProd owns the objects;
+# SRE owns NodePools.
+#
+# Sync wave -5 — must exist before product workloads that reference
+# priorityClassName schedule.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-scheduling-dev
+  namespace: argocd-dev
+  labels:
+    app.kubernetes.io/name: platform-scheduling
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    owner: tdi-architecture
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+    targetRevision: feature/okta-one-bootstrap
+    path: k8s/base/scheduling
+  destination:
+    name: platform-pipeline-eks-cluster-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

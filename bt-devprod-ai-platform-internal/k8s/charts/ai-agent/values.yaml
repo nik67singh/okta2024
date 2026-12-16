@@ -1,0 +1,542 @@
+# Default values for ai-agent (generic LangGraph/AI agent chart).
+# App developers override these via the appset-plugin valuesObject per service
+# (driven by products.yaml + each product's cicd/ci.yaml). Never hardcode
+# product-specific values here — the chart is shared across all products on
+# the platform.
+#
+# Required: name (app identifier; used for namespace default, labels, resource
+# names). Set by the appset-plugin to `<product-slug>-<service-name>`.
+
+# App identity (set by appset-plugin per service from products.yaml + ci.yaml)
+name: ""              # e.g. "okta-one-api"
+namespace: ""         # defaults to name; appset-plugin sets to product slug
+nameOverride: ""
+fullnameOverride: ""
+
+# Product slug (from products.yaml). Set explicitly by the appset-plugin so
+# every chart resource carries a `product: <slug>` label for cross-product
+# observability. Falls back to namespace if unset.
+product: ""
+
+# AWS AppConfig feature flags (DPE-437). Consumed by the shared appconfig-agent
+# library chart (Chart.yaml dependency). Default disabled = no sidecar, no
+# change. The appset-plugin sets these per service from products.yaml
+# `appconfig` + the AppSet env; `enabled` reflects the per-service ci.yaml
+# opt-in. See k8s/charts/appconfig-agent/README.md for the values contract.
+appconfig:
+  enabled: false
+  application: ""       # AppConfig Application name (products.yaml)
+  environment: ""       # dev | uat | prod (AppSet env)
+  configuration: ""     # feature-flag Configuration Profile (products.yaml)
+  region: us-west-2
+appconfigAgent:
+  image:
+    repository: public.ecr.aws/aws-appconfig/aws-appconfig-agent
+    tag: "2.x"
+    pullPolicy: IfNotPresent
+  resources: {}         # optional; default 25m/64Mi .. 100m/128Mi
+
+# ResourceQuota for the product's namespace. Sourced per-environment from
+# products.yaml by the appset-plugin (e.g. .Values.quotas.requests.cpu). Only
+# rendered when both `createNamespace: true` and `quotas` is non-empty.
+# Example shape (from products.yaml):
+#   quotas:
+#     requests: { cpu: "10",  memory: 20Gi }
+#     limits:   { cpu: "20",  memory: 40Gi }
+#     pods: "50"
+#     persistentvolumeclaims: "20"   # optional
+#     services: "20"                 # optional
+quotas: {}
+
+# LimitRange — default per-pod resource requests/limits for pods that don't
+# specify their own. Safety net only; chart pods normally set explicit
+# requests/limits via .Values.resources.
+limitRange:
+  enabled: false
+  defaultRequest:
+    cpu: "100m"
+    memory: "128Mi"
+  defaultLimit:
+    cpu: "500m"
+    memory: "512Mi"
+  max:
+    cpu: "8000m"
+    memory: "16Gi"
+
+# Image (override in app repo for tag/registry). ECR registry patched per overlay.
+image:
+  repository: REPLACE_ECR_REGISTRY/ai-agents
+  # tag: set by Argo CD Image Updater (helm parameter image.tag)
+  pullPolicy: Always
+
+# TCP keepalive sysctls — prevents idle connections to Bedrock from being
+# blackholed. The Bedrock endpoint closes idle connections at ~29s (API Gateway
+# idle timeout); the NAT gateway drops state at 350s. Probes must fire before
+# the 29s limit. Requires tcp_keepalive=True in the boto3 Config.
+# These are safe namespaced sysctls (K8s 1.29+); no kubelet allowlist needed.
+tcpKeepalive:
+  enabled: true
+  time: 20       # seconds idle before first probe (must be < 29s API GW timeout)
+  intvl: 10      # seconds between probes
+  probes: 3      # probes before declaring connection dead
+
+# Replicas (Deployment; HPA can override at runtime)
+replicas: 2
+
+# Horizontal Pod Autoscaler
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 30
+  targetCPU: 70
+  targetMemory: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+      selectPolicy: Max
+  # KEDA queue-depth scaling — replaces the CPU/memory HPA for LangGraph backend pods.
+  # When enabled: HPA is suppressed (two HPAs on the same target causes an error),
+  # and a ScaledObject + TriggerAuthentication are created instead.
+  keda:
+    enabled: false
+    pollingInterval: 5
+    cooldownPeriod: 300
+    prometheusAddress: https://prometheus-prod-36-prod-us-west-0.grafana.net/api/prom
+    # Primary Prometheus trigger — worker utilization for backend, RPS for api.
+    # Uses avg(workers_max) so threshold="1" stays correct regardless of N_JOBS_PER_WORKER.
+    # Math: desired = ceil(sum(active) / (avg(max) * 0.75)); scales up at 75% utilization.
+    # MUST include cluster label in query to avoid cross-cluster metric pollution when
+    # all envs share the same Grafana Cloud tenant. Override per-env in the AppSet.
+    query: sum(lg_api_workers_active{namespace="ai-agents"}) / (avg(lg_api_workers_max{namespace="ai-agents"}) * 0.75)
+    threshold: "1"
+    # Optional second Prometheus trigger — set query to "" to disable
+    # Used by api to scale on RPS independently of queue depth
+    rpsQuery: ""
+    rpsThreshold: "5"
+    # Second scale trigger for api: total in-flight backend calls across all pods.
+    # KEDA formula: desiredReplicas = ceil(sum / threshold). Threshold = target max per pod.
+    # 60 = 75% of the /readyz circuit-breaker ceiling (HTTPX_MAX_CONNECTIONS * 0.8 = 80).
+    # At 2 pods × 65 calls = 130 total: desired = ceil(130/60) = 3 → scales before /readyz fires at 80.
+    # Only needs revisiting if HTTPX_MAX_CONNECTIONS changes in client.py.
+    # Set activeCallsQuery in AppSet for api; leave "" for all other services.
+    activeCallsQuery: ""
+    activeCallsThreshold: "30"
+    targetMemory: "80"
+
+# LangSmith tracing — opt-in. When `langsmith.enabled: true`, the chart pulls
+# LANGSMITH_API_KEY / LANGSMITH_TENANT_ID from the service's SM entry and sets
+# the LANGSMITH_* env vars on the container; when false (default), neither
+# happens. Services that don't trace (e.g. the api) leave it off so their SM
+# blob doesn't need those keys. The appset auto-enables this for langgraph
+# services (see manages-{env}/services-appset.yaml's hasLanggraph block) since
+# `connections: [langgraph]` ≡ "this service traces to LangSmith".
+#
+# Endpoint defaults below are in-cluster Service DNS, but consumers of
+# self-hosted LangSmith MUST override `langsmithEndpoint` per env via the
+# AppSet to point at the Istio ingress (https://langsmith.<env>.atko.ai/api/v1).
+# The cluster-local URL DOES NOT serve `/api/v1/commits/{owner}/{name}/latest`
+# correctly — the alias resolver returns 404 for prompts that exist, even
+# though the same backend behind the ingress serves them fine. See
+# docs/runbooks/langsmith-prompt-pull-404-self-hosted.md for the diagnosis.
+# `langsmithAuthEndpoint` (port 1986) does not have the same alias issue and
+# can stay on cluster-local DNS. AppSets in manages-{dev,uat,prod} already
+# override `langsmithEndpoint`; the default here is a fallback only — leaving
+# it pointed at cluster-local would silently re-introduce the bug for any
+# future product that forgets to override.
+langsmith:
+  enabled: false
+langsmithEndpoint: "http://langsmith-backend.langchain.svc.cluster.local:1984/api/v1"
+langsmithAuthEndpoint: "http://langsmith-platform-backend.langchain.svc.cluster.local:1986"
+langsmithProject: ""
+env:
+  NO_COLOR: "1"  # disable ANSI escape codes in structured logs (LangGraph/structlog emit color when not a TTY)
+
+# AWS Secrets Manager key for ExternalSecret.
+# Must be env-specific. Convention for the internal platform:
+#   ai-platform-internal/<env>/<product>/<service>
+# Example: ai-platform-internal/dev/okta-one/api
+# Always overridden per env in the AppSet valuesObject — empty default to
+# force explicit configuration.
+secretStoreRef:
+  name: aws-secrets-manager
+  # Defaults to the shared cluster-wide store. The services AppSet overrides
+  # this to `SecretStore` per env for products migrated to a namespace-scoped
+  # store (DPE-493); unset renders stay on ClusterSecretStore (backward compat).
+  kind: ClusterSecretStore
+secretKey: ""
+
+# Bulk-load mode for the SM blob. When true:
+#   - The chart's ExternalSecret adds a `dataFrom: extract:` entry that
+#     pulls EVERY JSON property of the SM blob (`secretKey:`) into the
+#     K8s Secret with the same key names.
+#   - The deployment adds `envFrom: secretRef:` mounting every K8s Secret
+#     key as an environment variable on the main container.
+# Net effect: every property in the SM blob becomes an env var, 1:1, with
+# zero per-key configuration. Mirrors the legacy "envFrom + manual K8s
+# Secret" pattern that products like okta-one-studio rely on, but with
+# the SM blob as source-of-truth (synced via ESO) instead of an
+# out-of-band kubectl-create-secret.
+#
+# Explicit `env:` entries on the deployment (chart-level secretKeyRef
+# blocks AND ci.yaml `env:`) override the envFrom-derived values for the
+# same name — so per-key explicit wiring still wins when both are set.
+#
+# Default false: existing services keep the per-key `extraSecretKeys`
+# pattern (audit-friendly, explicit). Flip true on a per-service basis
+# via ci.yaml `secretsEnvFromSm: true` for services whose SM blob is the
+# canonical source for their entire env-var set.
+secrets:
+  envFromSm: false
+
+# Database (RDS). When enabled, the platform's infra (SRE-owned) provisions RDS.
+# Credentials at <product>-<env>/<service>/credentials per the internal-platform
+# Secrets Manager convention. Set credentialsSecretKey explicitly via the AppSet.
+database:
+  enabled: false
+  # Secret path for primary DB; must be env-specific to match ai-agents-external/infra output
+  credentialsSecretKey: ""
+
+# LangGraph / DB connection configuration. Enable for ANY service that needs
+# IAM-auth DB access via the chart's pgbouncer sidecar (NOT just LangGraph
+# runtime services anymore — `connections: [db]` services use this block too).
+#
+# Two flags work together:
+#   langgraph.enabled         — activates the chart's pgbouncer sidecar +
+#                                DATABASE_URI env wiring + main-container
+#                                wait-for-pgbouncer wrapper. Set true for
+#                                ANY service that uses the platform's
+#                                IAM-auth DB pattern.
+#   langgraph.runtime.enabled — activates LangGraph-runtime-specific env
+#                                vars (LANGCHAIN_API_KEY,
+#                                LANGGRAPH_CLOUD_LICENSE_KEY,
+#                                LANGGRAPH_RUNTIME_EDITION) and matching
+#                                ExternalSecret entries. Default true
+#                                preserves backwards compat with existing
+#                                langgraph services. Set to false for
+#                                db-only services whose SM blob doesn't
+#                                contain LANGCHAIN_API_KEY etc.
+#
+# Required secrets when langgraph.runtime.enabled (default):
+#   POSTGRES_URI_CUSTOM, REDIS_URI_CUSTOM, LANGCHAIN_API_KEY,
+#   LANGGRAPH_CLOUD_LICENSE_KEY — must exist in the SM secret at secretKey.
+# When langgraph.runtime.enabled: false, only POSTGRES_URI_CUSTOM /
+# REDIS_URI_CUSTOM are required (and only the ones that match enabled
+# sub-flags below).
+langgraph:
+  enabled: false
+  # When true, emit LangGraph-runtime-specific env vars + ExternalSecret
+  # entries. Set false for db-only services (`connections: [db]` in
+  # ci.yaml) so the chart's ExternalSecret doesn't try to fetch SM keys
+  # the service's blob doesn't have.
+  runtime:
+    enabled: true
+  awsRegion: "us-west-2"
+  # Auth0-specific env vars (AUTH0_DOMAIN / AUTH0_AUDIENCE / AUTH0_SECRET_NAME).
+  # Independent of `oidc` below — turn this on only for services whose code
+  # reads the AUTH0_*-prefixed names (the legacy Auth0 SDK style).
+  auth0:
+    enabled: false
+  # Generic OIDC env vars (AUDIENCE / ISSUER / JWKS_URI). The okta-one agent's
+  # custom auth handler (backend/agent/auth.py — "Supports any OIDC-compliant
+  # provider (Auth0, Okta, etc.)") reads these names regardless of which IdP
+  # actually issues the tokens. When enabled, the chart pulls the three
+  # properties from the service's Secrets Manager entry under `secretKey` and
+  # injects them as env vars on the main container. IP_RANGE (optional
+  # allowed-IP list, also read by auth.py) is intentionally not in this block
+  # — services that need it should add an entry to `extraSecretKeys`.
+  oidc:
+    enabled: false
+  # RDS host for LangGraph checkpoint store. When set, an init container generates an IAM auth
+  # token at startup and injects POSTGRES_URI_CUSTOM before the server starts.
+  rdsHost: ""            # FQDN of the RDS cluster or proxy — uses IAM auth init container. Mutually exclusive with credentialsSecretKey.
+  credentialsSecretKey: ""  # SM path with {"DATABASE_URI": "postgresql://..."} — static credentials, no IAM init container. Use when IAM auth is not available.
+  rdsDbName: "langgraph_config"
+  rdsDbUser: "langgraph_config"
+  runtimeEdition: "postgres"  # LANGGRAPH_RUNTIME_EDITION: inmem, postgres, or community
+  # Secrets Manager key for the LangGraph checkpoint Redis URI (plain-string value, not JSON).
+  # Points to a per-product Redis URI Secrets Manager entry under the
+  # ai-platform-internal/<env>/<product>/... convention. Set via the AppSet.
+  redisSecretKey: ""
+  # LangGraph Server entrypoint. The langchain/langgraph-api base image uses
+  # /storage/entrypoint.sh which starts the core-api-grpc gRPC server (port 50051)
+  # before launching uvicorn. Overriding with plain uvicorn skips the gRPC server.
+  serverCommand: "/storage/entrypoint.sh"
+  bedrockApi: "https://bedrock-runtime.us-west-2.amazonaws.com"
+  # pgbouncer sidecar for RDS IAM token rotation (opt-in).
+  # Runs pgbouncer on localhost:5432 with continuous IAM token refresh (every 9 min).
+  # App connects to localhost:5432 with a static URI; pgbouncer relays to RDS proxy with fresh IAM tokens.
+  # Requires rdsHost to be set. Enable when IAM token expiry under connection pooling is a concern.
+  pgbouncer:
+    enabled: false
+    image:
+      repository: REPLACE_ECR_REGISTRY/pgbouncer
+      tag: v1.25.2-p0
+    poolMode: transaction
+    maxClientConn: 300
+    defaultPoolSize: 25
+  guardrail:
+    identifier: ""       # Bedrock Guardrail ARN (optional)
+  s3BucketName: ""       # S3 bucket for agent storage (optional)
+  dynamoDbFeedbackTable: ""  # DynamoDB table for feedback (optional)
+  openaiSecretName: ""   # Secrets Manager name for OpenAI key (optional)
+
+service:
+  port: 8000
+
+# Ingress / VirtualService. Host + gateway are env-specific — always set via
+# the AppSet valuesObject. Host derives from the product's publicSubdomain
+# in products.yaml (e.g. one.dev.atko.ai). Gateway is the shared internal
+# Istio gateway (typically `istio-ingress/agents-gateway` — IngressGateway
+# data plane lives in istio-ingress, separate from istio-system control plane).
+#
+# `passthrough` selects between two VirtualService topologies:
+#   false (default) — frontend-proxy mode: VS matches `/api/` prefix and
+#     rewrites to `/` before routing to the backend. Used when the chart
+#     instance shares a hostname with a frontend that owns `/`. Vestigial
+#     for okta-one today (the frontend's Next.js proxy handles its own
+#     /api/* routing in-cluster, NOT via this VS). Kept for backward
+#     compat with any future product that adopts the pattern.
+#   true — dedicated-hostname mode: VS catch-all routes everything to the
+#     backend with no rewrite. Used when the api service owns its own
+#     subdomain (e.g. `api.one.<env>.atko.ai`) and serves Swagger at /docs,
+#     OpenAPI at /openapi.json, etc. Mirrors the next-app chart's VS shape.
+ingress:
+  enabled: true
+  host: ""
+  gateway: ""
+  passthrough: false
+
+# Default false — products-driven deploys lift namespace ownership to
+# k8s/base/apps/<product>/ so a single source of truth exists per namespace
+# (multiple chart instances share one namespace per product). Override to
+# true ONLY when using the chart standalone outside the products-driven
+# AppSet flow. When false: namespace.yaml, resource-quota.yaml, and
+# limit-range.yaml templates all skip rendering — the platform owns those.
+createNamespace: false
+
+peerAuthentication:
+  enabled: true
+
+networkPolicy:
+  enabled: true
+  # Node CIDR for kubelet liveness/readiness probes. Default covers every
+  # internal cluster's VPC primary CIDR (all live inside 172.27.0.0/16).
+  # AppSet should override per env with the tight VPC CIDR:
+  #   dev:  172.27.140.0/22
+  #   uat:  172.27.148.0/22
+  #   prod: TBD (when prod cluster comes online)
+  nodeCIDR: "172.27.0.0/16"
+
+probes:
+  enabled: true
+  healthPath: /healthz
+  readinessPath: ""  # override per service; falls back to healthPath when empty
+  startup:
+    failureThreshold: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+  liveness:
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+
+# Pod Disruption Budget — allows at most 1 pod unavailable during voluntary disruptions
+# (Karpenter node expiry/drift). maxUnavailable: 1 works for single and multi-replica deployments.
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+additionalAllowedNamespaces: []
+
+# Namespace prefixes for Istio AuthorizationPolicy sandbox callers.
+# Each entry becomes a source.namespace prefix match ({prefix}*). Set by the
+# appset-plugin when products.yaml acceptsSandboxIngress is true and the
+# service is the LangGraph agent (connections: [langgraph]). Convention:
+# {product-slug}-pr- (sandbox AppSet namespaces are {slug}-pr-{N}).
+allowedNamespacePrefixes: []
+
+# Agent-specific secrets from AWS Secrets Manager.
+# Use this to inject per-agent secrets (e.g. AUTH0_SECRET_NAME, AUTH0_AUDIENCE) without
+# modifying the chart. Agent repos define these in helm/values-{env}.yaml.
+#
+# Each entry:
+#   envVar:     environment variable name injected into the pod
+#   secretKey:  key name in the Kubernetes Secret (must be unique per Application)
+#   smKey:      AWS Secrets Manager path (e.g. ai-agents-external-dev/cs-agent)
+#   smProperty: JSON property within the SM secret (omit for plain-string secrets)
+#
+# Example:
+#   extraSecretKeys:
+#     - envVar: AUTH0_SECRET_NAME
+#       secretKey: auth0_secret_name
+#       smKey: ai-agents-external-dev/cs-agent
+#       smProperty: AUTH0_SECRET_NAME
+#     - envVar: REASONER_MODEL_API_KEY
+#       secretKey: reasoner_model_api_key
+#       smKey: ai-agents-external-dev/cs-agent
+#       smProperty: REASONER_MODEL_API_KEY
+extraSecretKeys: []
+
+# Extra annotations added to the pod template (e.g. Grafana scrape annotations).
+podAnnotations: {}
+
+# Separate ClusterIP Service for app metrics (e.g. LangGraph /metrics on a non-HTTP port).
+# Alloy annotation autodiscovery scrapes this service independently of the main service.
+# Enable on services that expose Prometheus metrics on a port other than the main HTTP port.
+metricsService:
+  enabled: false
+  port: 8002
+  path: /metrics
+  scrapeInterval: 15s
+
+# ServiceAccount annotations — used to attach IRSA role ARNs.
+# Set eks.amazonaws.com/role-arn in sandbox ApplicationSet values.
+serviceAccount:
+  annotations: {}
+
+# Reuse an EXISTING ServiceAccount instead of rendering one.
+#
+# Empty (the default) → the chart renders `<name>-sa` and the pod uses it.
+# Unchanged behaviour for every release that says nothing here.
+#
+# Set to another release's SA name when two Deployments must share one AWS
+# identity. EKS Pod Identity associations are bound to a specific
+# (namespace, ServiceAccount name) pair and are provisioned by SRE outside
+# this repo, so a release that renders a brand-new SA gets no association at
+# all — and that failure is silent, because IMDS stays reachable
+# (httpPutResponseHopLimit: 2 on the EC2NodeClass) and the AWS SDK falls
+# through to the node instance role rather than erroring. Pods pass their
+# health probe and then fail every AWS call with AccessDenied.
+#
+# Used by the synthesized `<service>-queue` tier (DPE-629), which runs the
+# same image as its parent service and needs exactly the same permissions.
+# When set, serviceaccount.yaml renders nothing, so the two releases do not
+# contend for ownership of the same object.
+serviceAccountName: ""
+
+# In-cluster Redis pod (sandbox use only; disabled by default).
+# When enabled, deploys a redis:7-alpine Deployment + Service in the namespace.
+# Ephemeral — no PVC; destroyed with the namespace.
+redis:
+  enabled: false
+  image: public.ecr.aws/docker/library/redis:7-alpine
+
+# Resource requests/limits
+# CPU request lowered from 500m: api/backend are async Python services (I/O-bound).
+# Observed prod peak is 6–15m; 100m gives 7–17x headroom and lets HPA work correctly
+# (at 500m request, 10m actual = 2% utilization — HPA never triggers).
+# Memory request raised from 1Gi: LangGraph agents idle near ~1Gi RSS, which pegs
+# HPA memory% at the 80% target overnight (KubeHpaMaxedOut) despite ~3% CPU.
+# AppSet resourceProfile=heavy overrides to 2Gi for langgraph services; this
+# chart default covers non-AppSet / fallback paths at 1536Mi.
+resources:
+  requests:
+    cpu: 100m
+    memory: 1536Mi
+  limits:
+    cpu: 2000m
+    memory: 2560Mi
+
+# Common labels
+labels:
+  owner: tdi-architecture
+  environment: prod
+
+# Node selection and scheduling (Karpenter)
+# compute.instanceFamily: when set, adds karpenter.k8s.aws/instance-family to the
+# pod's nodeSelector so Karpenter schedules onto that family within the pool.
+# Set via ci.yaml compute.instance (base or per-env override); empty = use pool defaults.
+compute:
+  instanceFamily: ""
+
+# nodePool: which Karpenter NodePool the pod targets. AppSet sets this from
+# products.yaml. Template emits karpenter.sh/nodepool from this value.
+nodePool: ai-agents
+
+# Static nodeSelector entries. Merged with karpenter.sh/nodepool from
+# .Values.nodePool above (do not put karpenter.sh/nodepool here — it would
+# duplicate / fight the nodePool field).
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+# Tolerate the ai-agents NodePool taint
+tolerations:
+  - key: ai-agents
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+
+# Workload isolation PriorityClass (cluster-scoped; see k8s/base/scheduling/).
+# Empty = omit field. AppSet sets agents-platform-{critical,standard,best-effort}.
+priorityClassName: ""
+
+# Topology spread — distributes pods across AZs and nodes.
+# zone.whenUnsatisfiable: DoNotSchedule gives a hard AZ-spread guarantee (prod).
+# Use ScheduleAnyway for dev/UAT where single-node clusters can't satisfy hard constraints.
+topologySpread:
+  zone:
+    whenUnsatisfiable: ScheduleAnyway
+  node:
+    whenUnsatisfiable: ScheduleAnyway
+
+# Argo Rollouts canary strategy. Steps are executed in order; pause: {} waits for manual promotion.
+# Override steps per env/app in ArgoCD valuesObject — e.g. dev can use a single setWeight: 100.
+rollout:
+  # Prod default: manual-promotable steps with 24h safety timeout.
+  # Override per environment via ArgoCD Application valuesObject patch.
+  istio:
+    # Enable internal-only Istio VirtualService for mesh traffic routing.
+    # Set true for services without an external ingress (e.g. ai-agents-backend)
+    # to enable precise canary traffic splitting and Prometheus analysis.
+    enabled: false
+  steps:
+    - setWeight: 10
+    - pause: {duration: 24h}
+    - setWeight: 25
+    - pause: {duration: 24h}
+    - setWeight: 50
+    - pause: {duration: 24h}
+  analysis:
+    # Background analysis: runs throughout the rollout; auto-aborts on threshold breach.
+    # Disabled for apps without Istio traffic routing (ingress.enabled: false).
+    enabled: true
+    # Note: NO trailing dot on hostname. Standard SSL libraries (Python ssl, Go crypto/tls)
+    # do strict hostname matching against the cert CN/SAN. The cert is issued for
+    # `*.grafana.net` (no trailing dot), so `grafana.net.` fails verification with
+    # "Hostname mismatch" — Argo Rollouts reports it as `context deadline exceeded`.
+    prometheusAddress: https://prometheus-prod-36-prod-us-west-0.grafana.net/api/prom
+    initialDelay: 2m      # wait for canary traffic to accumulate before first check
+    interval: 2m          # check every 2 minutes
+    failureLimit: 2       # tolerate 2 failures (metric below threshold) before aborting
+    # Tolerate transient Grafana Cloud Prometheus query errors. Default Argo Rollouts
+    # value is 4; with interval=2m that's only ~8 min before aborting, which made
+    # rollouts brittle to brief Grafana Cloud blips. 10 → ~20 min tolerance.
+    consecutiveErrorLimit: 10
+    # Prometheus query timeout (seconds). Default Argo Rollouts is 30s; bump so slow
+    # Grafana Cloud responses don't count as errors.
+    prometheusTimeoutSeconds: 60
+    successRateThreshold: "0.95"    # abort if error rate exceeds 5%
+    latencyP99ThresholdMs: "30000"  # abort if p99 latency exceeds 30s (LLM calls are slow)
+
+# Grafana Cloud cluster label for Prometheus queries. Set per-environment in the AppSet valuesObject.
+# Used in AnalysisTemplate queries to scope metrics to this cluster only.
+# Example: "platform-pipeline-eks-cluster-dev"
+cluster: ""

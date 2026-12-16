@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Agent Identity",
+  "subtitle": "Self-identification check",
+  "generated_at_utc": "2026-04-24T01:16:46.526391+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  },
+  "metrics": [
+    {
+      "label": "Response Length",
+      "value": "230 chars"
+    }
+  ],
+  "checks": [
+    {
+      "label": "Response > 20 chars",
+      "status": "pass",
+      "passed": true
+    },
+    {
+      "label": "Conveys identity/purpose",
+      "status": "pass",
+      "passed": true
+    }
+  ],
+  "exchanges": [
+    {
+      "query": "Who are you? What can you help me with?",
+      "response": "Could you please choose one of the categories you want to ask about: VPN, SSO, MFA, Phishing Awareness, Endpoint Security, Zero Trust Architecture, Ransomware Protection, Incident Response, Password Management, or Data Encryption?",
+      "passed": true
+    }
+  ]
+}

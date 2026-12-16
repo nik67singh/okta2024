@@ -1,0 +1,55 @@
+---
+# =============================================================================
+# RBAC: argo-workflows-sa cross-ns patch on products-ci-refs CM
+# =============================================================================
+# The deploy pipeline's `update-ci-ref` step (in agents-pipeline-deploy.yaml)
+# runs as `argo-workflows-sa` in the `argo-workflows` namespace and patches
+# this namespace's `products-ci-refs` ConfigMap to record the deployed git
+# ref for the triggering product. Without this Role + RoleBinding the patch
+# would 403.
+#
+# Resource is scoped by name (resourceNames: [products-ci-refs]) so the SA
+# can only touch this one ConfigMap, not other ConfigMaps in the
+# appset-plugin namespace (e.g. the GitHub App ExternalSecret-rendered
+# secret would be off-limits anyway since this only grants configmaps verbs,
+# but the resourceNames belt-and-suspenders narrows the blast radius).
+#
+# Cross-namespace pattern: the Role lives in the appset-plugin ns (where
+# the resource is) and the subject is the SA in argo-workflows ns. This is
+# how K8s RBAC handles cross-namespace SA → namespaced-resource grants.
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-workflows-ci-refs-patch
+  namespace: appset-plugin
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [products-ci-refs]
+    verbs: [get, patch]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflows-ci-refs-patch
+  namespace: appset-plugin
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-workflows-ci-refs-patch
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflows-sa
+    namespace: argo-workflows

@@ -1,0 +1,39 @@
+apiVersion: v2
+name: agents-platform-pipeline-secrets
+description: |
+  Per-product CI/CD pipeline secrets materialized into the tooling cluster's
+  `argo-workflows` namespace. Products-driven: the chart loops over
+  `.Values.products` (loaded from `products.yaml` via multi-source `$values`)
+  and emits one ExternalSecret per product per pipeline-secret type.
+
+  Currently emits:
+    - Slack deploy-notification webhook URL
+        SM key:        ai-platform-internal-tooling/slack/deploy-webhook-<slug>
+        K8s Secret:    argo-workflows-slack-deploy-webhook-<slug>
+      Consumed by the agents-pipeline-deploy `slack-notify` template via
+      secretKeyRef whose `name` is templated with {{workflow.parameters.product}}.
+
+  Scope rationale — why this is its own chart, not folded into
+  agents-platform-events or agents-platform-workflow-templates:
+    - agents-platform-events targets argo-events ns; pipeline secrets live in
+      argo-workflows ns.
+    - agents-platform-workflow-templates emits ClusterWorkflowTemplates, not
+      Secrets, and is not products-driven (templates are platform-shared).
+    - This chart is the right home for any OTHER per-product pipeline-time
+      secret that may surface later (e.g. per-product PagerDuty integration
+      key, per-product release-gating tokens). Add a new template + values
+      block here rather than hand-authoring per-product manifests.
+
+  Onboarding a new product = ONE entry in products.yaml + the SRE-side SM
+  secret per pipeline-secret type (see docs/sre-asks/). No chart edits.
+
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - argo-workflows
+  - external-secrets
+  - slack
+  - products-driven
+maintainers:
+  - name: TDI DevProd

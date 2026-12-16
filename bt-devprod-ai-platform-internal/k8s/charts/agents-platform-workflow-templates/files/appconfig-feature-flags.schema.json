@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://atko-bt/ai-platform-internal/appconfig-feature-flags.schema.json",
+  "title": "AWS AppConfig feature-flag configuration (DPE-448)",
+  "description": "Validation schema for config/feature-flags/<product>/<env>.json before it is published to an AppConfig hosted configuration version (type AWS.AppConfig.FeatureFlags). Fail-closed: the promotion workflow rejects any file that does not match. Mirrors the shape AWS AppConfig Feature Flags Helper enforces (including required attribute constraints.type).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "flags"],
+  "properties": {
+    "version": {
+      "description": "Feature-flag data format version. AppConfig currently uses \"1\".",
+      "const": "1"
+    },
+    "flags": {
+      "description": "Flag definitions, keyed by flag key.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9-_]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "_createdAt": { "type": "string" },
+          "_updatedAt": { "type": "string" },
+          "_deprecation": {
+            "type": "object",
+            "properties": { "status": { "enum": ["planned", "deprecated"] } }
+          },
+          "attributes": {
+            "description": "Declared attribute schemas for this flag. Every attribute MUST declare constraints.type (string|number|boolean|array) — empty {} is rejected by AWS AppConfig Feature Flags Helper.",
+            "type": "object",
+            "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9-_]*$" },
+            "additionalProperties": {
+              "type": "object",
+              "required": ["constraints"],
+              "additionalProperties": false,
+              "properties": {
+                "constraints": {
+                  "type": "object",
+                  "required": ["type"],
+                  "properties": {
+                    "type": {
+                      "enum": ["string", "number", "boolean", "array"]
+                    },
+                    "required": { "type": "boolean" },
+                    "elements": {
+                      "description": "Required when type is array.",
+                      "type": "object",
+                      "properties": {
+                        "type": { "enum": ["string", "number", "boolean"] }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "values": {
+      "description": "Per-flag values/state, keyed by the same flag keys as `flags`. Each entry carries `enabled` plus any attribute values declared under flags.<key>.attributes.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

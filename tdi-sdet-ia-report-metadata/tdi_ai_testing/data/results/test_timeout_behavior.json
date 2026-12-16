@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Timeout Behavior",
+  "subtitle": "Max timeout: 180s",
+  "generated_at_utc": "2026-05-11T16:36:23.596381+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  },
+  "metrics": [
+    {
+      "label": "Timeout Limit",
+      "value": "180s"
+    }
+  ]
+}

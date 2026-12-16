@@ -1,0 +1,21 @@
+id,thread_group,turn,question,is_multi_turn,expected_keywords,should_not_contain,xfail_reason,description
+mt_01_t1,mt_01,1,How do I submit an expense report?,yes,,,First turn — expense question
+mt_01_t2,mt_01,2,What about international expenses?,yes,"international,travel,country,currency",could you tell me more about what you're looking for,,Specific follow-up — should use prior context
+mt_02_t1,mt_02,1,What is the PTO policy?,yes,,,First turn — HR question
+mt_02_t2,mt_02,2,How do I reset my password?,yes,"password,reset,sign",,,"Topic switch — should answer new topic, not PTO"
+mt_03_t1,mt_03,1,How do I submit an expense report?,yes,,,First turn — expense question
+mt_03_t2,mt_03,2,not working,yes,,could you tell me more about what you're looking for,Known bug: vague follow-ups return generic fallback,Vague follow-up — known bug
+mt_04_t1,mt_04,1,How do I submit an expense report?,yes,,,First turn — expense question
+mt_04_t2,mt_04,2,Can you give me more details about the submission steps?,yes,,could you tell me more about what you're looking for,,Clarification — should elaborate on prior answer
+mt_05_t1,mt_05,1,Can I switch my health insurance plan?,yes,,,First turn — health insurance question
+mt_05_t2,mt_05,2,Does a life event like marriage qualify me to change plans outside open enrollment?,yes,"life event,30 days,qualifying",,,Follow-up — specific life event eligibility should use prior context
+mt_06_t1,mt_06,1,I need an employment verification letter,yes,,,First turn — employment verification request
+mt_06_t2,mt_06,2,Can it include details about my superannuation contributions?,yes,"superannuation,custom,non-standard",,,Follow-up — requesting customization should build on prior context
+mt_07_t1,mt_07,1,I completed my General Security Awareness Training but it doesn't show as complete,yes,,,First turn — training completion issue
+mt_07_t2,mt_07,2,I already tried clearing cookies and using Chrome,yes,"screenshot,pops,approve,ticket,case",,,Follow-up — already tried basic troubleshooting
+mt_08_t1,mt_08,1,What expenses can I claim under OktaWell?,yes,,,First turn — OktaWell eligible expenses
+mt_08_t2,mt_08,2,Is a YouTube Premium subscription eligible?,yes,"eligible,categories",,,Follow-up — specific item eligibility check
+mt_09_t1,mt_09,1,What is the 401k match at Okta?,yes,,,First turn — 401k match question
+mt_09_t2,mt_09,2,Is there a true-up at the end of the year?,yes,"no true-up,quarter,contribute",,,Follow-up — quarterly match detail should use prior context
+mt_10_t1,mt_10,1,How do I request a home location change?,yes,,,First turn — home location change inquiry
+mt_10_t2,mt_10,2,I'm moving permanently within the same state and I'm remote — what approvals do I need?,yes,"manager,approval,people portal",,,Follow-up — specific relocation scenario should build on prior answer

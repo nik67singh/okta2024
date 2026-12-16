@@ -1,0 +1,266 @@
+name: OpenEval Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: 'Agent to test'
+        required: true
+        type: choice
+        default: 'external_cs'
+        options:
+          - external_cs
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        default: 'dev'
+        options:
+          - dev
+          - uat
+          - prod
+      evaluator:
+        description: 'Evaluator to run (select "all" for full openeval suite)'
+        required: true
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - llm_judge
+          - semantic_similarity
+          - hallucination
+          - exactmatch
+          - multi_model_ab
+
+env:
+  AWS_PROFILE: okta-bt-ia-devprod-cicd
+  AWS_REGION: us-west-2
+  AWS_ACCOUNT: 020125249763
+  ECR_REPOSITORY: react-agent
+  SLACK_CHANNEL_ID: C0AAVB1PG03
+  SECRET_NAME_LOCATOR: React_agent_v4_config
+  EVAL_WRITE_DB: false
+  TEST_ENV: ${{ github.event.inputs.environment || 'dev' }}
+  TEST_REPORT_NAME: OpenEval_${{ github.event.inputs.agent || 'external_cs' }}_${{ github.event.inputs.evaluator || 'all' }}
+  S3_REPORT_BUCKET: tdi-ai-test-report-sample
+  S3_REPORT_PATH: react-agent/openevals/
+  CLOUDFRONT_SECRET_NAME: Test_Automation_Cloudfront
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  openeval-tests:
+    name: OpenEval - ${{ github.event.inputs.agent || 'external_cs' }} (${{ github.event.inputs.evaluator || 'all' }}) [${{ github.event.inputs.environment || 'dev' }}]
+    runs-on: bt-arc-runner-set
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+        id: setup-python
+
+      - name: Install uv (GitHub Actions)
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        working-directory: .
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+          if [ -f requirements.txt ] && [ -s requirements.txt ]; then
+            uv pip install --system -r requirements.txt
+          else
+            echo "No requirements.txt or it's empty (this is OK)"
+          fi
+
+      - name: Install AWS CLI
+        run: |
+          if command -v aws &> /dev/null; then
+            echo "AWS CLI already installed"
+            aws --version
+          else
+            echo "Installing AWS CLI..."
+            sudo apt-get update -y -qq
+            sudo apt-get install -y -qq wget unzip
+            wget -qO "awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+            unzip -qq awscliv2.zip
+            sudo ./aws/install
+            aws --version
+          fi
+
+      - name: Configure AWS Config File
+        run: |
+          mkdir -p ~/.aws && echo "${{ secrets.aws_config_data }}" > ~/.aws/config
+          chmod 600 ~/.aws/config
+          echo "AWS config file created from secret"
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Test AWS credentials
+        run: |
+          if [ -f ~/.aws/config ]; then
+            echo "Testing AWS credentials..."
+            aws sts get-caller-identity --profile ${{ env.AWS_PROFILE }} || echo "AWS credentials test failed (this is OK for local testing)"
+          else
+            echo "AWS config file not found (this is OK for local testing)"
+          fi
+        continue-on-error: ${{ env.IS_ACT_ENV == 'true' }}
+
+      - name: Apply per-agent Slack secret overrides
+        run: |
+          python -m tdi_ai_testing.tools.resolve_slack_overrides \
+            --secret-name-locator "${{ env.SECRET_NAME_LOCATOR }}" \
+            --region "${{ env.AWS_REGION }}" \
+            --profile "${{ env.AWS_PROFILE }}"
+        continue-on-error: true
+
+      - name: Copy test.env to .env
+        run: cp config/.env.example config/.env
+
+      - name: Set dynamic test report variables
+        run: |
+          TEST_TIMESTAMP="$(python -c "from datetime import datetime, timezone; now = datetime.now(timezone.utc); print(now.strftime('%Y-%m-%dT%H-%M-%S') + f'.{int(now.microsecond / 1000):03d}Z')")"
+          REPORT_BASENAME="${{ env.TEST_REPORT_NAME }}_${{ env.TEST_ENV }}_${TEST_TIMESTAMP}"
+          REPORT_HTML="${REPORT_BASENAME}.html"
+          S3_RUN_PREFIX="${{ env.S3_REPORT_PATH }}${{ github.event.inputs.agent || 'external_cs' }}/${{ env.TEST_ENV }}/${TEST_TIMESTAMP}"
+
+          echo "TEST_TIMESTAMP=${TEST_TIMESTAMP}" >> $GITHUB_ENV
+          echo "REPORT_BASENAME=${REPORT_BASENAME}" >> $GITHUB_ENV
+          echo "REPORT_HTML=${REPORT_HTML}" >> $GITHUB_ENV
+          echo "S3_RUN_PREFIX=${S3_RUN_PREFIX}" >> $GITHUB_ENV
+
+          echo "Using run prefix: ${S3_RUN_PREFIX}"
+          echo "Main report file: ${REPORT_HTML}"
+
+      - name: Build pytest command
+        id: build-command
+        run: |
+          AGENT="${{ github.event.inputs.agent || 'external_cs' }}"
+          ENV="${{ github.event.inputs.environment || 'dev' }}"
+          EVALUATOR="${{ github.event.inputs.evaluator || 'all' }}"
+
+          BASE_DIR="tdi_ai_testing/openevals/tests"
+
+          case "$EVALUATOR" in
+            llm_judge)           TEST_PATH="${BASE_DIR}/test_llm_as_judge_evaluator.py" ;;
+            semantic_similarity) TEST_PATH="${BASE_DIR}/test_semantic_similarity_evaluator.py" ;;
+            hallucination)       TEST_PATH="${BASE_DIR}/test_hallucination_stress.py" ;;
+            exactmatch)          TEST_PATH="${BASE_DIR}/test_exactmatch_evaluator.py" ;;
+            multi_model_ab)      TEST_PATH="${BASE_DIR}/test_multi_model_ab.py" ;;
+            *)                   TEST_PATH="${BASE_DIR}/" ;;
+          esac
+
+          PYTEST_CMD="pytest -v -s ${TEST_PATH} --bot=${AGENT} --env=${ENV} --html=reports/${REPORT_HTML}"
+
+          echo "PYTEST_CMD=${PYTEST_CMD}" >> $GITHUB_ENV
+          echo "TEST_PATH=${TEST_PATH}" >> $GITHUB_ENV
+          echo "Pytest command: ${PYTEST_CMD}"
+
+      - name: Run OpenEval Tests
+        working-directory: .
+        shell: bash
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":info-circle: Running OpenEval tests on GitHub pipeline. ${RUN_URL} \n Agent: ${{ github.event.inputs.agent || 'external_cs' }} | Evaluator: ${{ github.event.inputs.evaluator || 'all' }} | Env: ${{ github.event.inputs.environment || 'dev' }}"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+
+          echo "============================================================"
+          echo "Running: ${PYTEST_CMD}"
+          echo "============================================================"
+
+          mkdir -p reports
+          ${PYTEST_CMD} 2>&1 | tee reports/openevals_test.log
+
+          echo "Test execution completed. Report generated at reports/${REPORT_HTML}"
+
+      - name: Upload test reports to S3 and get CloudFront URL
+        if: always()
+        working-directory: .
+        run: |
+          python -m tdi_ai_testing.tools.upload_report_to_s3 \
+            --directory reports \
+            --bucket "${S3_REPORT_BUCKET}" \
+            --base-path "${S3_REPORT_PATH}" \
+            --test-env "${TEST_ENV}" \
+            --timestamp "${TEST_TIMESTAMP}" \
+            --main-report "${REPORT_HTML}" \
+            --cloudfront-secret-name "${CLOUDFRONT_SECRET_NAME}" \
+            --region "${AWS_REGION}" \
+            --output-json reports/publish_result.json
+
+          REPORT_URL="$(python -c "import json, pathlib; path = pathlib.Path('reports/publish_result.json'); data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}; print(data.get('cloudfront_signed_url') or '')")"
+
+          echo "REPORT_URL=${REPORT_URL}" >> "$GITHUB_ENV"
+
+          {
+            echo "## OpenEval Test Report"
+            echo ""
+            echo "- Agent: \`${{ github.event.inputs.agent || 'external_cs' }}\`"
+            echo "- Environment: \`${{ github.event.inputs.environment || 'dev' }}\`"
+            echo "- Evaluator: \`${{ github.event.inputs.evaluator || 'all' }}\`"
+            echo "- S3 bucket: \`${S3_REPORT_BUCKET}\`"
+            echo "- S3 run prefix: \`${S3_RUN_PREFIX}\`"
+            echo "- Main report: \`${REPORT_HTML}\`"
+            if [ -n "${REPORT_URL}" ]; then
+              echo "- CloudFront signed URL: ${REPORT_URL}"
+            else
+              echo "- CloudFront signed URL: _not generated_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send Slack Alert on Test Result
+        if: success()
+        run: |
+          echo "Test completed successfully. Sending summary alert to Slack..."
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":greentick: ${TEST_TIMESTAMP} OpenEval Test Completed Successfully. <${REPORT_URL}|View your test report here>.\`\`\`Agent: ${{ github.event.inputs.agent || 'external_cs' }} \nEvaluator: ${{ github.event.inputs.evaluator || 'all' }} \nEnv: ${{ github.event.inputs.environment || 'dev' }} \nGH Run: ${RUN_URL}\`\`\`"
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}"
+
+      - name: Analyze test failure with LLM
+        if: failure()
+        run: |
+          ANALYZE_ARGS=()
+          for p in ${TEST_PATH}; do
+            ANALYZE_ARGS+=(--test-files "$p")
+          done
+          python -m tdi_ai_testing.tools.analyze_test_failure \
+            --reports "reports/${REPORT_HTML}" \
+            --logs reports/openevals_test.log \
+            "${ANALYZE_ARGS[@]}" \
+            --context "This is the OpenEvals evaluator suite (evaluator: ${{ github.event.inputs.evaluator || 'all' }})." \
+            --output-file reports/failure_analysis.txt
+          {
+            DELIM="ANALYSIS_EOF_${GITHUB_RUN_ID}_${RANDOM}${RANDOM}"
+            echo "FAILURE_ANALYSIS<<${DELIM}"
+            cat reports/failure_analysis.txt
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+        continue-on-error: true
+
+      - name: Send Slack Alert on Test Failure
+        if: failure()
+        run: |
+          echo "Test failed. Sending alert to Slack..."
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MESSAGE=":error: ${TEST_TIMESTAMP} OpenEval Test Failed. <${REPORT_URL}|View your test report here>. \`\`\`Agent: ${{ github.event.inputs.agent || 'external_cs' }} \nEvaluator: ${{ github.event.inputs.evaluator || 'all' }} \nEnv: ${{ github.event.inputs.environment || 'dev' }} \nGH Run: ${RUN_URL}\`\`\`"
+          if [ -n "${SLACK_TAG}" ]; then
+            MESSAGE="${MESSAGE} cc: ${SLACK_TAG}"
+          fi
+          if [ -n "${FAILURE_ANALYSIS}" ]; then
+            MESSAGE="${MESSAGE}\n\n*LLM failure analysis available in thread* 🧵"
+          fi
+          MESSAGE="${MESSAGE//\\n/$'\n'}"
+          TS=$(python -m tdi_ai_testing.tools.slack_notify --channel-id "${{ env.SLACK_CHANNEL_ID }}" --message "${MESSAGE}")
+          if [ -n "${FAILURE_ANALYSIS}" ] && [ -n "${TS}" ]; then
+            python -m tdi_ai_testing.tools.slack_notify \
+              --channel-id "${{ env.SLACK_CHANNEL_ID }}" \
+              --message "*Possible cause:* ${FAILURE_ANALYSIS}" \
+              --thread-ts "${TS}"
+          fi

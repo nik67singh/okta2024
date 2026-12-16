@@ -1,0 +1,98 @@
+[
+  {
+    "test_id": "direct_deposit",
+    "subcategory": "Direct Deposit & Payslip Inquiry",
+    "name": "Direct Deposit & Payslip Inquiry",
+    "prompt": "Create a ticket to update my bank account details for direct deposit.",
+    "expected_keywords": ["direct deposit", "bank account"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employee_data_change",
+    "subcategory": "Employee Data Change",
+    "name": "Employee Data Change",
+    "prompt": "Create a ticket to submit an employee data change to update my reporting manager.",
+    "expected_keywords": ["employee", "manager", "change"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "employee_recognition",
+    "subcategory": "Employee Recognition Inquiry",
+    "name": "Employee Recognition Inquiry",
+    "prompt": "Create a ticket to raise an inquiry about my Oktaversary reward.",
+    "expected_keywords": ["Oktaversary", "reward", "recognition"]
+  },
+  {
+    "test_id": "employment_verification",
+    "subcategory": "Employment Verification Letter Request",
+    "name": "Employment Verification Letter",
+    "prompt": "Create a ticket to request an employment verification letter for my home mortgage application.",
+    "expected_keywords": ["employment verification", "letter", "mortgage"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "financial_benefits",
+    "subcategory": "Financial Benefits Inquiry",
+    "name": "Financial Benefits Inquiry",
+    "prompt": "Create a ticket to raise a question about my retirement account and 401(k) options.",
+    "expected_keywords": ["retirement", "401(k)", "account"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "flexible_working_request",
+    "subcategory": "Flexible Working Request",
+    "name": "Flexible Working Request",
+    "prompt": "Create a ticket to request a flexible work schedule starting next month.",
+    "expected_keywords": ["flexible", "work", "schedule"]
+  },
+  {
+    "test_id": "general_benefits",
+    "subcategory": "General Benefits Inquiry",
+    "name": "General Benefits Inquiry",
+    "prompt": "Create a ticket to raise a general benefits inquiry about a Workday issue.",
+    "expected_keywords": ["benefits", "Workday", "inquiry"]
+  },
+  {
+    "test_id": "general_inquiry",
+    "subcategory": "General Inquiry",
+    "name": "General Inquiry",
+    "prompt": "Create a ticket to raise a general inquiry with the People team.",
+    "expected_keywords": ["general", "inquiry", "People"]
+  },
+  {
+    "test_id": "healthcare_wellbeing",
+    "subcategory": "Healthcare & Wellbeing Inquiry",
+    "name": "Healthcare & Wellbeing Inquiry",
+    "prompt": "Create a ticket to raise a question about my medical, dental, and vision coverage.",
+    "expected_keywords": ["medical", "dental", "vision", "coverage"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "retirement_pension_payroll_benefits",
+    "subcategory": "Retirement & Pension Inquiry",
+    "name": "Retirement & Pension Inquiry",
+    "prompt": "Create a ticket to raise a question about my statutory pension enrollment.",
+    "expected_keywords": ["pension", "enrollment", "statutory"]
+  },
+  {
+    "test_id": "tax_inquiry",
+    "subcategory": "Tax Inquiry",
+    "name": "Tax Inquiry",
+    "prompt": "Create a ticket to raise a tax inquiry about my withholdings.",
+    "expected_keywords": ["tax", "withholding", "inquiry"]
+  },
+  {
+    "test_id": "time_pay_inquiry",
+    "subcategory": "Time & Pay Inquiry",
+    "name": "Time & Pay Inquiry",
+    "prompt": "Create a ticket to report a discrepancy in my latest paycheck.",
+    "expected_keywords": ["paycheck", "discrepancy", "pay"]
+  },
+  {
+    "test_id": "time_away_inquiry",
+    "subcategory": "Time Away Inquiry",
+    "name": "Time Away Inquiry",
+    "prompt": "Create a ticket to raise a question about my PTO balance.",
+    "expected_keywords": ["PTO", "balance", "time off"]
+  }
+]

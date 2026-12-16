@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Locust Logs</title>
+  <link rel="stylesheet" href="/assets/base.css">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+           background: var(--bg); color: var(--text); padding: 2rem; min-height: 100vh; }
+    h1 { text-align: center; margin-bottom: .5rem; font-size: 1.6rem; color: #fff; }
+    .subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; font-size: 0.9rem; }
+    .toolbar { display: flex; align-items: center; gap: 1.2rem; background: var(--bg-card);
+               border: 1px solid var(--border); border-radius: 8px; padding: .8rem 1rem;
+               margin-bottom: 1.5rem; }
+    .toolbar label { font-size: .8rem; color: var(--text-dim); }
+    .toolbar select, .toolbar input[type="text"] {
+      background: #0d1b2a; border: 1px solid var(--border); color: var(--text);
+      padding: .3rem .5rem; border-radius: 4px; font-size: .8rem;
+    }
+    .log-box { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+               padding: 1rem; overflow-y: auto; max-height: 65vh;
+               font-family: 'SF Mono', 'Fira Code', monospace;
+               font-size: .78rem; line-height: 1.6; }
+    .line { white-space: pre-wrap; word-break: break-all; padding: 1px 0; }
+    .line:hover { background: var(--bg-hover); }
+    .line.empty { color: var(--text-faint); padding: .2rem 0; }
+    .tag { font-weight: 600; }
+    .APPLICATION { color: #137dff; }
+    .MASTER { color: #00ca00; }
+    .WORKER { color: #13ff83 }
+    .INFO { color: #ccc; }
+    .WARNING { color: var(--warning); }
+    .ERROR { color: var(--danger); }
+    #count { color: var(--text-muted); font-size: .75rem; }
+    #workers-info { color: var(--accent); font-size: .75rem; font-weight: 600; }
+    .auto-scroll { font-size: .8rem; color: var(--text-dim); }
+    .run-banner { background: var(--border); border: 1px solid var(--bg-card); border-radius: 8px;
+                  padding: .6rem 1rem; margin-bottom: 1rem; font-size: .85rem; }
+    .run-banner a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>Locust Logs</h1>
+  <p class="subtitle">Application, master, and worker logs. Auto-refreshes every 2 seconds.</p>
+
+  <div id="run-banner" class="run-banner" style="display:none;"></div>
+
+  <div class="toolbar">
+    <label>Level: <select id="level">
+      <option value="">All</option>
+      <option value="INFO">Info</option>
+      <option value="WARNING">Warning</option>
+      <option value="ERROR">Error</option>
+    </select></label>
+    <label>Source: <select id="source">
+      <option value="all">All</option>
+      <option value="app">Application</option>
+      <option value="master">Master</option>
+      <option value="worker">Worker</option>
+    </select></label>
+    <label>Search: <input type="text" id="search" placeholder="filter text..."></label>
+    <label class="auto-scroll"><input type="checkbox" id="autoscroll" checked> Auto-scroll</label>
+    <span id="count">0 lines</span>
+    <span id="workers-info"></span>
+  </div>
+
+  <div id="log-container" class="log-box"></div>
+
+  <div class="nav">
+    <a href="/stats" style="display:inline-block; margin-bottom:1rem;">Refresh</a><br>
+    <a href="/">Home</a>
+    <a href="/tests">Run Tests</a>
+    <a href="/stats">Live Stats</a>
+    <a href="/history">History</a>
+  </div>
+
+  <script>
+    const container = document.getElementById('log-container');
+    const levelFilter = document.getElementById('level');
+    const sourceFilter = document.getElementById('source');
+    const searchFilter = document.getElementById('search');
+    const autoScroll = document.getElementById('autoscroll');
+    const countEl = document.getElementById('count');
+    let allLines = []; // [{ text, source }]
+    let lastSignature = '';
+
+    const historyMatch = location.pathname.match(/^\/history\/([^/]+)\/logs$/);
+    const isHistory = !!historyMatch;
+    const runId = isHistory
+      ? decodeURIComponent(historyMatch[1])
+      : new URLSearchParams(location.search).get('run_id');
+
+    function logsEndpoint() {
+      if (isHistory) return '/api/history/' + encodeURIComponent(runId) + '/logs';
+      if (runId) return '/api/logs?run_id=' + encodeURIComponent(runId);
+      return '/api/logs';
+    }
+
+    function logsSignature(lines) {
+      const last = lines[lines.length - 1];
+      return lines.length + '|' + (last ? last.tag + last.body : '');
+    }
+
+    function getLevel(text) {
+      if (text.includes('[ERROR]') || text.includes('/ERROR/')) return 'ERROR';
+      if (text.includes('[WARNING]') || text.includes('/WARNING/')) return 'WARNING';
+      return 'INFO';
+    }
+
+    function getSource(tag) {
+      if (tag.includes('[LOCUST-MASTER]')) return 'MASTER';
+      if (tag.includes('[LOCUST-WORKER]')) return 'WORKER';
+      return 'APPLICATION';
+    }
+
+    function escapeHtml(line) {
+      return String(line)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function extractTimestamp(body) {
+      // Locust master/worker lines: "[2024-01-15 10:23:45,123] host/LEVEL/name: msg"
+      let m = body.match(/^\[([^\]]+)\]/);
+      if (m) return m[1];
+      // Application lines: "2024-01-15 10:23:45,123 [LEVEL] name — msg"
+      m = body.match(/^([^\[]+?)\s*\[/);
+      if (m) return m[1].trim();
+      return '';
+    }
+
+    function buildCombined(data) {
+      const lines = [];
+      (data.app || []).forEach(l => lines.push({ tag: '[APPLICATION]', body: l, source: 'app' }));
+      (data.master || []).forEach(l => lines.push({ tag: '[LOCUST-MASTER]', body: l, source: 'master' }));
+      Object.entries(data.workers || {}).forEach(([id, workerLines]) => {
+        (workerLines || []).forEach(l => lines.push({ tag: '[LOCUST-WORKER] (' + id + ')', body: l, source: 'worker' }));
+      });
+      lines.forEach(l => { l.ts = extractTimestamp(l.body); });
+      // Stable sort into chronological order — lines with an unparseable/missing
+      // timestamp keep their original (grouped-by-source) relative position.
+      lines.sort((a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0);
+      return lines;
+    }
+
+    function render(hasNewData) {
+      const level = levelFilter.value;
+      const source = sourceFilter.value;
+      const search = searchFilter.value.toLowerCase();
+      const filtered = allLines.filter(({ tag, body, source: src }) => {
+        if (level && !(body.includes('[' + level + ']') || body.includes('/' + level + '/'))) return false;
+        if (source !== 'all' && src !== source) return false;
+        if (search && !(tag + ' ' + body).toLowerCase().includes(search)) return false;
+        return true;
+      });
+      container.innerHTML = filtered.length
+        ? filtered.map(({ tag, body }) => {
+            const tagHtml = tag ? '<span class="tag ' + getSource(tag) + '">' + escapeHtml(tag) + '</span> ' : '';
+            return '<div class="line ' + getLevel(body) + '">' + tagHtml + escapeHtml(body) + '</div>';
+          }).join('')
+        : '<div class="line empty">No log lines match the current filter.</div>';
+      countEl.textContent = filtered.length + ' / ' + allLines.length + ' lines';
+      if (hasNewData && autoScroll.checked) {
+        container.scrollTop = container.scrollHeight;
+      }
+    }
+
+    async function fetchLogs() {
+      try {
+        const resp = await fetch(logsEndpoint());
+        const combined = buildCombined(await resp.json());
+        const signature = logsSignature(combined);
+        const hasNewData = signature !== lastSignature;
+        lastSignature = signature;
+        allLines = combined;
+        render(hasNewData);
+      } catch(e) {}
+    }
+
+    levelFilter.addEventListener('change', () => render(false));
+    sourceFilter.addEventListener('change', () => render(false));
+    searchFilter.addEventListener('input', () => render(false));
+
+    async function fetchWorkers() {
+      try {
+        const resp = await fetch('/api/workers');
+        const data = await resp.json();
+        const el = document.getElementById('workers-info');
+        el.textContent = data.standalone ? '' : ('Workers Ready: ' + data.ready + ' | Workers Expected: ' + data.expected);
+      } catch (e) {}
+    }
+
+    if (runId) {
+      const banner = document.getElementById('run-banner');
+      banner.style.display = 'block';
+      banner.innerHTML = 'Showing logs for run <strong>' + escapeHtml(runId) + '</strong> ('
+        + (isHistory ? 'run finished — point-in-time' : 'live — updates every 2s')
+        + ') — <a href="/logs">view all logs</a>';
+    }
+
+    fetchLogs();
+    if (!isHistory) {
+      fetchWorkers();
+      setInterval(fetchLogs, 2000);
+      setInterval(fetchWorkers, 2000);
+    }
+  </script>
+</body>
+</html>

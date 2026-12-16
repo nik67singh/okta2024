@@ -1,0 +1,9 @@
+# SearXNG limiter configuration.
+#
+# server.limiter is set to false in settings.yml, so this file's contents
+# are unused. We ship an empty (commented) limiter.toml only because
+# searx.botdetection.config logs a warning at startup when the file is
+# missing, even when the limiter itself is disabled.
+#
+# If the limiter is ever enabled, populate the [real_ip], [botdetection.*]
+# sections per https://docs.searxng.org/admin/searx.limiter.html.

@@ -1,0 +1,44 @@
+# Tooling argo-workflows infra
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../../base/argo-workflows
+
+configMapGenerator:
+  - name: ecr-registry
+    envs:
+      - ecr.env
+    options:
+      disableNameSuffixHash: true
+
+replacements:
+  - source:
+      kind: ConfigMap
+      name: ecr-registry
+      fieldPath: data.argo_ci_image
+    targets:
+      - select:
+          kind: CronWorkflow
+          name: rotate-argocd-helm-oci-token
+          namespace: argo-workflows
+        fieldPaths:
+          - spec.workflowSpec.templates.[name=rotate-token].container.image
+        options:
+          create: true
+      - select:
+          kind: DaemonSet
+          name: ci-image-prepuller
+          namespace: argo-workflows
+        fieldPaths:
+          - spec.template.spec.containers.[name=argo-ci].image
+        options:
+          create: true
+      - select:
+          kind: CronWorkflow
+          name: github-webhook-redeliver
+          namespace: argo-workflows
+        fieldPaths:
+          - spec.workflowSpec.templates.[name=redeliver].container.image
+        options:
+          create: true

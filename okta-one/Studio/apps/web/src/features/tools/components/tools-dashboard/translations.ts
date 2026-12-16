@@ -1,0 +1,85 @@
+import { translate } from "@/locales/translator";
+
+export const toolsDashboardTranslations = {
+  actions: {
+    delete: () => translate("studio.tools.actions.delete"),
+    edit: () => translate("studio.tools.actions.edit"),
+    register: () => translate("studio.tools.actions.register"),
+    viewDetails: () => translate("studio.tools.actions.viewDetails"),
+  },
+  auth: {
+    apiKey: () => translate("studio.tools.auth.apiKey"),
+    m2mAuth0: () => translate("studio.tools.auth.m2mAuth0"),
+    none: () => translate("studio.tools.auth.none"),
+    oktaAgentDelegated: () => translate("studio.tools.auth.oktaAgentDelegated"),
+    oktaBearer: () => translate("studio.tools.auth.oktaBearer"),
+    oktaWorkload: () => translate("studio.tools.auth.oktaWorkload"),
+  },
+  columns: {
+    owner: () => translate("studio.tools.columns.owner"),
+    serverName: () => translate("studio.tools.columns.serverName"),
+    status: () => translate("studio.tools.columns.status"),
+    tools: () => translate("studio.tools.columns.tools"),
+    updatedAt: () => translate("studio.tools.columns.updatedAt"),
+  },
+  common: {
+    notAvailable: () => translate("studio.tools.common.notAvailable"),
+    unknown: () => translate("studio.tools.common.unknown"),
+    system: () => translate("studio.tools.common.system"),
+  },
+  dialog: {
+    close: () => translate("studio.tools.dialog.close"),
+    description: () => translate("studio.tools.dialog.description"),
+    requestPrefix: () => translate("studio.tools.dialog.requestPrefix"),
+    requestSuffix: () => translate("studio.tools.dialog.requestSuffix"),
+    slackChannel: () => translate("studio.tools.dialog.slackChannel"),
+    title: () => translate("studio.tools.dialog.title"),
+  },
+  drawer: {
+    authMethod: () => translate("studio.tools.drawer.authMethod"),
+    healthCheck: () => translate("studio.tools.drawer.healthCheck"),
+    lastUpdated: () => translate("studio.tools.drawer.lastUpdated"),
+    mcpUrl: () => translate("studio.tools.drawer.mcpUrl"),
+    owner: () => translate("studio.tools.drawer.owner"),
+    status: () => translate("studio.tools.drawer.status"),
+    titleFallback: () => translate("studio.tools.drawer.titleFallback"),
+    tools: () => translate("studio.tools.drawer.tools"),
+  },
+  filters: {
+    active: () => translate("studio.tools.filters.active"),
+    disabled: () => translate("studio.tools.filters.disabled"),
+    pending: () => translate("studio.tools.filters.pending"),
+    status: () => translate("studio.tools.filters.status"),
+  },
+  health: {
+    available: () => translate("studio.tools.health.available"),
+    checking: () => translate("studio.tools.health.checking"),
+    error: () => translate("studio.tools.health.error"),
+    healthy: () => translate("studio.tools.health.healthy"),
+    unhealthy: () => translate("studio.tools.health.unhealthy"),
+  },
+  page: {
+    description: () => translate("studio.tools.page.description"),
+    emptyDescription: () => translate("studio.tools.page.emptyDescription"),
+    emptyTitle: () => translate("studio.tools.page.emptyTitle"),
+    errorDescription: () => translate("studio.tools.page.errorDescription"),
+    errorTitle: () => translate("studio.tools.page.errorTitle"),
+    noResultsDescription: () =>
+      translate("studio.tools.page.noResultsDescription"),
+    noResultsTitle: () => translate("studio.tools.page.noResultsTitle"),
+    searchLabel: () => translate("studio.tools.page.searchLabel"),
+    title: () => translate("studio.tools.page.title"),
+  },
+  sortLabels: {
+    owner: () => translate("studio.tools.sortLabels.owner"),
+    serverName: () => translate("studio.tools.sortLabels.serverName"),
+    status: () => translate("studio.tools.sortLabels.status"),
+    tools: () => translate("studio.tools.sortLabels.tools"),
+    updatedAt: () => translate("studio.tools.sortLabels.updatedAt"),
+  },
+  status: {
+    active: () => translate("studio.tools.status.active"),
+    disabled: () => translate("studio.tools.status.disabled"),
+    pending: () => translate("studio.tools.status.pending"),
+  },
+} as const;

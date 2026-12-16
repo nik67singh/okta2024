@@ -1,0 +1,66 @@
+# =============================================================================
+# K8S-MONITORING APPLICATION (GRAFANA CLOUD — BT-OBSERVABILITY)
+# =============================================================================
+# Deploys the grafana/k8s-monitoring Helm chart (Grafana Alloy) to ship
+# metrics to Grafana Cloud (oktatdi.grafana.net). Logs route through
+# splunk-otel-collector — alloy-logs is disabled in values.
+#
+# Alloy components deployed:
+#   - alloy-metrics (StatefulSet)  — Prometheus remote-write to Grafana Cloud
+#   - alloy-singleton (Deployment) — cluster-level collection (events, etc.)
+#   - alloy-receiver (Deployment)  — OTLP receiver for in-cluster instrumentation
+#
+# Secrets: ExternalSecrets in monitoring namespace (grafana-cloud-secrets.yaml)
+#
+# Sync Wave 3: after monitoring-secrets (wave 2)
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana-monitoring
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: grafana-monitoring
+    app.kubernetes.io/component: helm-addon
+    app.kubernetes.io/managed-by: argocd
+    helm.sh/values-source: git
+    app.kubernetes.io/part-of: monitoring-platform
+    owner: tdi-devprod
+  annotations:
+    argocd.argoproj.io/sync-wave: '3'
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io/cleanup
+spec:
+  project: ai-platform-internal
+
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: k8s-monitoring
+      targetRevision: "3.8.4"
+      helm:
+        releaseName: grafana-k8s-monitoring
+        valueFiles:
+          - $values/k8s/base/addons/k8s-monitoring-values.yaml
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

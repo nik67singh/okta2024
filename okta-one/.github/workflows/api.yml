@@ -1,0 +1,94 @@
+name: API
+
+on:
+  push:
+    branches: [develop]
+    paths: [api/**, infra/helm/api/**, infra/namespace.yaml, infra/auth-policy/**, .github/workflows/api.yml]
+  pull_request:
+    branches: [develop, main]
+    paths: [api/**, infra/helm/api/**, infra/namespace.yaml, infra/auth-policy/**, .github/workflows/api.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: us-west-2
+  AWS_ROLE: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-runner-oidc-role
+  EKS_CLUSTER: langsmith-new
+  K8S_NAMESPACE: okta-one-dev
+  ECR_REPO: okta-one-dev-api
+
+jobs:
+  ci:
+    runs-on: bt-arc-runner-set
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - name: pytest
+        continue-on-error: true
+        run: uv run pytest tests/ -v --tb=short
+
+  deploy:
+    needs: ci
+    if: github.event_name == 'push'
+    runs-on: bt-arc-runner-set
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE }}
+          role-external-id: ${{ secrets.AWS_EXTERNAL_ID }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-skip-session-tagging: true
+
+      - uses: unfor19/install-aws-cli-action@v1
+      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build and push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
+        run: |
+          IMAGE=$REGISTRY/$ECR_REPO:$TAG
+          docker buildx build \
+            --platform linux/amd64 \
+            --provenance=false \
+            --sbom=false \
+            -f api/Dockerfile \
+            -t "$IMAGE" \
+            --push \
+            .
+
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name $EKS_CLUSTER --region $AWS_REGION
+
+      - name: Apply namespace and Istio policy
+        run: |
+          kubectl apply -f infra/namespace.yaml
+          kubectl apply -f infra/auth-policy/
+
+      - name: Deploy to EKS
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
+        run: |
+          helm upgrade --install okta-one-api infra/helm/api/ \
+            --namespace $K8S_NAMESPACE \
+            --set image.repository=$REGISTRY/$ECR_REPO \
+            --set image.tag=$TAG \
+            --set ingress.certificateArn=${{ secrets.ACM_CERTIFICATE_ARN }} \
+            --wait --timeout 10m

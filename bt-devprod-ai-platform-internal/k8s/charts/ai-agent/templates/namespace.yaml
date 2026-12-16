@@ -1,0 +1,20 @@
+{{- if .Values.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "ai-agent.namespace" . }}
+  labels:
+    {{- include "ai-agent.labels" . | nindent 4 }}
+    istio-injection: enabled
+    # Identifies this namespace as a platform agent product so cross-namespace
+    # NetworkPolicies (in monitoring, mcp-server, sibling products, etc.) can use
+    # a label selector instead of hardcoding `kubernetes.io/metadata.name: <slug>`.
+    # Adding a new product → its namespace inherits this label → existing
+    # cross-namespace policies allow it automatically without per-product edits.
+    agents-platform: "true"
+    {{- if .Values.labels.sandbox }}
+    sandbox: {{ .Values.labels.sandbox | quote }}
+    {{- end }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '-3'
+{{- end }}

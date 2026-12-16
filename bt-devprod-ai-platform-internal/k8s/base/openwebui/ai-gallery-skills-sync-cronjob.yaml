@@ -1,0 +1,580 @@
+---
+# NOTE: gallery-* skills in Open WebUI are reserved for this sync job.
+# Do not manually create gallery-* skills in Open WebUI — they will be deleted on next sync.
+#
+# sync.sh: fetches skills from gallery.atko.ai/api/marketplace/skills,
+# upserts them as gallery-<name> skills in Open WebUI, and deletes any stale
+# gallery-* skills that are no longer present in AI Gallery.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openwebui-gallery-skills-sync-script
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: gallery-skills-sync
+data:
+  sync.sh: |
+    set -euo pipefail
+    trap 'curl -sf -o /dev/null -X POST http://127.0.0.1:15020/quitquitquit || true' EXIT
+    SYNC_TMP_DIR="${SYNC_TMP_DIR:-/tmp}"
+    mkdir -p "${SYNC_TMP_DIR}"
+    : > "${SYNC_TMP_DIR}/skills_ownership_map.tsv"
+
+    # Wait for Open WebUI to be ready
+    for attempt in {1..30}; do
+      if curl -fsS "${OPENWEBUI_URL}/health" >/dev/null; then
+        break
+      fi
+      if [[ "$attempt" -eq 30 ]]; then
+        echo "Open WebUI health endpoint did not become ready in time" >&2
+        exit 1
+      fi
+      sleep 5
+    done
+
+    # Fetch all skills from AI Gallery via pagination (no auth required).
+    echo "Fetching skills from AI Gallery..."
+    PAGE_SIZE=100
+    page=1
+    echo '[]' > "${SYNC_TMP_DIR}/gallery_skills.json"
+    while :; do
+      echo "Fetching AI Gallery skills page ${page} (limit=${PAGE_SIZE})..."
+      curl -fsS "${GALLERY_API_URL}/api/marketplace/skills?limit=${PAGE_SIZE}&page=${page}" \
+        | jq '.data.skills // []' > "${SYNC_TMP_DIR}/page_skills.json"
+      page_count="$(jq 'length' "${SYNC_TMP_DIR}/page_skills.json")"
+      if [[ "${page_count}" -eq 0 ]]; then
+        break
+      fi
+      jq -s 'add' "${SYNC_TMP_DIR}/gallery_skills.json" "${SYNC_TMP_DIR}/page_skills.json" > "${SYNC_TMP_DIR}/gallery_skills_new.json"
+      mv "${SYNC_TMP_DIR}/gallery_skills_new.json" "${SYNC_TMP_DIR}/gallery_skills.json"
+      if [[ "${page_count}" -lt "${PAGE_SIZE}" ]]; then
+        break
+      fi
+      page=$((page + 1))
+    done
+    gallery_count="$(jq 'length' "${SYNC_TMP_DIR}/gallery_skills.json")"
+    echo "Found ${gallery_count} skills in AI Gallery (across ${page} page(s))"
+
+    # Fetch current Open WebUI skills (admin sees all)
+    echo "Fetching current Open WebUI skills..."
+    owui_skills="$(
+      curl -fsS \
+        -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}" \
+        "${OPENWEBUI_URL}/api/v1/skills/"
+    )"
+
+    # Build set of current gallery-* skill IDs
+    current_gallery_ids="$(
+      echo "${owui_skills}" | jq '[.[] | select(.id | startswith("gallery-")) | .id]'
+    )"
+    echo "Current gallery-* skill count: $(echo "${current_gallery_ids}" | jq 'length')"
+
+    # Prepare gallery skills with computed IDs.
+    # ID: "gallery-" + name (name is already slug-like, e.g. "santa-method").
+    prepared_skills="$(
+      jq '[.[] |
+        select((.name // "") | length > 0) |
+        . as $s |
+        ("gallery-" + $s.name) as $sid |
+        {
+          id: $sid,
+          name: $s.name,
+          description: ($s.description // ""),
+          skill_md_url: $s.skillMdUrl,
+          author_email: ($s.authorEmail // "")
+        }
+      ]' "${SYNC_TMP_DIR}/gallery_skills.json"
+    )"
+
+    # Build desired IDs set for stale cleanup
+    desired_ids="$(echo "${prepared_skills}" | jq '[.[].id]')"
+
+    # Public visibility grant
+    PUBLIC_GRANT='{"access_grants":[{"principal_type":"user","principal_id":"*","permission":"read"}]}'
+    SKILL_CONTENT_FILE="${SYNC_TMP_DIR}/skill_content.md"
+    # Request bodies travel as FILES, never as argv. Linux caps a single argv
+    # element at MAX_ARG_STRLEN (128KiB) independently of ARG_MAX, so one skill
+    # whose SKILL.md crossed that size made exec fail with E2BIG --
+    # "/usr/bin/jq: Argument list too long", exit 126 -- and killed every sync
+    # from 2026-07-29 onward, at the skill after gallery-test-plan-automation-
+    # coverage. Both the jq that builds the body and the curl that sends it have
+    # to stay off argv; fixing only jq moves the same failure onto curl. This
+    # script is also the ArgoCD PostSync hook, so the failure additionally failed
+    # the openwebui sync and left the Application Degraded.
+    SKILL_PAYLOAD_FILE="${SYNC_TMP_DIR}/skill_payload.json"
+    PUBLIC_GRANT_FILE="${SYNC_TMP_DIR}/public_grant.json"
+    printf '%s' "${PUBLIC_GRANT}" > "${PUBLIC_GRANT_FILE}"
+    SKILL_CONTENT_STATUS=""
+    fetch_skill_content() {
+      local skill_id="$1"
+      local skill_md_url="$2"
+      : > "${SKILL_CONTENT_FILE}"
+      if SKILL_CONTENT_STATUS="$(
+        curl -sS \
+          -o "${SKILL_CONTENT_FILE}" \
+          -w '%{http_code}' \
+          "${skill_md_url}"
+      )"; then
+        return 0
+      else
+        local curl_status=$?
+        echo "Skill content fetch failed for ${skill_id} with curl exit ${curl_status}: ${skill_md_url}" >&2
+        return "${curl_status}"
+      fi
+    }
+    fail_skill_content_request() {
+      local skill_id="$1"
+      local skill_md_url="$2"
+      local response_body
+      response_body="$(head -c 1024 "${SKILL_CONTENT_FILE}")"
+      response_body="${response_body//$'\n'/ }"
+      echo "Skill content fetch failed for ${skill_id}: HTTP ${SKILL_CONTENT_STATUS}${response_body:+: ${response_body}} (${skill_md_url})" >&2
+      exit 1
+    }
+    SKILL_API_RESPONSE_FILE="${SYNC_TMP_DIR}/skill_api_response.json"
+    SKILL_API_STATUS=""
+    skill_api_request() {
+      local method="$1"
+      local endpoint="$2"
+      local -a curl_args=(
+        -sS
+        -o "${SKILL_API_RESPONSE_FILE}"
+        -w '%{http_code}'
+        -X "${method}"
+        -H "Authorization: Bearer ${OPENWEBUI_ADMIN_TOKEN}"
+      )
+      # $3, when given, is a PATH to a JSON body file. curl reads it with @ so the
+      # body is never an argv element and cannot trip E2BIG on large skills.
+      if [[ "$#" -ge 3 ]]; then
+        curl_args+=(
+          -H "Content-Type: application/json"
+          -d "@$3"
+        )
+      fi
+      : > "${SKILL_API_RESPONSE_FILE}"
+      if SKILL_API_STATUS="$(curl "${curl_args[@]}" "${OPENWEBUI_URL}${endpoint}")"; then
+        return 0
+      else
+        local curl_status=$?
+        echo "Skill API ${method} ${endpoint} failed with curl exit ${curl_status}" >&2
+        return "${curl_status}"
+      fi
+    }
+    fail_skill_api_request() {
+      local operation="$1"
+      local skill_id="$2"
+      local response_body
+      response_body="$(head -c 1024 "${SKILL_API_RESPONSE_FILE}")"
+      response_body="${response_body//$'\n'/ }"
+      echo "${operation} failed for ${skill_id}: HTTP ${SKILL_API_STATUS}${response_body:+: ${response_body}}" >&2
+      exit 1
+    }
+    upsert_skill() {
+      local skill_id="$1"
+      local skill_payload_file="$2"
+      local next_action="$3"
+      local attempt
+      local create_body
+      local create_status
+      local skill_upserted=false
+      for attempt in 1 2 3; do
+        case "${next_action}" in
+          update)
+            echo "Updating skill: ${skill_id} (attempt ${attempt}/3)"
+            skill_api_request \
+              POST "/api/v1/skills/id/${skill_id}/update" "${skill_payload_file}" || exit 1
+            case "${SKILL_API_STATUS}" in
+              2??)
+                skill_upserted=true
+                break
+                ;;
+              404)
+                echo "Skill ${skill_id} disappeared after listing; retrying as create"
+                next_action=create
+                ;;
+              *) fail_skill_api_request "Update" "${skill_id}" ;;
+            esac
+            ;;
+          create)
+            echo "Creating skill: ${skill_id} (attempt ${attempt}/3)"
+            skill_api_request POST /api/v1/skills/create "${skill_payload_file}" || exit 1
+            case "${SKILL_API_STATUS}" in
+              2??)
+                skill_upserted=true
+                break
+                ;;
+              400|409)
+                create_status="${SKILL_API_STATUS}"
+                create_body="$(head -c 1024 "${SKILL_API_RESPONSE_FILE}")"
+                create_body="${create_body//$'\n'/ }"
+                echo "Create returned HTTP ${create_status}; checking whether ${skill_id} was created concurrently"
+                skill_api_request GET "/api/v1/skills/id/${skill_id}" || exit 1
+                case "${SKILL_API_STATUS}" in
+                  2??) next_action=update ;;
+                  404)
+                    echo "Create failed for ${skill_id}: HTTP ${create_status}${create_body:+: ${create_body}}" >&2
+                    exit 1
+                    ;;
+                  *) fail_skill_api_request "Create-race lookup" "${skill_id}" ;;
+                esac
+                ;;
+              *) fail_skill_api_request "Create" "${skill_id}" ;;
+            esac
+            ;;
+        esac
+      done
+      if [[ "${skill_upserted}" != true ]]; then
+        echo "Skill upsert did not converge after 3 attempts: ${skill_id}" >&2
+        exit 1
+      fi
+    }
+
+    # Upsert each gallery skill into Open WebUI
+    echo "Upserting skills..."
+    echo "${prepared_skills}" | jq -c '.[]' | while IFS= read -r skill; do
+      skill_id="$(echo "${skill}" | jq -r '.id')"
+      skill_name="$(echo "${skill}" | jq -r '.name')"
+      skill_description="$(echo "${skill}" | jq -r '.description')"
+      skill_md_url="$(echo "${skill}" | jq -r '.skill_md_url')"
+      author_email="$(echo "${skill}" | jq -r '.author_email // ""')"
+
+      # A listed skill may briefly precede its object publication. Keep it in
+      # desired_ids so a prior good copy is preserved, then retry next sync.
+      fetch_skill_content "${skill_id}" "${skill_md_url}" || exit 1
+      case "${SKILL_CONTENT_STATUS}" in
+        2??) ;;
+        404)
+          echo "Warning: skill content is not published yet; preserving without update: ${skill_id} (${skill_md_url})" >&2
+          continue
+          ;;
+        *) fail_skill_content_request "${skill_id}" "${skill_md_url}" ;;
+      esac
+      jq -n \
+        --arg id "${skill_id}" \
+        --arg name "${skill_name}" \
+        --arg desc "${skill_description}" \
+        --rawfile content "${SKILL_CONTENT_FILE}" \
+        '{id: $id, name: $name, description: $desc, content: $content}' \
+        > "${SKILL_PAYLOAD_FILE}"
+      if echo "${current_gallery_ids}" | jq -e --arg id "${skill_id}" 'index($id) != null' >/dev/null; then
+        next_action=update
+      else
+        next_action=create
+      fi
+      upsert_skill "${skill_id}" "${SKILL_PAYLOAD_FILE}" "${next_action}"
+
+      # Set public visibility. If the skill disappears between the upsert and
+      # grant, recreate it once and retry the grant without masking other errors.
+      access_updated=false
+      for access_attempt in 1 2; do
+        skill_api_request \
+          POST "/api/v1/skills/id/${skill_id}/access/update" "${PUBLIC_GRANT_FILE}" || exit 1
+        case "${SKILL_API_STATUS}" in
+          2??)
+            access_updated=true
+            break
+            ;;
+          404)
+            if [[ "${access_attempt}" -eq 2 ]]; then
+              fail_skill_api_request "Access update" "${skill_id}"
+            fi
+            echo "Skill ${skill_id} disappeared before its access grant; recreating once"
+            upsert_skill "${skill_id}" "${SKILL_PAYLOAD_FILE}" create
+            ;;
+          *) fail_skill_api_request "Access update" "${skill_id}" ;;
+        esac
+      done
+      if [[ "${access_updated}" != true ]]; then
+        echo "Access update did not converge after 2 attempts: ${skill_id}" >&2
+        exit 1
+      fi
+
+      # Track (skill_id, authorEmail) for ownership assignment
+      if [[ -n "${author_email}" ]]; then
+        printf '%s\t%s\n' "${skill_id}" "${author_email}" >> "${SYNC_TMP_DIR}/skills_ownership_map.tsv"
+      fi
+    done
+
+    # Assign skill ownership to gallery authors where they have an OpenWebUI account
+    if [[ -s "${SYNC_TMP_DIR}/skills_ownership_map.tsv" ]]; then
+      echo "Updating skill ownership in database..."
+      {
+        echo "BEGIN;"
+        while IFS=$'\t' read -r sid email; do
+          printf "UPDATE skill SET user_id = (SELECT id FROM \"user\" WHERE email = '%s') WHERE id = '%s' AND EXISTS (SELECT 1 FROM \"user\" WHERE email = '%s');\n" \
+            "${email//\'/\'\'}" "${sid//\'/\'\'}" "${email//\'/\'\'}"
+        done < "${SYNC_TMP_DIR}/skills_ownership_map.tsv"
+        echo "COMMIT;"
+      } > "${SYNC_TMP_DIR}/skills_ownership.sql"
+      psql "${DATABASE_URL}" -f "${SYNC_TMP_DIR}/skills_ownership.sql" -v ON_ERROR_STOP=1
+      echo "Skill ownership update complete"
+    fi
+
+    # Delete stale gallery-* skills no longer in AI Gallery
+    echo "Checking for stale gallery-* skills to delete..."
+    echo "${current_gallery_ids}" | jq -r '.[]' | while IFS= read -r sid; do
+      if ! echo "${desired_ids}" | jq -e --arg id "${sid}" 'index($id) != null' >/dev/null; then
+        echo "Deleting stale: ${sid}"
+        skill_api_request DELETE "/api/v1/skills/id/${sid}/delete" || exit 1
+        case "${SKILL_API_STATUS}" in
+          2??) ;;
+          404) echo "Stale skill already absent: ${sid}" ;;
+          *) fail_skill_api_request "Delete" "${sid}" ;;
+        esac
+      fi
+    done
+    echo "AI Gallery → Open WebUI skills sync complete"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openwebui-gallery-skills-sync
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: gallery-skills-sync
+spec:
+  # Prod/base cadence. Dest-dev overlay patches/cronjobs.yaml is weekly.
+  schedule: '*/15 * * * *'
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 300
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            owner: tdi-architecture
+            app.kubernetes.io/name: openwebui
+            app.kubernetes.io/component: gallery-skills-sync
+          annotations:
+            # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+            # Scripts POST 15020/quitquitquit on EXIT so the Job can Complete.
+            proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+        spec:
+          restartPolicy: Never
+          serviceAccountName: openwebui-sa
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          nodeSelector:
+            kubernetes.io/arch: arm64
+            karpenter.sh/nodepool: litellm
+          tolerations:
+            - key: litellm
+              operator: Equal
+              value: "true"
+              effect: NoSchedule
+          containers:
+            - name: sync
+              image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: OPENWEBUI_URL
+                  value: http://openwebui.litellm.svc.cluster.local:8000
+                - name: GALLERY_API_URL
+                  value: https://gallery.atko.ai
+                - name: OPENWEBUI_ADMIN_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: openwebui_admin_token
+                - name: AWS_REGION
+                  value: us-west-2
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_host
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_port
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_user
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: openwebui-gallery-sync-secrets
+                      key: database_name
+              command: [/bin/bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  # shellcheck source=/dev/null
+                  source /opt/iam/iam-db-url.sh
+                  exec /bin/bash /scripts/sync.sh
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                  ephemeral-storage: 100Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                  ephemeral-storage: 500Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: iam-db-url
+                  mountPath: /opt/iam
+                  readOnly: true
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: openwebui-gallery-skills-sync-script
+            - name: iam-db-url
+              configMap:
+                name: openwebui-iam-db-url
+                defaultMode: 0755
+---
+# PostSync Job: runs sync.sh immediately after each ArgoCD deploy,
+# ensuring gallery-* skills are available without waiting up to 15 minutes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-gallery-skills-sync-bootstrap
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: openwebui
+    app.kubernetes.io/component: gallery-skills-sync
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: openwebui
+        app.kubernetes.io/component: gallery-skills-sync
+      annotations:
+        # Mesh HTTP to OpenWebUI needs the sidecar; wait until it is up.
+        # Scripts POST 15020/quitquitquit on EXIT so the Job can Complete.
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+    spec:
+      restartPolicy: Never
+      serviceAccountName: openwebui-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: litellm
+      tolerations:
+        - key: litellm
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: sync
+          image: REPLACE_ECR_REGISTRY/openwebui:v0.11.4-okta-brand.33
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: OPENWEBUI_URL
+              value: http://openwebui.litellm.svc.cluster.local:8000
+            - name: GALLERY_API_URL
+              value: https://gallery.atko.ai
+            - name: OPENWEBUI_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: openwebui_admin_token
+            - name: AWS_REGION
+              value: us-west-2
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_host
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_port
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_user
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-gallery-sync-secrets
+                  key: database_name
+          command: [/bin/bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              # shellcheck source=/dev/null
+              source /opt/iam/iam-db-url.sh
+              exec /bin/bash /scripts/sync.sh
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 100Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 500Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: iam-db-url
+              mountPath: /opt/iam
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: openwebui-gallery-skills-sync-script
+        - name: iam-db-url
+          configMap:
+            name: openwebui-iam-db-url
+            defaultMode: 0755

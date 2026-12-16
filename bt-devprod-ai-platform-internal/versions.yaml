@@ -1,0 +1,198 @@
+# =============================================================================
+# CONTAINER IMAGE TAG PINS - bt-devprod-ai-platform-internal
+# =============================================================================
+# Two registries live in this file:
+#
+#   1. `applications:` — third-party container images mirrored from upstream
+#      registries (Docker Hub, ghcr, etc.) into our workload-account ECRs by
+#      `scripts/sync-images.sh`. Mirrors the external repo's schema 1:1
+#      (litellm-infra-external/versions.yaml).
+#
+#   2. Top-level `<product>-<service>: "<tag>"` keys — per-product SHA tags
+#      consumed by ArgoCD Image Updater + the deploy pipeline. Updated
+#      on successful image push to ECR. Tags follow
+#      `sha-<short-sha>-<run-number>` produced by the build pipeline.
+# =============================================================================
+
+# ─── Mirror-from-upstream registry config (used by scripts/sync-images.sh) ──
+# Default ECR registry is the workload nonprod account (814562774165); pass
+# `--registry <ecr_url>` to override (e.g. for the prod workload account
+# 334360387253). The Makefile's `sync-images-{nonprod,prod}` targets do that
+# automatically.
+ecr:
+  registry: 814562774165.dkr.ecr.us-west-2.amazonaws.com
+  region: us-west-2
+  platform: linux/arm64
+
+# Third-party images we mirror to our ECR. Add a new entry here, then run
+# `make sync-images` (or invoke `./scripts/sync-images.sh --registry ...`
+# directly) to copy upstream → ECR. Adding a new entry also requires a new
+# block in sync-images.sh (mirroring external's hardcoded-per-app pattern).
+applications:
+  # PgBouncer sidecar for the ai-agent chart's optional pgbouncer mode
+  # (langgraph.pgbouncer.enabled). The chart's deployment.yaml runs pgbouncer
+  # as a sidecar with a refresher container that rotates IAM auth tokens
+  # before the 15-min TTL expires — solves the "PoolTimeout after ~60min"
+  # IAM-auth-replenishment problem on RDS clusters.
+  pgbouncer:
+    upstream: docker.io/edoburu/pgbouncer
+    ecr_repo: pgbouncer
+    version: v1.25.2-p0
+    tag: v1.25.2-p0
+    platform: linux/arm64
+
+  # LiteLLM proxy (DPE-642). Stock upstream, mirrored into workload ECR.
+  # Pin matches live genai litellm-infra/versions.yaml as of 5 Oct 2026.
+  litellm:
+    upstream: ghcr.io/berriai/litellm
+    ecr_repo: litellm
+    version: v1.103.2
+    tag: v1.103.2
+    platform: linux/arm64
+
+  # SearXNG + Tika — needed when DPE-643/647 swap Tavily. Pinned now so
+  # sync-images can land them once SRE creates the ECR repos.
+  searxng:
+    upstream: docker.io/searxng/searxng
+    ecr_repo: searxng
+    version: 2026.8.22-9fea41204
+    tag: 2026.8.22-9fea41204
+    platform: linux/arm64
+  tika:
+    upstream: docker.io/apache/tika
+    ecr_repo: tika
+    version: 3.3.1.0-full
+    tag: 3.3.1.0-full
+    platform: linux/arm64
+
+  # OpenWebUI is a derivative branded build, not a stock mirror.
+  # Build with scripts/build-openwebui-brand.sh; do not crane-copy the
+  # upstream tag into the runtime repo (that would drop Okta branding).
+  # Pin matches live genai litellm-infra/versions.yaml as of 5 Oct 2026.
+  # Dest Dockerfile (curl/jq/psql/boto3 + retention patches). Do not crane
+  # genai's brand tag — it lacks postgresql-client and gallery Jobs fail.
+  # Rebuild with scripts/build-openwebui-brand.sh. ECR tags are IMMUTABLE.
+  openwebui:
+    upstream: ghcr.io/open-webui/open-webui
+    ecr_repo: openwebui
+    version: v0.11.4
+    brand_version: brand.33
+    tag: v0.11.4-okta-brand.33
+    platform: linux/arm64
+    custom_build: true
+
+  # open-terminal is a stock upstream mirror (DPE-649).
+  open-terminal:
+    upstream: ghcr.io/open-webui/open-terminal
+    ecr_repo: open-terminal
+    version: 0.11.36
+    tag: 0.11.36
+    platform: linux/arm64
+
+  # SDET postsync regression test image (DPE-334 / DPE-665). Mirrored from
+  # the SDET account (020125249763) into tooling ECR (414348678967) only;
+  # the postsync-regression-test step in agents-pipeline-deploy.yaml runs
+  # entirely on the tooling cluster. Upstream is the okta_one suite image
+  # from atko-bt/tdi-regression-tests-ai-agents (replaces tdi-sdet-ia).
+  tdi-regression-tests-okta-one:
+    upstream: 020125249763.dkr.ecr.us-west-2.amazonaws.com/tdi-regression-tests-ai-agents/okta_one
+    ecr_repo: tdi-regression-tests-ai-agents/okta_one
+    version: latest
+    tag: latest
+    platform: linux/arm64
+    tooling_only: true  # Argo Workflows runs in tooling; skip for dev/uat/prod registries
+
+# ─── Per-product image tag pins (updated by deploy pipeline) ────────────────
+#
+# Used for TWO purposes:
+#   1. ArgoCD ApplicationSet bootstrap — OPTIONAL override when appset-plugin
+#      seeds `image.tag` on brand-new Applications. Default resolution is
+#      newest ECR tag (same allowTags regex as Image Updater). Pin here only
+#      when ECR is empty (pre-first-push) or you need a non-latest bootstrap.
+#      Image Updater overrides the live tag after the first successful sync.
+#   2. Pipeline write-back / manifest tracking (existing convention).
+#
+# Key format (lookup order):
+#   <argoApp>-<env>   preferred (e.g. okta-one-studio-api-dev)
+#   <argoApp>          legacy fallback (e.g. okta-one-api)
+#
+# Most services do NOT need bootstrap pins — ECR fallback keeps tags current.
+#
+# ...except that the ECR fallback is currently OFF (appset-plugin
+# ECR_BOOTSTRAP_ENABLED=false — see k8s/base/appset-plugin/deployment.yaml),
+# so today `bootstrapImageTag` resolves to "" for every row. Existing
+# Applications are shielded by `ignoreApplicationDifferences` on
+# /spec/source/helm/parameters, which preserves the tag Image Updater already
+# wrote. A BRAND-NEW Application has nothing to preserve, and the ai-agent
+# chart hard-fails the render on an empty tag:
+#   Error: execution error at (ai-agent/templates/deployment.yaml:117:20):
+#   image.tag must be set (Argo CD Image Updater helm parameter)
+# So any new Application needs a pin here until that flag can be flipped.
+
+# Bootstrap pin for the synthesized queue tier (DPE-629). The queue runs the
+# SAME image as okta-one-agent, but bootstrap resolution is keyed on argoApp,
+# so it needs its own key or it is created with an empty image.tag and the
+# chart's `image.tag must be set` guard fails the render — the app is born in
+# ComparisonError with zero pods, while the same generation flips the parent
+# agent to N_JOBS_PER_WORKER=0. One key per env, matching each env where
+# minQueueReplicas > 0.
+#
+# Tag format must match appset-plugin allowTags for the chart/env:
+#   - dev:  bare 40-hex SHA (^[0-9a-f]{40}$) for ai-agent
+#   - uat:  rc-style semver (^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$), no
+#           okta-one tagPrefix in products.yaml so no prefix here either
+#   - prod: release semver (^v[0-9]+\.[0-9]+\.[0-9]+$), same no-prefix rule
+# A pin in the wrong format for its env is silently dropped back to "".
+#
+# Image Updater owns the tag from its first cycle onward and
+# ignoreApplicationDifferences keeps this from flapping, so a stale value here
+# is harmless — it only has to get the FIRST render to succeed. Removable once
+# the appset-plugin role is added to the workload ECR repository policies with
+# ecr:DescribeImages (see docs/sre-asks/ecr-cross-account-describe-images.md).
+okta-one-agent-queue-dev: "2f7be1e7fe96d75484310828611f00e4404d1bae"
+# UAT bootstrap pin. Must be the rc tag itself, not a SHA — the plugin's
+# uat allowTags pattern rejects a bare SHA pin and drops it back to "",
+# which would render with an empty image.tag on first create. This is
+# okta-one-agent's live UAT tag at the time of writing; the queue tier's
+# first render will pin here until Image Updater takes over.
+okta-one-agent-queue-uat: "v1.0.53-rc01"
+# Prod bootstrap pin. Must be release-semver, not an rc tag or a SHA — the
+# plugin's prod allowTags pattern rejects both and drops them back to "".
+# This is okta-one-agent's live prod tag at the time of writing; the queue
+# tier's first render will pin here until Image Updater takes over.
+okta-one-agent-queue-prod: "v1.0.59"
+
+# ---------------------------------------------------------------------------
+# Revenue AI (DPE-685) — bootstrap pins for a product with NO image yet
+# ---------------------------------------------------------------------------
+# These are REQUIRED, not optional, and they are required *before* the first
+# image exists. `sensor.enabled: false` in products.yaml stops the CD pipeline
+# but NOT ApplicationSet generation: the appset-plugin enumerates every product
+# with a `repo` + reachable cicd/ci.yaml, so revenue-ai-api Applications are
+# generated for all three envs as soon as the products.yaml entry lands. With
+# ECR_BOOTSTRAP_ENABLED=false and no pin here, `bootstrapImageTag` resolves to
+# "" and the ai-agent chart's `required "image.tag must be set"`
+# (_helpers.tpl:69) fails the render → Application born in ComparisonError.
+#
+# A pin only has to be SYNTACTICALLY valid for its env to satisfy the render;
+# the referenced image does not have to exist. Until SRE creates
+# revenue-ai/api + revenue-ai/api-cache (BTI-2089) and the first build pushes,
+# pods will sit in ImagePullBackOff — expected and visible, rather than an
+# opaque ComparisonError. Image Updater overwrites these on the first real
+# build and `ignoreApplicationDifferences` stops them flapping, so a stale
+# value here is harmless.
+#
+# Format per env (enforced by `_bootstrap_ecr_tag_patterns`; wrong shape is
+# SILENTLY dropped to ""): dev = bare 40-hex SHA; uat = v<sem>-rc<N>;
+# prod = v<sem>. revenue-ai has no tagPrefix/componentTags, so no prefix.
+# The all-zero dev SHA is deliberately recognisable as a placeholder.
+revenue-ai-api-dev: "0000000000000000000000000000000000000000"
+revenue-ai-api-uat: "v0.0.0-rc01"
+revenue-ai-api-prod: "v0.0.0"
+
+# Bootstrap pins for okta-one-studio prod — clears Argo ComparisonError
+# (image.tag must be set) until the first studio-v* image lands in prod ECR
+# and Image Updater stamps the live tag. Match the first prod release tag
+# (UAT gate: studio-v1.0.8-rc04 → prod cut: studio-v1.0.8).
+okta-one-studio-api-prod: "studio-v1.0.8"
+okta-one-studio-web-prod: "studio-v1.0.8"

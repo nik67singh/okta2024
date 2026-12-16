@@ -1,0 +1,109 @@
+{
+  "schema_version": "1",
+  "intake_id": "mcp-template-identity",
+  "label": "MOCK verification intake: expectations transcribed from the current template code and MCP SDK behaviour. Not an approved product specification.",
+  "source": {
+    "type": "file",
+    "summary": "Mock intake equivalent to the drafted Jira ticket (template identity resolution)"
+  },
+  "feature_description": "The MCP service template resolves the caller's identity for every tool call: the x-user-id header (set by the ALB) wins, DEV_USER_ID is the local-development fallback, and a call with neither is rejected. The streamable-HTTP endpoint lists the template's 'hello' tool and only accepts requests addressed to localhost.",
+  "project": "Okta One MCP server (service template)",
+  "environment": "local",
+  "test_types": [
+    "unit",
+    "api"
+  ],
+  "target_location": {
+    "mode": "qa_repo",
+    "tests_dir": "tests/generated"
+  },
+  "paths": {
+    "dev_repo": "../oktaone-mcp-server",
+    "run_dir": "../oktaone-mcp-server/services/_template",
+    "source_files": [
+      "../oktaone-mcp-server/services/_template/src/mcp_server/server.py"
+    ],
+    "existing_tests": [],
+    "report_dir": "reports/test-gen/mcp-template-identity"
+  },
+  "unit": {
+    "targets": [
+      {
+        "import_module": "src.mcp_server.server",
+        "symbol": "_user_id",
+        "source_file": "../oktaone-mcp-server/services/_template/src/mcp_server/server.py"
+      }
+    ]
+  },
+  "api": {
+    "in_process": {
+      "app": "src.mcp_server.server:mcp.streamable_http_app()"
+    }
+  },
+  "expected_values": {
+    "service_name": "__SERVICE__",
+    "mcp_path": "/mcp",
+    "tool_name": "hello"
+  },
+  "requirements": [
+    {
+      "id": "REQ-01",
+      "type": "unit",
+      "scenario": "Request has header x-user-id: alice and DEV_USER_ID=dev-user is also set.",
+      "expected": "Returns 'alice' (the header wins)."
+    },
+    {
+      "id": "REQ-02",
+      "type": "unit",
+      "scenario": "No x-user-id header; DEV_USER_ID=dev-user.",
+      "expected": "Returns 'dev-user'."
+    },
+    {
+      "id": "REQ-03",
+      "type": "unit",
+      "scenario": "x-user-id header present but empty; DEV_USER_ID=dev-user.",
+      "expected": "Returns 'dev-user' (an empty header does not count)."
+    },
+    {
+      "id": "REQ-04",
+      "type": "unit",
+      "scenario": "No x-user-id header and DEV_USER_ID unset or empty.",
+      "expected": "Raises ValueError 'No user identity found'."
+    },
+    {
+      "id": "REQ-05",
+      "type": "api",
+      "api_mode": "in_process",
+      "scenario": "POST /mcp tools/list to 127.0.0.1.",
+      "expected": "HTTP 200; the result lists a tool named 'hello'."
+    },
+    {
+      "id": "REQ-06",
+      "type": "api",
+      "api_mode": "in_process",
+      "scenario": "POST /mcp tools/call hello with header x-user-id: alice.",
+      "expected": "HTTP 200; text result 'Hello from __SERVICE__, alice'; isError false."
+    },
+    {
+      "id": "REQ-07",
+      "type": "api",
+      "api_mode": "in_process",
+      "scenario": "POST /mcp tools/call hello with no x-user-id header and DEV_USER_ID unset.",
+      "expected": "HTTP 200 with an MCP error result: isError true and text containing 'No user identity found'."
+    },
+    {
+      "id": "REQ-08",
+      "type": "api",
+      "api_mode": "in_process",
+      "scenario": "POST /mcp with Host header evil.example.com (DNS-rebinding attempt).",
+      "expected": "HTTP 421 with body 'Invalid Host header'."
+    },
+    {
+      "id": "REQ-09",
+      "type": "api",
+      "api_mode": "in_process",
+      "scenario": "POST /mcp tools/list whose Accept header is only application/json.",
+      "expected": "HTTP 406 (client must accept both application/json and text/event-stream)."
+    }
+  ]
+}

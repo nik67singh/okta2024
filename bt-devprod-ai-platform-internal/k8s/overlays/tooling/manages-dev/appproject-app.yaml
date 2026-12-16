@@ -1,0 +1,76 @@
+---
+# =============================================================================
+# Application: appproject-dev
+# =============================================================================
+# Renders the products-driven `agents-platform-appproject` Helm chart for
+# env=dev and applies the resulting AppProject into the argocd-dev sub-
+# instance namespace on the tooling cluster.
+#
+# Multi-source Helm: products.yaml is loaded as a values file via $values
+# ref; the chart loops `.Values.products` and emits the AppProject's
+# sourceRepos with one entry per onboarded product. Adding a new product =
+# edit products.yaml only.
+#
+# Lives in argocd-dev sub-instance (synced into this namespace by the parent
+# manages-dev-app via kustomize). Carries sync-wave -10 so the child Apps
+# applied next to it (product-namespace-dev, image-updater-dev,
+# services-appset, ...) — which all reference `project: ai-platform-internal`
+# — find their AppProject already in place when they start syncing.
+#
+# Project pinning: this Application uses `project: default` because the
+# AppProject it creates IS the `ai-platform-internal` project. Bootstrap
+# constraint — the project can't reference itself.
+#
+# Branch pin: feature/okta-one-bootstrap per CLAUDE.md ArgoCD branch
+# convention. Switch to main on bootstrap-branch merge.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: appproject-dev
+  namespace: argocd-dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  labels:
+    app.kubernetes.io/name: agents-platform-appproject
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: dev
+    owner: tdi-devprod
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # Source 1: ref handle so the chart source can read products.yaml from
+    # the repo root.
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      ref: values
+    # Source 2: the chart itself.
+    - repoURL: https://github.com/atko-bt/bt-devprod-ai-platform-internal.git
+      targetRevision: feature/okta-one-bootstrap
+      path: k8s/charts/agents-platform-appproject
+      helm:
+        valueFiles:
+          - $values/products.yaml
+        valuesObject:
+          env: dev
+          clusterName: platform-pipeline-eks-cluster-dev
+  destination:
+    # Tooling cluster (in-cluster) — argocd-dev sub-instance namespace.
+    server: https://kubernetes.default.svc
+    namespace: argocd-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

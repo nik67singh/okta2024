@@ -1,0 +1,110 @@
+---
+# =============================================================================
+# Application: openfga (prod workload cluster)
+# =============================================================================
+# Self-hosted OpenFGA (fine-grained authorization service) for the
+# okta-one-studio product. Studio's `apps/api` calls OpenFGA over HTTP
+# to evaluate which agents a user can see/use.
+#
+# One install per workload cluster (this file = dev; sibling files for
+# uat/prod live in manages-{uat,prod}/). Lives in the `openfga` namespace
+# on each workload cluster.
+#
+# Backing store: `memory` (in-process). Tuples are lost when the pod
+# restarts. Acceptable for the exploratory dev deploy — Studio's tuple
+# usage is small and re-seedable. Upgrade path to a Postgres backend on
+# the okta-one Aurora cluster (separate `openfga` user/db) is documented
+# in helm-versions.yaml; flip `datastore.engine: postgres` and add the
+# Postgres connection settings here when needed.
+#
+# Service exposed in-cluster as:
+#   http://openfga.openfga.svc.cluster.local:8080
+# referenced by Studio's ci.yaml via FGA_API_URL.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openfga-prod
+  namespace: argocd-prod
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Sync wave 1: must exist before okta-one-studio-api Application syncs
+    # at wave 4 (the studio-api pod's startup probes against OpenFGA).
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: openfga
+    app.kubernetes.io/part-of: ai-platform-internal
+    environment: prod
+    owner: tdi-devprod
+spec:
+  project: ai-platform-internal
+  source:
+    repoURL: https://openfga.github.io/helm-charts
+    chart: openfga
+    targetRevision: "0.3.9"
+    helm:
+      releaseName: openfga
+      valuesObject:
+        replicaCount: 1
+        image:
+          repository: ghcr.io/openfga/openfga
+          tag: v1.18.0
+        # In-memory backing store — tuples lost on pod restart. Switch to
+        # `postgres` once Studio's tuple churn warrants persistence.
+        datastore:
+          engine: memory
+        service:
+          type: ClusterIP
+          port: 8080
+        # Disable the playground UI in cluster — it's an interactive web
+        # debugger that shouldn't be reachable in dev/uat/prod. Local
+        # developers can run a local OpenFGA against the same store schema
+        # if they need the playground.
+        playground:
+          enabled: false
+        # Authentication: none in-cluster (mTLS via Istio handles transport
+        # security). Studio's apps/api connects without bearer token. If
+        # multi-tenant access becomes a concern, switch to `preshared` mode
+        # and inject the key via ExternalSecret.
+        authn:
+          method: none
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        nodeSelector:
+          karpenter.sh/nodepool: ai-agents
+        tolerations:
+          - key: ai-agents
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+        podExtraLabels:
+          owner: tdi-devprod
+          environment: prod
+          app.kubernetes.io/part-of: ai-platform-internal
+        podAnnotations:
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/metrics.portNumber: "2112"
+          k8s.grafana.com/metrics.path: "/metrics"
+  destination:
+    name: platform-pipeline-eks-cluster-prod
+    namespace: openfga
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false   # namespace owned by openfga-base-prod (sync-wave 0)
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,40 @@
+---
+# Hosts are overlay-patched (llm.dev.atko.ai / llm.prod.atko.ai).
+# Gateway is the shared SRE agents-gateway, not genai's litellm-gateway.
+# idDB relay from the source VS is omitted — idDB is not moving.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: litellm
+  namespace: litellm
+  labels:
+    owner: tdi-architecture
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/part-of: litellm-addon
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  hosts:
+    - llm.placeholder.atko.ai
+  gateways:
+    - istio-system/agents-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /
+      headers:
+        request:
+          set:
+            X-Forwarded-Proto: https
+            X-Forwarded-Host: llm.placeholder.atko.ai
+          remove: [X-Forwarded-Port]
+      route:
+        - destination:
+            host: litellm.litellm.svc.cluster.local
+            port:
+              number: 4000
+          weight: 100
+      timeout: 1900s
+      retries:
+        attempts: 1
+        retryOn: connect-failure,refused-stream

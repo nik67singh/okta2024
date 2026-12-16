@@ -1,0 +1,46 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`SlackConnected should match snapshot 1`] = `
+<DocumentFragment>
+  <main
+    class="MuiBox-root css-googum"
+  >
+    <img
+      alt=""
+      aria-hidden="true"
+      height="88"
+      src="test-file-stub"
+      style="display: block; margin: 0px auto; height: 80px; width: auto;"
+      width="232"
+    />
+    <div
+      class="MuiBox-root css-0"
+    >
+      <h1
+        class="MuiTypography-root MuiTypography-h1 css-o2w69a-MuiTypography-root"
+        tabindex="-1"
+      >
+        Dex is connected with Slack
+      </h1>
+      <p
+        class="MuiTypography-root MuiTypography-body1 css-1pnmrwp-MuiTypography-root"
+        tabindex="-1"
+      >
+        Dex is ready to use in Slack.
+        <br />
+        Return to your conversation to keep going.
+      </p>
+    </div>
+    <button
+      class="MuiButtonBase-root MuiButton-root MuiButton-primary MuiButton-primaryPrimary MuiButton-sizeMedium MuiButton-primarySizeMedium MuiButton-colorPrimary MuiButton-root MuiButton-primary MuiButton-primaryPrimary MuiButton-sizeMedium MuiButton-primarySizeMedium MuiButton-colorPrimary css-1w1rijm-MuiButtonBase-root-MuiButton-root"
+      tabindex="0"
+      type="button"
+    >
+      Return to Slack
+      <span
+        class="MuiTouchRipple-root css-8je8zh-MuiTouchRipple-root"
+      />
+    </button>
+  </main>
+</DocumentFragment>
+`;

@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>TDI Load Tests</title>
+  <link rel="stylesheet" href="/assets/base.css">
+  <script src="/assets/dialog.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+           background: var(--bg); color: var(--text); padding: 2rem; min-height: 100vh; }
+    h1 { text-align: center; margin-bottom: .5rem; font-size: 1.6rem; color: #fff; }
+    .subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; font-size: 0.9rem; }
+    form { max-width: 700px; margin: 0 auto; background: var(--bg-card); border-radius: 12px;
+           padding: 2rem; border: 1px solid var(--border); }
+    label { display: block; color: #ccc; font-size: 0.8rem; margin-bottom: .3rem; font-weight: 500; }
+    select, textarea, input[type="text"], input[type="number"] { width: 100%; padding: .6rem; border-radius: 6px; border: 1px solid var(--border);
+             background: #0d1b2a; color: var(--text); font-family: monospace; font-size: 0.85rem;
+             margin-bottom: 1rem; resize: vertical; }
+    select { font-family: inherit; cursor: pointer; }
+    textarea { min-height: 100px; }
+    .mode-fields { display: none; }
+    .mode-fields.active { display: block; }
+    /* One-shot / burst mode ignores per-stage Duration — hide that column and show a note. */
+    #stress-table.hide-duration .duration-col { display: none; }
+    .field-note { display: none; font-size: .78rem; color: var(--warning);
+                  margin: -.4rem 0 .8rem; line-height: 1.4; }
+    #stress-table.hide-duration ~ #one-shot-stress-note { display: block; }
+    .stages-table { width: 100%; border-collapse: collapse; margin-bottom: .8rem;
+                     background: #0d1b2a; border-radius: 6px; overflow: hidden; }
+    .stages-table th { background: var(--border); padding: .5rem .6rem; text-align: left;
+                        font-size: .75rem; color: var(--accent); font-weight: 600; }
+    .stages-table td { padding: .4rem .5rem; border-bottom: 1px solid var(--border); }
+    .stages-table input[type="number"], .stages-table input[type="text"] {
+             width: 100%; padding: .4rem; border-radius: 4px;
+             border: 1px solid var(--border); background: var(--bg-card); color: var(--text);
+             font-family: monospace; font-size: .85rem; margin-bottom: 0; }
+    .stages-table .remove-row-btn { width: auto; padding: .3rem .6rem; font-size: .8rem;
+             font-weight: 600; background: var(--bg-danger); color: var(--danger); border: 1px solid var(--danger); }
+    .stages-table .remove-row-btn:hover { background: #4a1a1a; }
+    .stages-table th .remove-field-btn { width: auto; padding: 0 .3rem; font-size: .75rem;
+             font-weight: 600; background: transparent; color: var(--danger); border: none;
+             margin-left: .4rem; cursor: pointer; }
+    .table-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+    .table-actions .add-row-btn { margin-bottom: 1rem; }
+    button { width: 100%; padding: .9rem; border: none; border-radius: 6px; font-size: 1.05rem;
+             font-weight: 700; cursor: pointer; transition: background .2s; }
+    #run-btn { margin-top: .5rem; background: var(--accent); color: #1a1a2e; }
+    #run-btn:hover { background: #3db892; }
+    #run-btn.mode-stress { background: var(--stress); color: #fff; }
+    #run-btn.mode-stress:hover { background: #d63851; }
+    #run-btn:disabled { background: #333; color: #777; cursor: not-allowed; }
+    #run-btn:disabled:hover { background: #333; }
+    #run-warning { display: none; font-size: .8rem; margin-bottom: .5rem; }
+    .info-icon { display: inline-block; width: 15px; height: 15px; border-radius: 50%;
+                 background: var(--border); color: var(--accent); font-size: .68rem; line-height: 15px;
+                 text-align: center; font-weight: 700; font-style: normal; text-transform: none;
+                 letter-spacing: normal; cursor: help; margin-left: .4rem; position: relative;
+                 vertical-align: middle; }
+    .info-popup { display: none; position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+      background: #222; color: var(--text); padding: .7rem .9rem; border-radius: 6px; font-size: .72rem;
+      font-weight: normal; text-transform: none; letter-spacing: normal; line-height: 1.5; width: 280px;
+      text-align: left; z-index: 100000; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+    .info-popup.flip-down { bottom: auto; top: 130%; }
+    .info-popup strong { color: var(--accent); }
+    .info-icon:hover .info-popup, .info-icon:focus .info-popup { display: block; }
+    .customization { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border); 
+                      margin-bottom: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border);}
+    .customization summary { color: var(--accent); font-size: 1rem; font-weight: 600;
+                              cursor: pointer; list-style: none; }
+    .customization summary::-webkit-details-marker { display: none; }
+    .customization summary::before { content: '▶'; display: inline-block; font-size: .7rem;
+                              margin-right: .5rem; transition: transform .15s; }
+    .customization[open] > summary::before { transform: rotate(90deg); }
+    .customization label { margin-top: .5rem; }
+    .customization .info-only-label { display: inline-block; margin-top: 1.5rem; }
+    .customization .checkbox-label { display: inline-block; margin-bottom: 0.5rem; }
+    .customization .checkbox { width: auto; display: inline-block; margin-right: 0.5rem; vertical-align: middle; }
+    .customization textarea { min-height: 140px; }
+    .customization h3 { color: var(--accent); font-size: .8rem; font-weight: 700; text-transform: uppercase;
+                         letter-spacing: .04em; margin: 1.75rem 0 .6rem; }
+    .customization h3:first-of-type { margin-top: .25rem; }
+    .group-header { color: #fff; font-size: .95rem; font-weight: 800; text-transform: uppercase;
+                     letter-spacing: .06em; margin: 2rem 0 0; padding-top: 1.25rem;
+                     border-top: 2px solid var(--border); margin-bottom: 1.25rem; }
+    .nested-details { margin-bottom: 1rem; }
+    .nested-details summary { color: #ccc; font-size: .85rem; font-weight: 600; margin-bottom: .8rem;
+                               cursor: pointer; list-style: none; }
+    .nested-details summary::-webkit-details-marker { display: none; }
+    .nested-details summary::before { content: '▶'; display: inline-block; font-size: .65rem;
+                                       margin-right: .5rem; transition: transform .15s; }
+    .nested-details[open] summary::before { transform: rotate(90deg); }
+    #import-status { font-size: 0.8rem; margin-bottom: 1rem; min-height: 1.2em; }
+    #queries-import-status { font-size: 0.8rem; margin-top: .5rem; margin-bottom: 1rem; color: var(--text-dim); min-height: 1.2em; }
+    .stages-table input[type="checkbox"] { width: auto; margin-bottom: 0; }
+    .field-invalid { border-color: var(--danger) !important; background: #2a1418 !important; }
+    .extra-section { max-width: 700px; margin: 1.5rem auto 0; background: var(--bg-card); border-radius: 12px;
+                       padding: 1.5rem 2rem; border: 1px solid var(--border); }
+    .extra-section h2 { color: var(--accent); font-size: 1rem; margin-bottom: 1rem; font-weight: 600; }
+    /* The generic `form` rule above gives every <form> its own card look (background/border/
+       padding) — override that here so #reset-defaults-form sits flush inside its parent
+       .extra-section instead of appearing as a nested box-within-a-box. */
+    #reset-defaults-form { max-width: none; margin: 0; padding: 0; background: none;
+                            border: none; border-radius: 0; }
+    .export-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+    .export-actions .add-row-btn { margin-bottom: 0; }
+    #export-output { display: none; margin-top: 1rem; min-height: 220px; }
+    #export-status, #config-import-status { font-size: 0.8rem; margin-top: .5rem; color: var(--text-dim); min-height: 1.2em; }
+    .ip-spoof-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .9rem 1rem; margin-top: .5rem; margin-bottom: 1rem; }
+    .ip-spoof-grid label { font-size: .75rem; margin-bottom: 0; }
+    .ip-spoof-grid label input { display: block; margin-top: .35rem; margin-bottom: 0; }
+    .slack-fields-grid { display: grid; grid-template-columns: 1fr; gap: .9rem 1rem; margin-top: .5rem; margin-bottom: 1rem; }
+    .slack-fields-grid label { font-size: .75rem; margin-bottom: 0; }
+    .slack-fields-grid label input { display: block; margin-top: .35rem; margin-bottom: 0; }
+    .auth-fields-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem 1rem; margin-top: .5rem; margin-bottom: 1rem; }
+    .auth-fields-grid label { font-size: .75rem; margin-bottom: 0; }
+    .auth-fields-grid label input { display: block; margin-top: .35rem; margin-bottom: 0; }
+    .env-card { background: #0d1b2a; border: 1px solid var(--border); border-radius: 6px;
+                padding: .6rem .8rem; margin-bottom: .6rem; }
+    .env-card summary { color: #ccc; font-size: .85rem; font-weight: 600; cursor: pointer; list-style: none; }
+    .env-card summary::-webkit-details-marker { display: none; }
+    .env-card summary::before { content: '▶'; display: inline-block; font-size: .65rem;
+                                 margin-right: .5rem; transition: transform .15s; }
+    .env-card[open] summary::before { transform: rotate(90deg); }
+    .env-card-body { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem 1rem; margin-top: .7rem; }
+    .env-card-body label { font-size: .75rem; margin-bottom: 0; }
+    .env-card-body label input { display: block; margin-top: .35rem; margin-bottom: 0; }
+    .env-card-body .remove-row-btn { grid-column: 1 / -1; width: auto; justify-self: start; margin-top: .2rem; 
+                                     background: #3a1a1a; color: var(--danger);}
+    .required { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <h1>TDI Load Test Console</h1>
+  <p class="subtitle">Configure and launch a load test.</p>
+
+  <div id="test-running-banner" data-display="${test_running_banner_display}" style="
+    display: none;
+    background: #3a2a1e;
+    border:1px solid var(--warning);
+    border-radius:8px;padding:.8rem 1.2rem;margin:0 auto 1.2rem;max-width:700px;font-size:.9rem;text-align:center;">
+    ⚠ A test is currently running — only one test can run at a time.
+    <a href="/stats" style="color:var(--accent);font-weight:600;">Go to Live Stats</a> to view progress or stop it before starting a new one.
+  </div>
+  <script>document.getElementById('test-running-banner').style.display = document.getElementById('test-running-banner').dataset.display;</script>
+
+  <form method="POST" action="/api/configure">
+    <label>Test Mode<span class="info-icon" tabindex="0">i<span class="info-popup">
+      <strong>RPS</strong> — Steps through exact requests-per-second levels without breaks, using a pool
+      of users gated by a token bucket. The bucket releases exactly N tokens/sec — one user fires per
+      token, so the send rate is exact regardless of response time.
+      <br><br>
+      <strong>Stress</strong> — Ramps up a staged number of concurrent users, each attempting to send 
+      one request per second, to see how the system holds up under sustained concurrent load 
+      over longer durations. Note that a user can't send a new request while it's still waiting on a 
+      response from its previous one, which may result in a lower number of requests than expected.
+    </span></span></label>
+    <select name="mode" id="mode-select">
+      <option value="rps" ${rps_selected}>RPS</option>
+      <option value="stress" ${stress_selected}>Stress</option>
+    </select>
+
+    <label><input type="checkbox" id="one-shot-checkbox" name="one_shot" class="checkbox" ${one_shot_checked}> Burst mode (Stress mode only) — check to fire an exact request count once; leave unchecked for continuous sustained load<span class="info-icon" tabindex="0">i<span class="info-popup">
+      Applies to Test Mode = Stress only (ignored in RPS mode). Each spawned user fires
+      exactly one request instead of looping — for measuring a burst of concurrent load
+      rather than sustained throughput. Duration is ignored: each stage fires exactly its
+      Users count once and the next stage starts only once those requests have all returned,
+      so the run takes shorter or longer than any fixed duration.
+    </span></span></label>
+
+    <label>Environment<span class="info-icon" tabindex="0">i<span class="info-popup">
+      Controls the Environment that users will test. To see and change the host, Grafana link, etc. for 
+      every environment, check the Environments table under Advanced.
+    </span></span></label>
+    <select name="environment" id="environment-select">
+      ${environment_options}
+    </select>
+
+    <div id="fields-rps" class="mode-fields">
+      <label>RPS Stages<span class="info-icon" tabindex="0">i<span class="info-popup">Each stage ramps up to the target RPS over "Ramp" seconds, then holds it for "Hold" seconds.</span></span></label>
+      <table class="stages-table" id="rps-table">
+        <thead><tr><th>RPS</th><th>Ramp (sec)</th><th>Hold (sec)</th><th></th></tr></thead>
+        <tbody id="rps-table-body"></tbody>
+      </table>
+      <button type="button" class="add-row-btn" data-target="rps">+ Add Stage</button>
+    </div>
+
+    <div id="fields-stress" class="mode-fields">
+      <label>Stress Stages<span class="info-icon" tabindex="0">i<span class="info-popup"><strong>Duration</strong>: how long the stage holds. <strong>Users</strong>: max concurrent users to reach. <strong>Spawn Rate</strong>: how fast users ramp up — new users added per second until the Users count is reached (e.g. Users=20, Spawn Rate=5 → ramps to 20 over 4s, then holds). In one-shot / burst mode, Duration is ignored — each stage fires exactly its Users count once (one request per user) in order, moving to the next stage only after the current stage's requests have all completed (so the run takes shorter or longer than any duration).</span></span></label>
+      <table class="stages-table" id="stress-table">
+        <thead><tr><th class="duration-col">Duration (sec)</th><th>Users (max concurrent)</th><th>Spawn Rate (users/sec)</th><th></th></tr></thead>
+        <tbody id="stress-table-body"></tbody>
+      </table>
+      <p id="one-shot-stress-note" class="field-note">One-shot / burst mode is on: Duration is ignored. Each stage fires exactly its <strong>Users</strong> count once (one request per user), in order — the next stage starts only after the current stage's requests have all completed.</p>
+      <button type="button" class="add-row-btn" data-target="stress">+ Add Stage</button>
+    </div>
+
+    <script type="application/json" id="rps-stages-data">${rps_stages_json}</script>
+    <script type="application/json" id="stress-stages-data">${stress_stages_json}</script>
+    <script type="application/json" id="test-running-data">${test_running_json}</script>
+
+    <details class="customization">
+      <summary>Advanced</summary>
+      <br />
+      <div id="import-status" class="${import_status_class}">${import_status_message}</div>
+
+      <h4 class="group-header">Agent</h4>
+      <h3>Queries<span class="info-icon" tabindex="0">i<span class="info-popup">Auto-loaded from S3 testdata/load_queries.json; saved on test run. Fields are auto-detected from the loaded data — add or remove fields as needed. Only "query" is required; other fields may be left blank.</span></span></h3>
+      <details class="nested-details">
+        <summary>Show Queries</summary>
+        <table class="stages-table" id="queries-table">
+          <thead><tr id="queries-table-head"></tr></thead>
+          <tbody id="queries-table-body"></tbody>
+        </table>
+        <div class="table-actions">
+          <button type="button" class="add-row-btn" data-add-row="queries">+ Add Query</button>
+          <button type="button" class="add-row-btn" data-add-field="queries">+ Add Field</button>
+          <button type="button" class="add-row-btn danger-btn" id="delete-selected-queries-btn">Delete Selected</button>
+          <button type="button" class="add-row-btn danger-btn" id="delete-all-queries-btn">Delete All</button>
+        </div>
+
+        <label>Import Queries<span class="info-icon" tabindex="0">i<span class="info-popup">Paste JSON or CSV — tries JSON first, falls back to CSV (first row of CSV is treated as headers).</span></span></label>
+        <textarea id="queries-import-input" placeholder='JSON or CSV, e.g. [{"query": "..."}] or query,category&#10;How do I...,authentication'></textarea>
+        <button type="button" class="add-row-btn" id="import-queries-btn">Import</button>
+        <label style="display:inline-block;margin-left:1rem;"><input type="checkbox" id="delete-existing-queries-checkbox" class="checkbox"> Delete existing queries on import</label>
+        <div id="queries-import-status"></div>
+      </details>
+
+      <h3>Host Override<span class="info-icon" tabindex="0">i<span class="info-popup">Overrides the host from the selected Environment above, for this run only.</span></span></h3>
+      <input type="text" name="host_override" id="host-override-input" value="${host_override}" placeholder="Leave blank to use the selected Environment's host">
+
+      <h3>Authentication Method<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Method the test users use to authenticate. "none" means no authentication; "cookie" means
+        authentication by headless login and session cookie.
+        In cookie authentication, "Secret Name" is the name of the secret containing credentials 
+        (TEST_USER_EMAIL and TEST_USER_PASSWORD), "Auth Base URL" is the URL used to exchange the
+        username and password for a session token, "Login URL" is the URL used to finalize the login process, 
+        and "Cookie Name" is the name of the cookie checked for. These fields will set the fallback values; 
+        if an environment is selected, any auth values set for that environment will override the values here.
+      </span></span></h3>
+      <select name="auth-method" id="auth-method-select">
+        ${auth_options}
+      </select>
+      <div class="auth-fields-grid" id="auth-fields" style="display:none;">
+        <label>Secret Name<input type="text" name="auth_secret_name" id="auth-secret-name-input" value="${auth_secret_name}"></label>
+        <label>Auth Base URL<input type="text" name="auth_base_url" id="auth-base-url-input" value="${auth_base_url}"></label>
+        <label>Login URL<input type="text" name="auth_login_url" id="auth-login-url-input" value="${auth_login_url}"></label>
+        <label>Cookie Name<input type="text" name="auth_cookie_name" id="auth-cookie-name-input" value="${auth_cookie_name}"></label>
+        <label style="display:flex;align-items:center;"><input type="checkbox" name="auth_use_static_cookie" id="auth-use-static-cookie-checkbox" class="checkbox" ${auth_use_static_cookie_checked}> Custom Override Cookie<span class="info-icon" tabindex="0">i<span class="info-popup">
+          When checked, skips authentication entirely and sends the cookie pasted below with
+          every request. Paste the full Cookie header (name=value; name2=value2) or just the
+          session cookie's value. Held in memory only: not saved to S3 or the config file, and
+          cleared when Locust restarts. Uncheck to authenticate as usual.
+        </span></span></label>
+        <label id="auth-static-cookie-label">Cookie<textarea name="auth_static_cookie" id="auth-static-cookie-input" rows="3" placeholder="authjs.session-token=eyJ...">${auth_static_cookie}</textarea></label>
+      </div>
+
+      <h3>Environments<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Feeds the Environment dropdown above (matched by name). Only "Name" and "Host" are
+        required; other fields may be left blank. "Grafana Link" and "Splunk Link" provide links to 
+        Grafana and Splunk dashboards during the time of the test.
+        The rest override the matching auth.* field (secret name, auth base URL, login URL, cookie name) 
+        when this environment is selected — expand a card to edit them.
+      </span></span></h3>
+      <div id="environments-cards"></div>
+      <div class="table-actions">
+        <button type="button" class="add-row-btn" id="add-environment-btn">+ Add Environment</button>
+      </div>
+
+      <h3>Endpoints<span class="info-icon" tabindex="0">i<span class="info-popup">API paths relative to the host, keyed by name. Used by query methods.</span></span></h3>
+      <table class="stages-table" id="endpoints-table">
+        <thead><tr><th>Name</th><th>Path</th><th></th></tr></thead>
+        <tbody id="endpoints-table-body"></tbody>
+      </table>
+      <button type="button" class="add-row-btn" data-add-row="endpoints">+ Add Endpoint</button>
+
+      <h3>Extra Request Headers<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Sent with every request, keyed by header name. The selected environment's own
+        headers (set on its card above) are merged over these per key, so only a header
+        that genuinely differs per environment (e.g. an id registered separately in dev
+        and uat) needs to be repeated there. Available to query methods via
+        config["headers"]; cannot override headers the query method sets itself
+        (Content-Type, the spoofed-IP header).
+      </span></span></h3>
+      <table class="stages-table" id="headers-table">
+        <thead><tr><th>Header</th><th>Value</th><th></th></tr></thead>
+        <tbody id="headers-table-body"></tbody>
+      </table>
+      <button type="button" class="add-row-btn" data-add-row="headers">+ Add Header</button>
+
+      <h3>Retrieval K<span class="info-icon" tabindex="0">i<span class="info-popup">
+        For agents whose query includes a "how many items to retrieve" parameter (e.g.
+        RAG search's k), the value to request — read by the agent's query method, not
+        the framework itself, so it has no effect unless that query method uses
+        config["retrieval_k"] instead of a hardcoded number.
+      </span></span></h3>
+      <input type="number" name="retrieval_k" id="retrieval-k-input" min="1" value="${retrieval_k}">
+
+      <h3>Minimum Results<span class="info-icon" tabindex="0">i<span class="info-popup">
+        For agents whose response carries a result set (e.g. RAG retrieval), the minimum
+        number of items a 2xx must return to count as a success — read by the agent's
+        query method, not the framework itself, so it has no effect unless that query
+        method checks config["min_results"].
+      </span></span></h3>
+      <input type="number" name="min_results" id="min-results-input" min="0" value="${min_results}">
+
+      <h4 class="group-header">Reporting</h4>
+      <h3>S3 Prefix<span class="info-icon" tabindex="0">i<span class="info-popup">S3 key prefix used when uploading reports.</span></span></h3>
+      <input type="text" name="s3_prefix" value="${s3_prefix}">
+
+      <label><input type="checkbox" id="generate-reports-checkbox" name="generate_reports" class="checkbox" ${generate_reports_checked}> Generate HTML Reports
+      <span class="info-icon" tabindex="0">i<span class="info-popup">
+        Generates a human-readable HTML report (summary, stage breakdown, charts) alongside results.json on every run.
+      </span></span></label>
+
+      <h3>Failure Threshold %<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Runs with an overall success rate below this threshold are treated as failed —
+        used by both Slack notifications and the generated HTML report's pass/fail summary.
+      </span></span></h3>
+      <input type="number" name="failure_threshold" id="failure-threshold-input" min="0" max="100" value="${failure_threshold}">
+
+      <h3>Slack Notifications<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Controls when and how Slack notifications are sent when tests are executed.
+      </span></span></h3>
+      <label class="checkbox-label"><input type="checkbox" id="slack-send-on-start" name="slack_send_on_start" class="checkbox" ${slack_send_on_start_checked}> Send on Start<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Sends a Slack notification whenever a test starts.
+      </span></span></label>
+      <h3>Send on End<span class="info-icon" tabindex="0">i<span class="info-popup">
+        "disabled" never notifies. "fail only" notifies only when the run's success rate
+        drops below Failure Threshold. "all runs" notifies after every run regardless of results.
+      </span></span></h3>
+      <select name="slack-mode" id="slack-mode-select">
+        ${slack_options}
+      </select>
+      <div class="slack-fields-grid" id="slack-fields" style="display:none;">
+        <label>Channel ID<input type="text" name="slack_channel_id" id="slack-channel-id-input" value="${slack_channel_id}"></label>
+      </div>
+
+      <label class="info-only-label">How do I change the S3 bucket?</label><span class="info-icon" tabindex="0">i<span class="info-popup">
+        Bucket changes require redeployments, and cannot be done at runtime. 
+        Change the value in the local load profile and redeploy.
+      </span></span></h3>
+
+      <h4 class="group-header">Worker Pool</h4>
+      <h3>Users per Target RPS<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Size of the simulated-user pool = this × the current target RPS (RPS mode only) —
+        must be at least as large as the slowest expected response time in seconds, so the
+        pool never runs out of idle users to fire the next request.
+      </span></span></h3>
+      <input type="number" name="worker_pool_pool_multiplier" id="worker-pool-multiplier-input" min="1" value="${worker_pool_pool_multiplier}">
+
+      <label class="info-only-label">How do I change the worker count?</label><span class="info-icon" tabindex="0">i<span class="info-popup">
+        Worker count changes require redeployments, and cannot be done at runtime. 
+        Change the value in the local load profile and redeploy.
+      </span></span></h3>
+
+      <h4 class="group-header">Guardrails</h4>
+
+      <label class="checkbox-label" style="margin-top:0.5rem;"><input type="checkbox" id="abort-on-low-success-checkbox" name="abort_on_low_success_enabled" class="checkbox" ${abort_on_low_success_checked}> Abort on low success rate</label><span class="info-icon" tabindex="0">i<span class="info-popup">
+        Automatically abort the test when the success rate falls below the given threshold for 10 seconds.
+      </span></span>
+
+      <div id="abort-fail-threshold-field" style="display:none;">
+        <h3>Success Rate Threshold %</h3>
+        <input type="number" name="abort_fail_threshold" id="abort-fail-threshold-input" min="0" max="100" value="${abort_fail_threshold}">
+      </div>
+
+      <h3>Max Total Users<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Hard ceiling on the simulated-user pool size across all connected workers.
+      </span></span></h3>
+      <input type="number" name="guardrails_max_total_users" id="guardrails-max-total-users-input" min="1" value="${guardrails_max_total_users}">
+
+      <h3>Max Duration<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Hard ceiling on the total length of the test.
+      </span></span></h3>
+      <input type="number" name="guardrails_max_duration" id="guardrails-max-duration-input" min="1" value="${guardrails_max_duration}">
+
+      <label class="checkbox-label"><input type="checkbox" id="warn-checkbox" name="warn_enabled" class="checkbox" ${warn_checked}> Warn on running intensive tests<span class="info-icon" tabindex="0">i<span class="info-popup">
+        Bring up a warning dialog when trying to run a test with a duration or user count that is higher 
+        than the threshold values.
+      </span></span></label>
+
+      <div id="guardrails-warn-fields" style="display:none;">
+        <h3>User Threshold</h3>
+        <input type="number" name="warn_user_threshold" id="warn-user-threshold-input" min="1" value="${warn_user_threshold}">
+        <h3>Duration Threshold</h3>
+        <input type="number" name="warn_duration_threshold" id="warn-duration-threshold-input" min="1" value="${warn_duration_threshold}">
+      </div>
+
+      <h4 class="group-header">Rate Limiting</h4>
+      <h3>IP Spoofing<span class="info-icon" tabindex="0">i<span class="info-popup">Have each request come from a spoofed IP, to prevent users from being blocked by rate-limiting of an IP due to excessive requests. Spoofed IPs are randomized as network_1.network_2.(network_3 range).(host range).</span></span></h3>
+      <label><input type="checkbox" id="ip-spoofing-checkbox" name="ip_spoof_enabled" class="checkbox" ${ip_spoof_checked}> Spoof request IPs</label>
+      <div class="ip-spoof-grid">
+        <label>Network 1<input type="number" name="ip_network_1" min="0" max="255" value="${ip_network_1}"></label>
+        <label>Network 2<input type="number" name="ip_network_2" min="0" max="255" value="${ip_network_2}"></label>
+        <label>Network 3 Min<input type="number" name="ip_network_3_min" min="0" max="255" value="${ip_network_3_min}"></label>
+        <label>Network 3 Max<input type="number" name="ip_network_3_max" min="0" max="255" value="${ip_network_3_max}"></label>
+        <label>Host Min<input type="number" name="ip_host_min" min="1" max="254" value="${ip_host_min}"></label>
+        <label>Host Max<input type="number" name="ip_host_max" min="1" max="254" value="${ip_host_max}"></label>
+      </div>
+
+      <h3>Rate Limit Phrases<span class="info-icon" tabindex="0">i<span class="info-popup">Used by query methods to check if a response was rate-limited. Not needed if the agent does not have rate-limiting.</span></span></h3>
+      <table class="stages-table" id="rate_limit_phrases-table">
+        <thead><tr><th>Phrase</th><th></th></tr></thead>
+        <tbody id="rate_limit_phrases-table-body"></tbody>
+      </table>
+      <button type="button" class="add-row-btn" data-add-row="rate_limit_phrases">+ Add Phrase</button>
+    </details>
+
+    <script type="application/json" id="queries-data">${queries_json}</script>
+    <script type="application/json" id="environments-data">${environments_json}</script>
+    <script type="application/json" id="endpoints-data">${endpoints_json}</script>
+    <script type="application/json" id="headers-data">${headers_json}</script>
+    <script type="application/json" id="rate_limit_phrases-data">${rate_limit_phrases_json}</script>
+
+    <label id="run-warning" style="color: var(--danger);">One or more fields are empty.</label>
+    <label id="abort-warning" style="color: var(--warning); display: none;">
+      Aborting on low success rate is enabled. Tests will automatically abort if the success rate 
+      falls below ${abort_fail_threshold}% for 10 seconds. To turn this setting off and allow 
+      tests to continue even with low success rates, go to the advanced settings.
+    </label>
+    <button type="submit" id="run-btn">Run Test →</button>
+  </form>
+
+  <div class="extra-section">
+    <h2>Reset<span class="info-icon" tabindex="0">i<span class="info-popup">Resets all values (configuration and queries) to those specified in the load profile YAML.</span></span></h2>
+    <form method="POST" action="/api/reset-defaults" id="reset-defaults-form">
+      <button type="submit" class="add-row-btn danger-btn" id="reset-defaults-btn">Reset to Default</button>
+    </form>
+  </div>
+
+  <div class="extra-section">
+    <h2>Export<span class="info-icon" tabindex="0">i<span class="info-popup">Sync up the local and S3 configurations by exporting this page's configuration and copy/pasting to the load profile.</span></span></h2>
+    <div class="export-actions">
+      <button type="button" class="add-row-btn" id="export-config-btn">Export Configuration (YAML)</button>
+      <button type="button" class="add-row-btn" id="export-queries-btn">Export Queries (JSON)</button>
+    </div>
+    <textarea id="export-output" readonly></textarea>
+    <div id="export-status"></div>
+  </div>
+
+  <div class="extra-section">
+    <h2>Import<span class="info-icon" tabindex="0">i<span class="info-popup">Import the configuration fields in YAML format. To import queries, go to the "Queries" field.</span></span></h2>
+    <textarea id="import-input" placeholder="Config in YAML format..."></textarea>
+    <button type="button" class="add-row-btn" id="import-config-btn">Import Configuration</button>
+    <div id="config-import-status"></div>
+  </div>
+
+  <div class="nav">
+    <a href="/">Home</a>
+    <a href="/stats">Live Stats</a>
+    <a href="/history">History</a>
+    <a href="/logs">Logs</a>
+  </div>
+  <script>
+    const TEST_RUNNING = JSON.parse(document.getElementById('test-running-data').textContent);
+
+    // ---- Info icon popups: flip below the icon when there isn't room above (e.g. near the
+    // top of the page, under the fixed nav bar) — otherwise default to above. ----
+    document.querySelectorAll('.info-icon').forEach(function(icon) {
+      const popup = icon.querySelector('.info-popup');
+      if (!popup) return;
+      function positionPopup() {
+        popup.classList.remove('flip-down');
+        const iconRect = icon.getBoundingClientRect();
+        const popupRect = popup.getBoundingClientRect();
+        if (iconRect.top < popupRect.height + 16) {
+          popup.classList.add('flip-down');
+        }
+      }
+      icon.addEventListener('mouseenter', positionPopup);
+      icon.addEventListener('focus', positionPopup);
+    });
+
+    // ---- Field validation: highlight empty table cells in red ----
+    function markFieldValidity(input) {
+      if (input.value.trim() === '') input.classList.add('field-invalid');
+      else input.classList.remove('field-invalid');
+    }
+    function wireValidation(input) {
+      markFieldValidity(input);
+      input.addEventListener('input', function() { markFieldValidity(input); });
+      return input;
+    }
+    // Stage table cells (RPS/Ramp/Hold/Duration/Users/Spawn Rate) and worker-pool sizing
+    // fields (Users per Target RPS, Max Total Users) must be > 0 (exclusive minimum).
+    function markStageFieldValidity(input) {
+      const val = Number(input.value);
+      const invalid = input.value.trim() === '' || isNaN(val) || val <= 0;
+      input.classList.toggle('field-invalid', invalid);
+    }
+    function wireStageValidation(input) {
+      markStageFieldValidity(input);
+      input.addEventListener('input', function() { markStageFieldValidity(input); });
+      return input;
+    }
+    function markSelectValidity(select) {
+      select.classList.toggle('field-invalid', select.value === '');
+    }
+    const TABLE_LABELS = {
+      'rps-table': 'RPS Stages',
+      'stress-table': 'Stress Stages',
+      'queries-table': 'Queries',
+      'endpoints-table': 'Endpoints',
+      'headers-table': 'Extra Request Headers',
+      'rate_limit_phrases-table': 'Rate Limit Phrases',
+    };
+
+    function updateRunButtonState() {
+      const btn = document.getElementById('run-btn');
+      const warning = document.getElementById('run-warning');
+      if (TEST_RUNNING) {
+        if (btn) btn.disabled = true;
+        if (warning) {
+          const newText = 'A test is already running — go to Live Stats to stop it before starting a new one.';
+          if (warning.textContent !== newText) warning.textContent = newText;
+          warning.style.display = 'block';
+        }
+        return;
+      }
+      // Fields inside the hidden (non-active) mode's stage table don't block the run — the
+      // user can't see them to fix them, and they aren't part of the selected mode. Same for
+      // IP spoofing's range fields when spoofing itself is disabled (grid is hidden then).
+      // Look the checkbox up fresh rather than via a hoisted const — this function can run
+      // (via the MutationObserver) before that const's declaration executes further down.
+      const invalidEls = Array.from(document.querySelectorAll('.field-invalid')).filter(function(el) {
+        if (el.closest('.mode-fields:not(.active)')) return false;
+        // One-shot ignores per-stage Duration (its column is hidden) — don't let a
+        // hidden/invalid Duration value block the run the user can't see or fix.
+        if (el.closest('.duration-col')) {
+          const osCb = document.getElementById('one-shot-checkbox');
+          if (osCb && osCb.checked) return false;
+        }
+        if (el.closest('.ip-spoof-grid')) {
+          const spoofCb = document.getElementById('ip-spoofing-checkbox');
+          if (spoofCb && !spoofCb.checked) return false;
+        }
+        if (el.closest('#abort-fail-threshold-field')) {
+          const abortCb = document.getElementById('abort-on-low-success-checkbox');
+          if (abortCb && !abortCb.checked) return false;
+        }
+        if (el.closest('#guardrails-warn-fields')) {
+          const warnCb = document.getElementById('warn-checkbox');
+          if (warnCb && !warnCb.checked) return false;
+        }
+        if (el.closest('.slack-fields-grid')) {
+          const slackSelect = document.getElementById('slack-mode-select');
+          const slackStartSelect = document.getElementById('slack-send-on-start')
+          if (slackSelect && slackSelect.value === 'disabled' &&
+              slackStartSelect && !slackStartSelect.checked
+          ) return false;
+        }
+        return true;
+      });
+      const sections = [];
+      invalidEls.forEach(function(el) {
+        const table = el.closest('table');
+        const label = (table && TABLE_LABELS[table.id])
+          || (el.closest('.ip-spoof-grid') && 'IP Spoofing')
+          || (el.closest('.env-card') && 'Environments')
+          || (el.closest('.slack-fields-grid') && 'Slack Notifications')
+          || (el.id === 'failure-threshold-input' && 'Reporting')
+          || (el.id === 'worker-pool-multiplier-input' && 'Worker Pool')
+          || (el.id === 'auth-method-select' && 'Authentication Method')
+          || (el.id === 'slack-mode-select' && 'Slack Notifications')
+          || (el.id === 'abort-fail-threshold-input' && 'Guardrails')
+          || (el.id === 'guardrails-max-total-users-input' && 'Guardrails')
+          || (el.id === 'guardrails-max-duration-input' && 'Guardrails')
+          || (el.id === 'warn-user-threshold-input' && 'Guardrails')
+          || (el.id === 'warn-duration-threshold-input' && 'Guardrails');
+        if (label && sections.indexOf(label) === -1) sections.push(label);
+      });
+      // A test needs somewhere to run: either an Environment or an explicit Host Override.
+      const envSelect = document.getElementById('environment-select');
+      const hostOverrideInput = document.getElementById('host-override-input');
+      const noDestination = envSelect && hostOverrideInput &&
+        envSelect.value === '' && hostOverrideInput.value.trim() === '';
+      if (noDestination) sections.push('Environment or Host Override');
+      const hasInvalid = invalidEls.length > 0 || noDestination;
+      if (btn) btn.disabled = hasInvalid;
+      if (warning) {
+        // Setting textContent replaces child text nodes, which is itself a childList
+        // mutation on an element inside the observed form — writing unconditionally would
+        // make the observer re-trigger this same function forever. Only write on change.
+        const newText = hasInvalid ? 'Fix empty or invalid fields before running: ' + sections.join(', ') : '';
+        if (warning.textContent !== newText) warning.textContent = newText;
+        warning.style.display = hasInvalid ? 'block' : 'none';
+      }
+    }
+    new MutationObserver(updateRunButtonState).observe(
+      document.querySelector('form[action="/api/configure"]'),
+      { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] }
+    );
+
+    // ---- Stage tables (rps: [rps, ramp_sec, hold_sec], stress: {duration, users, spawn_rate}) ----
+    const STAGE_COLUMNS = {
+      rps: ['target_rps', 'ramp_seconds', 'hold_seconds'],
+      stress: ['duration', 'users', 'spawn_rate'],
+    };
+
+    function addStageRow(kind, values) {
+      const tbody = document.getElementById(kind + '-table-body');
+      const row = document.createElement('tr');
+      STAGE_COLUMNS[kind].forEach(function(_, i) {
+        const td = document.createElement('td');
+        // Tag the stress Duration cell so one-shot mode can hide it (duration is ignored then).
+        if (kind === 'stress' && i === 0) td.className = 'duration-col';
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.min = '0';
+        input.value = values ? values[i] : '';
+        wireStageValidation(input);
+        td.appendChild(input);
+        row.appendChild(td);
+      });
+      const actionTd = document.createElement('td');
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'remove-row-btn';
+      removeBtn.textContent = '✕';
+      removeBtn.addEventListener('click', function() { row.remove(); });
+      actionTd.appendChild(removeBtn);
+      row.appendChild(actionTd);
+      tbody.appendChild(row);
+    }
+
+    function initStageTable(kind) {
+      const dataEl = document.getElementById(kind + '-stages-data');
+      let stages = [];
+      try { stages = JSON.parse(dataEl.textContent) || []; } catch (e) { stages = []; }
+      stages.forEach(function(s) {
+        addStageRow(kind, kind === 'rps' ? [s[0], s[1], s[2]] : [s.duration, s.users, s.spawn_rate]);
+      });
+    }
+
+    function serializeStages(kind) {
+      const rows = Array.from(document.getElementById(kind + '-table-body').querySelectorAll('tr'));
+      const parsed = rows.map(function(row) {
+        return Array.from(row.querySelectorAll('input')).map(function(inp) { return Number(inp.value); });
+      });
+      return kind === 'rps'
+        ? parsed
+        : parsed.map(function(v) { return { duration: v[0], users: v[1], spawn_rate: v[2] }; });
+    }
+
+    // Sensible defaults for a NEW stage row so "+ Add Stage" never produces an
+    // empty/invalid row that disables Run. Derived from the last existing row:
+    //   stress -> duration must exceed every earlier (cumulative) duration, so
+    //             seed maxPrevDuration + 60 and reuse the prior users/spawn rate.
+    //   rps    -> clone the last row's [rps, ramp, hold].
+    function defaultStageValues(kind) {
+      const rows = Array.from(document.getElementById(kind + '-table-body').querySelectorAll('tr'));
+      const last = rows.length ? Array.from(rows[rows.length - 1].querySelectorAll('input')) : null;
+      const lastVal = function(i, fallback) {
+        const v = last ? Number(last[i].value) : NaN;
+        return (!isNaN(v) && v > 0) ? v : fallback;
+      };
+      if (kind === 'stress') {
+        let maxDur = 0;
+        rows.forEach(function(r) {
+          const v = Number(r.querySelector('input').value);
+          if (!isNaN(v)) maxDur = Math.max(maxDur, v);
+        });
+        return [maxDur + 60, lastVal(1, 50), lastVal(2, 5)];
+      }
+      return [lastVal(0, 1), lastVal(1, 10), lastVal(2, 60)];
+    }
+
+    document.querySelectorAll('#fields-rps .add-row-btn, #fields-stress .add-row-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        addStageRow(btn.dataset.target, defaultStageValues(btn.dataset.target));
+      });
+    });
+
+    initStageTable('rps');
+    initStageTable('stress');
+
+    // ---- Generalized customization tables ----
+    // 'objects'    -> list of dicts, fields auto-detected from the data (queries)
+    // 'keyvalue'   -> dict {key: value} (endpoints)
+    // 'stringlist' -> flat list of strings (rate_limit_phrases)
+    // selectable: true adds a per-row checkbox column for multi-select delete (queries only)
+    // requiredFields: only these fields are validated/highlighted when empty and factored into
+    // the Run Test button's disabled state; every other field in that table may be left blank.
+    // Omitting requiredFields entirely means every field in the table is required.
+    // optional: true means a genuinely EMPTY table (zero real rows) is a valid state, not a
+    // blocked one — used for tables the schema has no minimum for (e.g. headers has no
+    // required entries, unlike rate_limit_phrases's schema minItems: 1). Without this, the
+    // single blank placeholder row initTable seeds an empty table with is itself validated as
+    // a required-but-empty row, so the Run Test button stays disabled with nothing visibly
+    // wrong for the user to fix — see addKeyValueRow/addStringRow's isPlaceholderRow check.
+    // Environments has its own card-based renderer below (addEnvironmentCard etc.) instead of
+    // this generic 'objects' table.
+    const TABLE_DEFS = {
+      queries: { mode: 'objects', selectable: true, requiredFields: ['query'] },
+      endpoints: { mode: 'keyvalue' },
+      headers: { mode: 'keyvalue', optional: true },
+      rate_limit_phrases: { mode: 'stringlist' },
+    };
+    function isRequiredField(name, field) {
+      const required = TABLE_DEFS[name].requiredFields;
+      return !required || required.indexOf(field) !== -1;
+    }
+    const tableFields = {}; // per-table detected field list, 'objects' mode only
+
+    function tbodyOf(name) { return document.getElementById(name + '-table-body'); }
+    function theadOf(name) { return document.getElementById(name + '-table-head'); }
+
+    function appendRemoveCell(row) {
+      const actionTd = document.createElement('td');
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'remove-row-btn';
+      removeBtn.textContent = '✕';
+      removeBtn.addEventListener('click', function() { row.remove(); });
+      actionTd.appendChild(removeBtn);
+      row.appendChild(actionTd);
+    }
+
+    function detectFields(rows) {
+      const fields = [];
+      rows.forEach(function(r) {
+        Object.keys(r).forEach(function(k) { if (fields.indexOf(k) === -1) fields.push(k); });
+      });
+      return fields.length ? fields : ['value'];
+    }
+
+    function renderObjectsHead(name) {
+      const headRow = theadOf(name);
+      headRow.innerHTML = '';
+      if (TABLE_DEFS[name].selectable) {
+        const selTh = document.createElement('th');
+        const selAll = document.createElement('input');
+        selAll.type = 'checkbox';
+        selAll.title = 'Select all';
+        selAll.addEventListener('change', function() {
+          tbodyOf(name).querySelectorAll('.row-select').forEach(function(cb) { cb.checked = selAll.checked; });
+        });
+        selTh.appendChild(selAll);
+        headRow.appendChild(selTh);
+      }
+      const fields = tableFields[name];
+      const protectedFields = TABLE_DEFS[name].protectedFields || [];
+      fields.forEach(function(field) {
+        const th = document.createElement('th');
+        th.textContent = field;
+        if (fields.length > 1 && protectedFields.indexOf(field) === -1) {
+          const rm = document.createElement('button');
+          rm.type = 'button';
+          rm.className = 'remove-field-btn';
+          rm.textContent = '✕';
+          rm.title = 'Remove field "' + field + '"';
+          rm.addEventListener('click', function() { removeObjectField(name, field); });
+          th.appendChild(rm);
+        }
+        headRow.appendChild(th);
+      });
+      headRow.appendChild(document.createElement('th'));
+    }
+
+    function addObjectRow(name, values) {
+      const row = document.createElement('tr');
+      if (TABLE_DEFS[name].selectable) {
+        const selTd = document.createElement('td');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'row-select';
+        selTd.appendChild(cb);
+        row.appendChild(selTd);
+      }
+      tableFields[name].forEach(function(field) {
+        const td = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.dataset.field = field;
+        input.value = values && values[field] != null ? values[field] : '';
+        if (isRequiredField(name, field)) wireValidation(input);
+        td.appendChild(input);
+        row.appendChild(td);
+      });
+      appendRemoveCell(row);
+      tbodyOf(name).appendChild(row);
+    }
+
+    function addObjectField(name, field) {
+      if (!field || tableFields[name].indexOf(field) !== -1) return;
+      tableFields[name].push(field);
+      renderObjectsHead(name);
+      tbodyOf(name).querySelectorAll('tr').forEach(function(row) {
+        const td = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.dataset.field = field;
+        if (isRequiredField(name, field)) wireValidation(input);
+        row.insertBefore(td, row.lastElementChild);
+        td.appendChild(input);
+      });
+    }
+
+    function removeObjectField(name, field) {
+      const protectedFields = TABLE_DEFS[name].protectedFields || [];
+      if (protectedFields.indexOf(field) !== -1) return;
+      tableFields[name] = tableFields[name].filter(function(f) { return f !== field; });
+      renderObjectsHead(name);
+      tbodyOf(name).querySelectorAll('tr').forEach(function(row) {
+        const input = row.querySelector('input[data-field="' + field + '"]');
+        if (input) input.closest('td').remove();
+      });
+    }
+
+    function addKeyValueRow(name, key, value) {
+      const row = document.createElement('tr');
+      const keyTd = document.createElement('td');
+      const keyInput = document.createElement('input');
+      keyInput.type = 'text';
+      keyInput.className = 'kv-key';
+      keyInput.value = key || '';
+      wireValidation(keyInput);
+      keyTd.appendChild(keyInput);
+      row.appendChild(keyTd);
+      const valTd = document.createElement('td');
+      const valInput = document.createElement('input');
+      valInput.type = 'text';
+      valInput.className = 'kv-val';
+      valInput.value = value != null ? value : '';
+      wireValidation(valInput);
+      valTd.appendChild(valInput);
+      row.appendChild(valTd);
+      appendRemoveCell(row);
+      tbodyOf(name).appendChild(row);
+    }
+
+    function addStringRow(name, value) {
+      const row = document.createElement('tr');
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = value != null ? value : '';
+      wireValidation(input);
+      td.appendChild(input);
+      row.appendChild(td);
+      appendRemoveCell(row);
+      tbodyOf(name).appendChild(row);
+    }
+
+    function initTable(name, data) {
+      const mode = TABLE_DEFS[name].mode;
+      const optional = !!TABLE_DEFS[name].optional;
+      tbodyOf(name).innerHTML = '';
+      if (mode === 'objects') {
+        const rows = data.length ? data : (optional ? [] : [{}]);
+        tableFields[name] = detectFields(rows);
+        renderObjectsHead(name);
+        rows.forEach(function(row) { addObjectRow(name, row); });
+      } else if (mode === 'keyvalue') {
+        const entries = Object.entries(data || {});
+        // A genuinely optional, genuinely empty table gets zero rows, not one blank
+        // placeholder — an unfilled placeholder row is itself invalid input (empty
+        // key/value), so seeding one to represent "nothing configured" leaves the Run
+        // Test button disabled with nothing on screen for the user to fix.
+        (entries.length ? entries : (optional ? [] : [['', '']])).forEach(function(pair) {
+          addKeyValueRow(name, pair[0], pair[1]);
+        });
+      } else {
+        (data.length ? data : (optional ? [] : [''])).forEach(function(v) { addStringRow(name, v); });
+      }
+    }
+
+    function addRow(name) {
+      const mode = TABLE_DEFS[name].mode;
+      if (mode === 'objects') addObjectRow(name, null);
+      else if (mode === 'keyvalue') addKeyValueRow(name, '', '');
+      else addStringRow(name, '');
+    }
+
+    // ---- Environments: one expandable card per environment, not a generic table ----
+    // Fixed, labeled fields rather than auto-detected — Name/Host are required (matches the
+    // old table's requiredFields); Grafana Link and Splunk Link are plain overrides; the rest 
+    // override the matching auth.* field for this environment (see the Environments info popup above).
+    const ENV_FIELDS = [
+      { key: 'name', label: 'Name', required: true },
+      { key: 'host', label: 'Host', required: true },
+      { key: 'grafana', label: 'Grafana Link', required: false },
+      { key: 'splunk', label: 'Splunk Link', required: false },
+      { key: 'secret', label: 'Secret Name', required: false },
+      { key: 'auth_base_url', label: 'Auth Base URL', required: false },
+      { key: 'login_url', label: 'Login URL', required: false },
+      { key: 'cookie_name', label: 'Cookie Name', required: false },
+    ];
+
+    function addEnvironmentCard(values) {
+      values = values || {};
+      const card = document.createElement('details');
+      card.className = 'env-card';
+      card.open = !values.name;
+      // No per-environment editor for `headers` yet (it's a nested map, unlike the flat
+      // ENV_FIELDS inputs below) — round-trip whatever was already there on save/export
+      // rather than silently dropping it.
+      card.dataset.headers = JSON.stringify(values.headers || {});
+
+      const summary = document.createElement('summary');
+      card.appendChild(summary);
+
+      const body = document.createElement('div');
+      body.className = 'env-card-body';
+      const inputs = {};
+      ENV_FIELDS.forEach(function(f) {
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = f.type || 'text';
+        input.dataset.field = f.key;
+        if (input.type === 'checkbox') {
+          label.style.display = 'flex';
+          label.style.alignItems = 'center';
+          input.checked = !!values[f.key];
+          input.style.width = 'auto';
+          input.style.display = 'inline-block';
+          input.style.marginRight = '.5rem';
+          label.appendChild(input);
+          label.appendChild(document.createTextNode(f.label));
+        } else {
+          label.textContent = f.label;
+          input.value = values[f.key] != null ? values[f.key] : '';
+          if (f.required) {
+            wireValidation(input);
+            const requiredLabel = document.createElement('span');
+            requiredLabel.classList.add('required');
+            requiredLabel.textContent = '*';
+            label.appendChild(requiredLabel);
+          }
+          label.appendChild(input);
+        }
+        body.appendChild(label);
+        inputs[f.key] = input;
+      });
+
+      function updateSummary() {
+        summary.textContent = (inputs.name.value || '(unnamed)') + ' — ' + (inputs.host.value || 'no host');
+      }
+      inputs.name.addEventListener('input', updateSummary);
+      inputs.host.addEventListener('input', updateSummary);
+      updateSummary();
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'remove-row-btn';
+      removeBtn.textContent = 'Remove Environment';
+      removeBtn.addEventListener('click', function() { card.remove(); });
+      body.appendChild(removeBtn);
+
+      card.appendChild(body);
+      document.getElementById('environments-cards').appendChild(card);
+    }
+
+    function initEnvironmentCards(data) {
+      document.getElementById('environments-cards').innerHTML = '';
+      (data.length ? data : [{}]).forEach(function(env) { addEnvironmentCard(env); });
+    }
+
+    function serializeEnvironments() {
+      return Array.from(document.querySelectorAll('#environments-cards .env-card')).map(function(card) {
+        const obj = {};
+        card.querySelectorAll('input[data-field]').forEach(function(inp) {
+          if (inp.type === 'checkbox') {
+            if (inp.checked) obj[inp.dataset.field] = true;
+          } else if (inp.value.trim() !== '') {
+            obj[inp.dataset.field] = inp.value.trim();
+          }
+        });
+        try {
+          const headers = JSON.parse(card.dataset.headers || '{}');
+          if (headers && Object.keys(headers).length) obj.headers = headers;
+        } catch (e) { /* dataset.headers only ever comes from our own JSON.stringify above */ }
+        return obj;
+      }).filter(function(obj) { return obj.name && obj.host; });
+    }
+
+    function serializeTable(name) {
+      const mode = TABLE_DEFS[name].mode;
+      const rows = Array.from(tbodyOf(name).querySelectorAll('tr'));
+      if (mode === 'objects') {
+        return rows.map(function(row) {
+          const obj = {};
+          Array.from(row.querySelectorAll('input:not(.row-select)')).forEach(function(inp) {
+            if (inp.value !== '') obj[inp.dataset.field] = inp.value;
+          });
+          return obj;
+        }).filter(function(obj) { return Object.keys(obj).length > 0; });
+      }
+      if (mode === 'keyvalue') {
+        const obj = {};
+        rows.forEach(function(row) {
+          const key = row.querySelector('.kv-key').value.trim();
+          if (key) obj[key] = row.querySelector('.kv-val').value;
+        });
+        return obj;
+      }
+      return rows.map(function(row) { return row.querySelector('input').value; }).filter(function(v) { return v !== ''; });
+    }
+
+    function deleteSelectedRows(name) {
+      tbodyOf(name).querySelectorAll('tr').forEach(function(row) {
+        const cb = row.querySelector('.row-select');
+        if (cb && cb.checked) row.remove();
+      });
+    }
+
+    async function deleteAllRows(name) {
+      if (!await confirmDialog('Delete all rows in this table? This cannot be undone.')) return;
+      tbodyOf(name).innerHTML = '';
+    }
+
+    // ---- Paste-to-import (JSON array, or CSV with a header row) — queries only ----
+    function parseCsv(text) {
+      const lines = text.split(/\r?\n/).filter(function(l) { return l.trim() !== ''; });
+      if (!lines.length) return [];
+      function parseLine(line) {
+        const cells = [];
+        let cur = '', inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (inQuotes) {
+            if (ch === '"') {
+              if (line[i + 1] === '"') { cur += '"'; i++; }
+              else inQuotes = false;
+            } else cur += ch;
+          } else if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ',') {
+            cells.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        cells.push(cur);
+        return cells;
+      }
+      const headers = parseLine(lines[0]).map(function(h) { return h.trim(); });
+      return lines.slice(1).map(function(line) {
+        const cells = parseLine(line);
+        const obj = {};
+        headers.forEach(function(h, i) {
+          if (cells[i] !== undefined && cells[i] !== '') obj[h] = cells[i];
+        });
+        return obj;
+      });
+    }
+
+    async function importQueries(raw) {
+      const deleteExisting = document.getElementById('delete-existing-queries-checkbox').checked;
+      const confirmMsg = deleteExisting
+        ? "Import queries? This will delete all queries currently in the table. To preserve queries, export them first."
+        : "Import queries? New queries will be appended to the existing table.";
+      if (!await confirmDialog(confirmMsg)) return 0;
+      let rows = null;
+      try {
+        const asJson = JSON.parse(raw);
+        if (Array.isArray(asJson)) {
+          rows = asJson.map(function(r) { return typeof r === 'string' ? { query: r } : r; });
+        }
+      } catch (e) { /* not JSON — fall through to CSV */ }
+      if (!rows) {
+        try { rows = parseCsv(raw); } catch (e) { rows = null; }
+      }
+      if (!rows || !rows.length) return 0;
+      if (deleteExisting) {
+        tbodyOf('queries').innerHTML = '';
+      }
+      // Fields not already in the table are added via addObjectField (rather than pushed
+      // directly into tableFields.queries) so it also backfills a blank cell for that field
+      // onto every row already in the table — keeping every query's field set in sync,
+      // whether it's a preserved row or a freshly imported one.
+      const newFields = [];
+      rows.forEach(function(r) {
+        Object.keys(r).forEach(function(k) {
+          if (tableFields.queries.indexOf(k) === -1 && newFields.indexOf(k) === -1) newFields.push(k);
+        });
+      });
+      newFields.forEach(function(k) { addObjectField('queries', k); });
+      rows.forEach(function(r) { addObjectRow('queries', r); });
+      return rows.length;
+    }
+
+    document.querySelectorAll('[data-add-row]').forEach(function(btn) {
+      btn.addEventListener('click', function() { addRow(btn.dataset.addRow); });
+    });
+    document.querySelectorAll('[data-add-field]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        const name = btn.dataset.addField;
+        const field = prompt('New field name:');
+        if (field) addObjectField(name, field.trim());
+      });
+    });
+    document.getElementById('add-environment-btn').addEventListener('click', function() {
+      addEnvironmentCard(null);
+    });
+    // Keep the Environment dropdown in sync with the Environments cards automatically —
+    // triggered by both structural changes (add/remove card, via MutationObserver)
+    // and live text edits (typing a new name, via the delegated 'input' listener below).
+    function updateEnvironmentDropdown() {
+      const envs = serializeEnvironments().filter(function(e) { return e.name; });
+      const select = document.getElementById('environment-select');
+      const previous = select.value;
+      select.innerHTML = '';
+      const blankOpt = document.createElement('option');
+      blankOpt.value = '';
+      blankOpt.textContent = '— none (use Host Override) —';
+      select.appendChild(blankOpt);
+      envs.forEach(function(e) {
+        const opt = document.createElement('option');
+        opt.value = e.name;
+        opt.textContent = e.name;
+        select.appendChild(opt);
+      });
+      select.value = envs.some(function(e) { return e.name === previous; }) ? previous : '';
+    }
+    document.getElementById('environments-cards').addEventListener('input', updateEnvironmentDropdown);
+    new MutationObserver(updateEnvironmentDropdown).observe(
+      document.getElementById('environments-cards'),
+      { childList: true, subtree: true }
+    );
+    document.getElementById('delete-selected-queries-btn').addEventListener('click', function() {
+      deleteSelectedRows('queries');
+    });
+    document.getElementById('delete-all-queries-btn').addEventListener('click', async function() {
+      await deleteAllRows('queries');
+    });
+    document.getElementById('import-queries-btn').addEventListener('click', async function() {
+      const input = document.getElementById('queries-import-input');
+      const status = document.getElementById('queries-import-status');
+      const raw = input.value.trim();
+      if (!raw) {
+        status.style.color = 'var(--danger)';
+        status.textContent = 'Nothing to import.';
+        return;
+      }
+      const count = await importQueries(raw);
+      if (count > 0) {
+        input.value = '';
+        status.style.color = 'var(--accent)';
+        status.textContent = 'Imported ' + count + ' queries.';
+      } else {
+        status.style.color = 'var(--danger)';
+        status.textContent = 'Could not parse as JSON or CSV.';
+      }
+    });
+
+    Object.keys(TABLE_DEFS).forEach(function(name) {
+      const emptyDefault = TABLE_DEFS[name].mode === 'keyvalue' ? {} : [];
+      let data = emptyDefault;
+      try { data = JSON.parse(document.getElementById(name + '-data').textContent) || emptyDefault; } catch (e) { data = emptyDefault; }
+      initTable(name, data);
+    });
+    (function initEnvironments() {
+      let data = [];
+      try { data = JSON.parse(document.getElementById('environments-data').textContent) || []; } catch (e) { data = []; }
+      initEnvironmentCards(data);
+    })();
+    updateRunButtonState();
+
+    const modeSelect = document.getElementById('mode-select');
+    const runBtn = document.getElementById('run-btn');
+
+    function updateModeUI() {
+      const mode = modeSelect.value;
+      document.querySelectorAll('.mode-fields').forEach(function(el) { el.classList.remove('active'); });
+      document.getElementById('fields-' + mode).classList.add('active');
+      runBtn.textContent = mode === 'stress' ? 'Run Stress Test →' : 'Run RPS Test →';
+      runBtn.className = mode === 'stress' ? 'mode-stress' : '';
+      // Burst mode only applies to Stress — hide it entirely in RPS mode (Looked up by id
+      // rather than the const below to avoid a temporal-dead-zone error on first call).
+      // Disabling (not just hiding) also keeps a disabled checkbox out of the form
+      // submission, so switching to RPS can't smuggle a stale one_shot=on through.
+      const burstCb = document.getElementById('one-shot-checkbox');
+      const burstLabel = burstCb.closest('label');
+      burstCb.disabled = mode !== 'stress';
+      if (burstLabel) burstLabel.style.display = mode === 'stress' ? '' : 'none';
+    }
+    modeSelect.addEventListener('change', updateModeUI);
+    updateModeUI();
+
+    // One-shot / burst mode ignores per-stage Duration: hide the Duration column (and show
+    // the note) whenever it's checked, and re-check Run validity since hidden duration
+    // fields must no longer block the run.
+    const oneShotCheckbox = document.getElementById('one-shot-checkbox');
+    function updateOneShotUI() {
+      document.getElementById('stress-table').classList.toggle('hide-duration', oneShotCheckbox.checked);
+      updateRunButtonState();
+    }
+    oneShotCheckbox.addEventListener('change', updateOneShotUI);
+    updateOneShotUI();
+
+    // A test needs an Environment or a Host Override — neither reflects as a DOM attribute
+    // when changed, so the class-attribute MutationObserver above won't catch these; recheck
+    // explicitly.
+    document.getElementById('environment-select').addEventListener('change', updateRunButtonState);
+    document.getElementById('host-override-input').addEventListener('input', updateRunButtonState);
+
+    const ipSpoofChecked = document.getElementById('ip-spoofing-checkbox');
+
+    function updateSpoofUI() {
+      const checked = ipSpoofChecked.checked;
+      const display = checked ? 'grid' : 'none';
+      document.querySelectorAll('.ip-spoof-grid').forEach(function(el) { el.style.display = display; });
+      // Toggling inline style.display isn't a class-attribute mutation, so the run-button
+      // observer won't pick this up on its own — recheck explicitly.
+      updateRunButtonState();
+    }
+    ipSpoofChecked.addEventListener('change', updateSpoofUI);
+    updateSpoofUI();
+
+    // IP spoofing range fields: bounded min/max, and each min must be <= its max.
+    const IP_RANGE_PAIRS = [
+      { min: 'ip_network_3_min', max: 'ip_network_3_max' },
+      { min: 'ip_host_min', max: 'ip_host_max' },
+    ];
+    const IP_BOUNDS = {
+      ip_network_1: { min: 0, max: 255 },
+      ip_network_2: { min: 0, max: 255 },
+      ip_network_3_min: { min: 0, max: 255 },
+      ip_network_3_max: { min: 0, max: 255 },
+      ip_host_min: { min: 1, max: 254 },
+      ip_host_max: { min: 1, max: 254 },
+    };
+    function ipInput(name) { return document.querySelector('input[name="' + name + '"]'); }
+    function validateIpSpoofing() {
+      Object.keys(IP_BOUNDS).forEach(function(name) {
+        const input = ipInput(name);
+        const bounds = IP_BOUNDS[name];
+        const val = Number(input.value);
+        const outOfBounds = input.value.trim() === '' || isNaN(val) || val < bounds.min || val > bounds.max;
+        input.classList.toggle('field-invalid', outOfBounds);
+      });
+      IP_RANGE_PAIRS.forEach(function(pair) {
+        const minInput = ipInput(pair.min);
+        const maxInput = ipInput(pair.max);
+        const minVal = Number(minInput.value);
+        const maxVal = Number(maxInput.value);
+        if (!isNaN(minVal) && !isNaN(maxVal) && minVal > maxVal) {
+          minInput.classList.add('field-invalid');
+          maxInput.classList.add('field-invalid');
+        }
+      });
+    }
+    Object.keys(IP_BOUNDS).forEach(function(name) {
+      ipInput(name).addEventListener('input', validateIpSpoofing);
+    });
+    validateIpSpoofing();
+
+    const failureThresholdInput = document.getElementById('failure-threshold-input');
+
+    function validateFailureThreshold() {
+      const val = Number(failureThresholdInput.value);
+      const invalid = failureThresholdInput.value.trim() === '' || isNaN(val) || val < 0 || val > 100;
+      failureThresholdInput.classList.toggle('field-invalid', invalid);
+    }
+    failureThresholdInput.addEventListener('input', validateFailureThreshold);
+    validateFailureThreshold();
+
+    [
+      document.getElementById('worker-pool-multiplier-input'),
+    ].forEach(wireStageValidation);
+
+    // Slack fields (Channel ID) only matter — and are only required — when a
+    // notification mode other than "disabled" is selected.
+    const slackModeSelect = document.getElementById('slack-mode-select');
+    const slackOnStartCheckbox = document.getElementById('slack-send-on-start');
+    const slackChannelIdInput = document.getElementById('slack-channel-id-input');
+
+    function updateSlackUI() {
+      const enabled = slackModeSelect.value !== 'disabled' || slackOnStartCheckbox.checked;
+      document.getElementById('slack-fields').style.display = enabled ? 'grid' : 'none';
+      markFieldValidity(slackChannelIdInput);
+      markSelectValidity(slackModeSelect);
+      // Toggling inline style.display isn't a class-attribute mutation, so the run-button
+      // observer won't pick this up on its own — recheck explicitly.
+      updateRunButtonState();
+    }
+    wireValidation(slackChannelIdInput);
+    slackModeSelect.addEventListener('change', updateSlackUI);
+    slackOnStartCheckbox.addEventListener('change', updateSlackUI);
+    updateSlackUI();
+
+    const authMethodSelect = document.getElementById('auth-method-select');
+
+    function updateAuthUI() {
+      document.getElementById('auth-fields').style.display = authMethodSelect.value === 'none' ? 'none' : 'grid';
+      markSelectValidity(authMethodSelect);
+      updateRunButtonState();
+    }
+    authMethodSelect.addEventListener('change', updateAuthUI);
+    updateAuthUI();
+
+    const abortCheckbox = document.getElementById('abort-on-low-success-checkbox');
+    const failThresholdInput = document.getElementById('abort-fail-threshold-input');
+
+    // Guardrail fail threshold is a percentage.
+    function validateAbortFailThreshold() {
+      const val = Number(failThresholdInput.value);
+      const invalid = failThresholdInput.value.trim() === '' || isNaN(val) || val < 0 || val > 100;
+      failThresholdInput.classList.toggle('field-invalid', invalid);
+    }
+
+    function updateAbortUI() {
+      document.getElementById('abort-fail-threshold-field').style.display = abortCheckbox.checked ? 'block' : 'none';
+      document.getElementById('abort-warning').style.display = abortCheckbox.checked ? 'block' : 'none';
+      validateAbortFailThreshold();
+      updateRunButtonState();
+    }
+    failThresholdInput.addEventListener('input', validateAbortFailThreshold);
+
+    abortCheckbox.addEventListener('change', updateAbortUI);
+    updateAbortUI();
+
+    // Must be > 0 (exclusive minimum), like the worker-pool sizing fields.
+    const maxTotalUsersInput = document.getElementById('guardrails-max-total-users-input');
+    const maxDurationInput = document.getElementById('guardrails-max-duration-input');
+    [maxTotalUsersInput, maxDurationInput].forEach(wireStageValidation);
+
+    const warnCheckbox = document.getElementById('warn-checkbox');
+    const warnUserThresholdInput = document.getElementById('warn-user-threshold-input');
+    const warnDurationThresholdInput = document.getElementById('warn-duration-threshold-input');
+
+    function updateWarnUI() {
+      document.getElementById('guardrails-warn-fields').style.display = warnCheckbox.checked ? 'block' : 'none';
+      markStageFieldValidity(warnUserThresholdInput);
+      markStageFieldValidity(warnDurationThresholdInput);
+      updateRunButtonState();
+    }
+    wireStageValidation(warnUserThresholdInput);
+    wireStageValidation(warnDurationThresholdInput);
+
+    warnCheckbox.addEventListener('change', updateWarnUI);
+    updateWarnUI();
+
+    function confirmRunTestDialog(message) {
+      return confirmDialog(message || 'Are you sure you want to run this test?');
+    }
+
+    // Suppress the save-on-navigate beacon (below) when navigation is caused by one of our
+    // own form submits — Run Test already saves explicitly, and Reset explicitly wants to
+    // discard the in-memory edits rather than have them beacon back over the fresh defaults.
+    let suppressAutoSave = false;
+
+    function submitRunTest(confirmed) {
+      const formData = buildSaveFormData();
+      if (confirmed) formData.set('confirmed', '1');
+      runBtn.disabled = true;
+      return fetch('/api/configure', { method: 'POST', body: formData })
+        .then(function(response) {
+          if (response.status === 428) {
+            return response.json().then(function(data) {
+              return confirmRunTestDialog(data.message).then(function(ok) {
+                return ok ? submitRunTest(true) : null;
+              });
+            });
+          }
+
+          if (response.status === 400 || response.status == 412) {
+            return response.text().then(function(text) { return alertDialog(text); });
+          }
+          if (response.redirected) {
+            // Real success — /api/configure redirected to /stats.
+            suppressAutoSave = true;
+            window.location.href = response.url;
+            return null;
+          }
+
+          return response.text().then(function(html) {
+            suppressAutoSave = true;
+            document.open();
+            document.write(html);
+            document.close();
+          });
+        })
+        .catch(function(err) {
+          window.alert('Failed to start test: ' + err.message);
+        })
+        .finally(function() {
+          updateRunButtonState();
+        });
+    }
+
+    document.querySelector('form[action="/api/configure"]').addEventListener('submit', function(e) {
+      e.preventDefault();
+      submitRunTest(false);
+    });
+
+    document.getElementById('reset-defaults-form').addEventListener('submit', function(e) {
+      // A submit handler can't "pause" natively for an async confirm, so always prevent the
+      // default submission first, then re-submit programmatically if the user confirms.
+      e.preventDefault();
+      const form = e.target;
+      confirmDialog("Reset all fields to the config file's default values? This discards any changes made on this page.").then(function(ok) {
+        if (!ok) return;
+        suppressAutoSave = true;
+        form.submit();
+      });
+    });
+
+    // ---- Save all fields on navigation, so edits aren't lost just by clicking a nav link
+    // instead of Run Test. sendBeacon fires reliably during unload, unlike a normal fetch. ----
+    function buildSaveFormData(includeQueries) {
+      const data = new FormData(document.querySelector('form[action="/api/configure"]'));
+      if (includeQueries !== false) data.set('queries', JSON.stringify(serializeTable('queries')));
+      data.set('environments', JSON.stringify(serializeEnvironments()));
+      data.set('endpoints', JSON.stringify(serializeTable('endpoints')));
+      data.set('headers', JSON.stringify(serializeTable('headers')));
+      data.set('rate_limit_phrases', JSON.stringify(serializeTable('rate_limit_phrases')));
+      data.set('rps_stages', JSON.stringify(serializeStages('rps')));
+      data.set('stress_stages', JSON.stringify(serializeStages('stress')));
+      return data;
+    }
+    function saveFieldsOnLeave() {
+      if (suppressAutoSave) return;
+      // Queries can't be reliably included: sendBeacon has a 64 KiB limit on Chrome,
+      // so if there are many queries, it may silently break state saving
+      navigator.sendBeacon('/api/save-fields', buildSaveFormData(false));
+    }
+    // 'pagehide' fires on every way of leaving the page (link clicks, tab close, refresh)
+    // without disabling the back/forward cache the way 'beforeunload' would.
+    window.addEventListener('pagehide', saveFieldsOnLeave);
+
+    document.addEventListener('click', function(e) {
+      const link = e.target.closest('a[href]');
+      if (!link || link.target === '_blank') return;
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // let opens-in-new-tab clicks through untouched
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin) return; // don't intercept links off this app
+      e.preventDefault();
+      suppressAutoSave = true;
+      const dest = link.href;
+      // No `keepalive` here — that flag caps the request body at 64 KiB (same limit as
+      // sendBeacon below), and the queries table alone can be well over that for a large
+      // agent's query set.
+      fetch('/api/save-fields', { method: 'POST', body: buildSaveFormData() })
+        .catch(function() {})
+        .finally(function() { window.location.href = dest; });
+    });
+
+    // ---- Export: Configuration -> YAML (load_profile.yml shape), Queries -> JSON ----
+    function yamlScalar(v) {
+      if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+      const s = String(v);
+      const needsQuoting = s === '' || /^\s|\s$$/.test(s) || /^[-?:,\[\]{}#&*!|>'"%@`]/.test(s) ||
+        /: |:$$/.test(s) || /^(true|false|null|~|[-+]?\d+(\.\d+)?)$$/i.test(s);
+      return needsQuoting ? '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : s;
+    }
+
+    function toYaml(node, indent) {
+      indent = indent || 0;
+      const pad = '  '.repeat(indent);
+      let out = '';
+      if (Array.isArray(node)) {
+        if (!node.length) return pad + '[]\n';
+        node.forEach(function(item) {
+          if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+            Object.keys(item).forEach(function(k, i) {
+              const v = item[k];
+              const prefix = pad + (i === 0 ? '- ' : '  ');
+              if (v !== null && typeof v === 'object') {
+                out += prefix + k + ':\n' + toYaml(v, indent + 2);
+              } else {
+                out += prefix + k + ': ' + yamlScalar(v) + '\n';
+              }
+            });
+          } else {
+            out += pad + '- ' + yamlScalar(item) + '\n';
+          }
+        });
+      } else {
+        Object.keys(node).forEach(function(k) {
+          const v = node[k];
+          if (Array.isArray(v)) {
+            out += v.length ? (pad + k + ':\n' + toYaml(v, indent + 1)) : (pad + k + ': []\n');
+          } else if (v !== null && typeof v === 'object' && Object.keys(v).length) {
+            out += pad + k + ':\n' + toYaml(v, indent + 1);
+          } else {
+            out += pad + k + ': ' + yamlScalar(v) + '\n';
+          }
+        });
+      }
+      return out;
+    }
+
+    // ---- Import: inverse of toYaml above. Only needs to understand the shapes toYaml
+    // actually produces (maps, lists of flat maps, lists of scalars, quoted scalars) — not
+    // general YAML. ----
+    function parseYaml(text) {
+      const lines = [];
+      text.split(/\r?\n/).forEach(function(line) {
+        const stripped = line.replace(/\s+$$/, '');
+        if (stripped.trim() === '' || /^\s*#/.test(stripped)) return;
+        lines.push({ indent: stripped.length - stripped.trimStart().length, text: stripped.trim() });
+      });
+
+      function unquote(s) {
+        if (s.length < 2 || s[0] !== '"' || s[s.length - 1] !== '"') return s;
+        const inner = s.slice(1, -1);
+        let out = '';
+        for (let i = 0; i < inner.length; i++) {
+          if (inner[i] === '\\' && i + 1 < inner.length) { out += inner[i + 1]; i++; }
+          else out += inner[i];
+        }
+        return out;
+      }
+
+      function parseScalar(raw) {
+        raw = raw.trim();
+        if (raw === '[]') return [];
+        if (raw[0] === '"') return unquote(raw);
+        if (raw === 'true') return true;
+        if (raw === 'false') return false;
+        if (raw === 'null' || raw === '~' || raw === '') return null;
+        if (/^-?\d+$$/.test(raw)) return parseInt(raw, 10);
+        if (/^-?\d+\.\d+$$/.test(raw)) return parseFloat(raw);
+        return raw;
+      }
+
+      // "key: value" -> [key, value]; "key:" (nested block follows) -> [key, null]
+      function splitKeyValue(text) {
+        const idx = text.indexOf(': ');
+        if (idx === -1) return text.endsWith(':') ? [text.slice(0, -1), null] : [text, null];
+        return [text.slice(0, idx), text.slice(idx + 2)];
+      }
+
+      let pos = 0;
+      function parseBlock(indent) {
+        if (pos >= lines.length || lines[pos].indent !== indent) return {};
+        return lines[pos].text.charAt(0) === '-' ? parseList(indent) : parseMap(indent);
+      }
+
+      function parseMap(indent) {
+        const obj = {};
+        while (pos < lines.length && lines[pos].indent === indent && lines[pos].text.charAt(0) !== '-') {
+          const parts = splitKeyValue(lines[pos].text);
+          const key = parts[0], rawVal = parts[1];
+          if (rawVal === null) {
+            pos++;
+            const childIndent = pos < lines.length ? lines[pos].indent : -1;
+            obj[key] = childIndent > indent ? parseBlock(childIndent) : {};
+          } else {
+            obj[key] = parseScalar(rawVal);
+            pos++;
+          }
+        }
+        return obj;
+      }
+
+      function parseList(indent) {
+        const arr = [];
+        const itemIndent = indent + 2;
+        while (pos < lines.length && lines[pos].indent === indent && lines[pos].text.charAt(0) === '-') {
+          const content = lines[pos].text.slice(1).trim();
+          if (content.indexOf(': ') !== -1 || content.endsWith(':')) {
+            const parts = splitKeyValue(content);
+            const item = {};
+            item[parts[0]] = parts[1] === null ? null : parseScalar(parts[1]);
+            pos++;
+            while (pos < lines.length && lines[pos].indent === itemIndent && lines[pos].text.charAt(0) !== '-') {
+              const p = splitKeyValue(lines[pos].text);
+              item[p[0]] = p[1] === null ? null : parseScalar(p[1]);
+              pos++;
+            }
+            arr.push(item);
+          } else {
+            arr.push(parseScalar(content));
+            pos++;
+          }
+        }
+        return arr;
+      }
+
+      return parseMap(0);
+    }
+
+    function setSelectIfValid(select, value) {
+      if (value != null && Array.from(select.options).some(function(o) { return o.value === value; })) {
+        select.value = value;
+      }
+    }
+
+    // Inverse of buildExportConfig — writes a parsed YAML config back onto the form fields.
+    function applyImportedConfig(config) {
+      config = config || {};
+
+      setSelectIfValid(modeSelect, config.test_mode);
+      document.getElementById('one-shot-checkbox').checked = !!config.one_shot;
+
+      document.getElementById('rps-table-body').innerHTML = '';
+      (config.rps_stages || []).forEach(function(s) {
+        addStageRow('rps', [s.target_rps, s.ramp_seconds, s.hold_seconds]);
+      });
+      document.getElementById('stress-table-body').innerHTML = '';
+      (config.stress_stages || []).forEach(function(s) {
+        addStageRow('stress', [s.duration, s.users, s.spawn_rate]);
+      });
+
+      initTable('endpoints', config.endpoints || {});
+      initTable('headers', config.headers || {});
+      initTable('rate_limit_phrases', config.rate_limit_phrases || []);
+      initEnvironmentCards(config.environments || []);
+      document.getElementById('retrieval-k-input').value = config.retrieval_k != null ? config.retrieval_k : '';
+      document.getElementById('min-results-input').value = config.min_results != null ? config.min_results : '';
+
+      const auth = config.auth || {};
+      setSelectIfValid(authMethodSelect, auth.method);
+      document.getElementById('auth-secret-name-input').value = auth.secret_name || '';
+      document.getElementById('auth-base-url-input').value = auth.auth_base_url || '';
+      document.getElementById('auth-login-url-input').value = auth.login_url || '';
+      document.getElementById('auth-cookie-name-input').value = auth.cookie_name || '';
+      document.getElementById('auth-use-static-cookie-checkbox').checked = !!auth.use_static_cookie;
+
+      const workerPool = config.worker_pool || {};
+      const poolMultiplierInput = document.getElementById('worker-pool-multiplier-input');
+      poolMultiplierInput.value = workerPool.pool_multiplier != null ? workerPool.pool_multiplier : '';
+
+      const guardrails = config.guardrails || {};
+      document.getElementById('abort-on-low-success-checkbox').checked = !!guardrails.abort_on_low_success;
+      failThresholdInput.value = guardrails.fail_threshold != null ? guardrails.fail_threshold : '';
+      maxTotalUsersInput.value = guardrails.max_total_users != null ? guardrails.max_total_users : '';
+      maxDurationInput.value = guardrails.max_duration != null ? guardrails.max_duration : '';
+      const warnings = guardrails.warnings || {};
+      document.getElementById('warn-checkbox').checked = !!warnings.warn;
+      warnUserThresholdInput.value = warnings.user_threshold != null ? warnings.user_threshold : '';
+      warnDurationThresholdInput.value = warnings.duration_threshold != null ? warnings.duration_threshold : '';
+
+      const ipSpoofing = config.ip_spoofing || {};
+      const ipAddress = ipSpoofing.address || {};
+      document.getElementById('ip-spoofing-checkbox').checked = !!ipSpoofing.spoof;
+      ['network_1', 'network_2', 'network_3_min', 'network_3_max', 'host_min', 'host_max'].forEach(function(field) {
+        if (ipAddress[field] != null) ipInput('ip_' + field).value = ipAddress[field];
+      });
+
+      const reporting = config.reporting || {};
+      document.querySelector('input[name="s3_prefix"]').value = reporting.prefix || '';
+      document.getElementById('generate-reports-checkbox').checked = !!reporting.generate_reports;
+      document.getElementById('failure-threshold-input').value = reporting.failure_threshold != null ? reporting.failure_threshold : '';
+      const slack = reporting.slack || {};
+      setSelectIfValid(slackModeSelect, slack.mode);
+      document.getElementById('slack-send-on-start').checked = !!reporting.slack_send_on_start;
+      document.getElementById('slack-channel-id-input').value = slack.channel_id || '';
+
+      // Re-run the UI's own update/validation passes rather than duplicating their logic —
+      // covers visibility toggles (mode fields, auth fields, slack fields, IP grid) and
+      // field-invalid highlighting for the inputs we just overwrote directly.
+      updateModeUI();
+      updateOneShotUI();
+      updateAuthUI();
+      updateSpoofUI();
+      validateIpSpoofing();
+      updateSlackUI();
+      validateFailureThreshold();
+      markStageFieldValidity(poolMultiplierInput);
+      updateAbortUI();
+      markStageFieldValidity(maxTotalUsersInput);
+      markStageFieldValidity(maxDurationInput);
+      updateWarnUI();
+      updateEnvironmentDropdown();
+      updateRunButtonState();
+    }
+
+    function buildExportConfig() {
+      const rpsStages = serializeStages('rps').map(function(s) {
+        return { target_rps: s[0], ramp_seconds: s[1], hold_seconds: s[2] };
+      });
+      return {
+        endpoints: serializeTable('endpoints'),
+        headers: serializeTable('headers'),
+        retrieval_k: Number(document.getElementById('retrieval-k-input').value),
+        min_results: Number(document.getElementById('min-results-input').value),
+        environments: serializeEnvironments(),
+        auth: {
+          method: document.getElementById('auth-method-select').value,
+          secret_name: document.getElementById('auth-secret-name-input').value,
+          auth_base_url: document.getElementById('auth-base-url-input').value,
+          login_url: document.getElementById('auth-login-url-input').value,
+          cookie_name: document.getElementById('auth-cookie-name-input').value,
+          use_static_cookie: document.getElementById('auth-use-static-cookie-checkbox').checked,
+        },
+        test_mode: document.getElementById('mode-select').value,
+        one_shot: document.getElementById('one-shot-checkbox').checked,
+        rps_stages: rpsStages,
+        stress_stages: serializeStages('stress'),
+        worker_pool: {
+          pool_multiplier: Number(document.getElementById('worker-pool-multiplier-input').value),
+        },
+        guardrails: {
+          abort_on_low_success: document.getElementById('abort-on-low-success-checkbox').checked,
+          fail_threshold: Number(document.getElementById('abort-fail-threshold-input').value),
+          max_duration: Number(document.getElementById('guardrails-max-duration-input').value),
+          max_total_users: Number(document.getElementById('guardrails-max-total-users-input').value),
+          warnings: {
+            warn: document.getElementById('warn-checkbox').checked,
+            duration_threshold: Number(document.getElementById('warn-duration-threshold-input').value),
+            user_threshold: Number(document.getElementById('warn-user-threshold-input').value),
+          },
+        },
+        ip_spoofing: {
+          spoof: document.querySelector('input[name="ip_spoof_enabled"]').checked,
+          address: {
+            network_1: Number(document.querySelector('input[name="ip_network_1"]').value),
+            network_2: Number(document.querySelector('input[name="ip_network_2"]').value),
+            network_3_min: Number(document.querySelector('input[name="ip_network_3_min"]').value),
+            network_3_max: Number(document.querySelector('input[name="ip_network_3_max"]').value),
+            host_min: Number(document.querySelector('input[name="ip_host_min"]').value),
+            host_max: Number(document.querySelector('input[name="ip_host_max"]').value),
+          },
+        },
+        rate_limit_phrases: serializeTable('rate_limit_phrases'),
+        reporting: {
+          prefix: document.querySelector('input[name="s3_prefix"]').value,
+          generate_reports: document.getElementById('generate-reports-checkbox').checked,
+          failure_threshold: Number(document.getElementById('failure-threshold-input').value),
+          slack: {
+            send_on_start: document.getElementById('slack-send-on-start').checked,
+            mode: document.getElementById('slack-mode-select').value,
+            channel_id: document.getElementById('slack-channel-id-input').value,
+          },
+        },
+      };
+    }
+
+    function showExport(text) {
+      const output = document.getElementById('export-output');
+      output.style.display = 'block';
+      output.value = text;
+      output.focus();
+      output.select();
+      const status = document.getElementById('export-status');
+      navigator.clipboard.writeText(text).then(function() {
+        status.style.color = 'var(--accent)';
+        status.textContent = 'Copied to clipboard — also selected for manual copy.';
+      }).catch(function() {
+        status.style.color = 'var(--text-dim)';
+        status.textContent = 'Selected — copy with Ctrl/Cmd+C.';
+      });
+    }
+
+    document.getElementById('export-config-btn').addEventListener('click', function() {
+      showExport(toYaml(buildExportConfig()));
+    });
+    document.getElementById('export-queries-btn').addEventListener('click', function() {
+      showExport(JSON.stringify(serializeTable('queries'), null, 2));
+    });
+
+    async function importConfig(raw) {
+      if (!await confirmDialog("Import config? This will replace all current config values on this page.")) return false;
+      let config;
+      try {
+        config = parseYaml(raw);
+      } catch (e) {
+        return false;
+      }
+      if (!config || typeof config !== 'object' || Array.isArray(config) || !Object.keys(config).length) return false;
+
+      applyImportedConfig(config);
+
+      try {
+        await fetch('/api/save-fields', { method: 'POST', body: buildSaveFormData() });
+      } catch (e) { /* fields are already applied on the page; a retry happens on next nav/run */ }
+
+      return true;
+    }
+
+    document.getElementById('import-config-btn').addEventListener('click', async function() {
+      const input = document.getElementById('import-input');
+      const status = document.getElementById('config-import-status');
+      const raw = input.value.trim();
+      if (!raw) {
+        status.style.color = 'var(--danger)';
+        status.textContent = 'Nothing to import.';
+        return;
+      }
+      const ok = await importConfig(raw);
+      if (ok) {
+        status.style.color = 'var(--accent)';
+        status.textContent = 'Configuration imported and saved.';
+      } else {
+        status.style.color = 'var(--danger)';
+        status.textContent = 'Could not parse YAML.';
+      }
+    });
+  </script>
+</body>
+</html>

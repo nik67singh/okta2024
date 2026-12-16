@@ -1,0 +1,81 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: litellm
+resources:
+  - namespace.yaml
+  - network-policies.yaml
+  - service-account.yaml
+  - external-secret.yaml
+  - external-secret-internal-ca-bundle.yaml
+  - deployment.yaml
+  - service.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - migration-job.yaml
+  - virtualservice.yaml
+  - destinationrule.yaml
+  - peer-authentication.yaml
+
+configMapGenerator:
+  - name: litellm-config
+    files:
+      - config.yaml
+    options:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: config
+      annotations:
+        argocd.argoproj.io/sync-wave: '-1'
+  # Directory mount at /app/patches (no subPath) so the entrypoint can import
+  # sibling patch_* modules. README.md is docs, not a patch — omit it.
+  - name: litellm-patches
+    files:
+      - patches/litellm_entrypoint.py
+      - patches/_patchlib.py
+      - patches/patch_ssl_trust.py
+      - patches/patch_url_allowlist.py
+      - patches/patch_kb_resource_names.py
+      - patches/patch_jwt_team_sync.py
+      - patches/patch_jwt_email_fallback.py
+      - patches/patch_mcp_oauth_discovery.py
+      - patches/patch_mcp_oauth_limits.py
+      - patches/oauth_rate_limit.py
+      - patches/patch_mcp_identity.py
+      - patches/patch_mcp_routing.py
+      - patches/patch_mcp_cold_routing.py
+      - patches/patch_mcp_stream_drain.py
+      - patches/mcp_asgi_bridge.py
+      - patches/patch_router_config.py
+      - patches/patch_gunicorn_drain.py
+      - patches/patch_claude_observability.py
+      - patches/patch_claude_transport.py
+      - patches/inference_stream.py
+      - patches/user_attribution.py
+    options:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: patches
+      annotations:
+        argocd.argoproj.io/sync-wave: '-1'
+  - name: litellm-mcp-guardrail
+    files:
+      - mcp_guardrail.py
+    options:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: guardrail
+      annotations:
+        argocd.argoproj.io/sync-wave: '-1'
+  - name: litellm-websearch-hook
+    files:
+      - websearch_hook.py
+    options:
+      labels:
+        owner: tdi-architecture
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: websearch-hook
+      annotations:
+        argocd.argoproj.io/sync-wave: '-1'

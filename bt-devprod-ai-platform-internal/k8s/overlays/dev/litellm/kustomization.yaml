@@ -1,0 +1,67 @@
+# Dev LiteLLM overlay (DPE-642). No UAT.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../../base/litellm
+
+labels:
+  - pairs:
+      environment: dev
+    includeSelectors: false
+    includeTemplates: true
+
+images:
+  - name: REPLACE_ECR_REGISTRY/litellm
+    newName: 814562774165.dkr.ecr.us-west-2.amazonaws.com/litellm
+    newTag: 1.105.0-enterprise
+    digest: sha256:6f9c3b7a8754ba36d779b35b90ce880667af9e938c6aa4b2d4c6145d9075a81c
+  - name: REPLACE_ECR_REGISTRY/pgbouncer
+    newName: 814562774165.dkr.ecr.us-west-2.amazonaws.com/pgbouncer
+    newTag: v1.25.2-p0
+
+# SM paths: ai-platform-internal/{dev,prod}/litellm/*. Source is the
+# Namespace annotation so no build-only ConfigMap has to be deleted.
+replacements:
+  - source:
+      kind: Namespace
+      name: litellm
+      fieldPath: metadata.annotations.litellm-env
+    targets:
+      - select:
+          kind: ExternalSecret
+        fieldPaths:
+          - spec.data.*.remoteRef.key
+        options:
+          delimiter: "/"
+          index: 1
+
+patches:
+  - path: patches/scale.yaml
+  - path: patches/deployment-env.yaml
+  # Rehearsal nodes must drain. Base/prod sets do-not-disrupt=true (boolean
+  # still accepted). "false" is parsed as a duration on this cluster and is
+  # ignored; omit the annotation instead.
+  - target:
+      kind: Deployment
+      name: litellm
+    patch: |-
+      - op: remove
+        path: /spec/template/metadata/annotations/karpenter.sh~1do-not-disrupt
+  - target:
+      kind: Namespace
+      name: litellm
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/litellm-env
+        value: dev
+  - target:
+      kind: VirtualService
+      name: litellm
+    patch: |-
+      - op: replace
+        path: /spec/hosts
+        value: [llm.dev.atko.ai]
+      - op: replace
+        path: /spec/http/0/headers/request/set/X-Forwarded-Host
+        value: llm.dev.atko.ai

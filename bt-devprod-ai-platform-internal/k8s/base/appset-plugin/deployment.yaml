@@ -1,0 +1,220 @@
+---
+# =============================================================================
+# Deployment: appset-plugin
+# =============================================================================
+# FastAPI service that ArgoCD ApplicationSet controllers call as a Plugin
+# generator. Reads products.yaml + each product's cicd/ci.yaml, returns
+# one row per service. See appset-plugin/README.md for full context.
+#
+# 3 replicas + soft anti-affinity + PDB (minAvailable=2): plugin is
+# critical infra — single-replica failure stalls AppSet generation across
+# every product. AppSet controller tolerates brief unavailability (reuses
+# last good response per generation cycle), so 2/3 is the right balance
+# between safety and operational flexibility (node drain, Karpenter
+# consolidation).
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: appset-plugin
+  namespace: appset-plugin
+  labels:
+    app: appset-plugin
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: appset-plugin
+  template:
+    metadata:
+      labels:
+        app: appset-plugin
+        owner: tdi-devprod
+        environment: tooling
+      annotations:
+        # Scrape /metrics if added in a future plugin version. No /metrics
+        # today — annotation is harmless; remove if Alloy starts logging
+        # 404s for missing endpoints.
+        k8s.grafana.com/scrape: "false"
+    spec:
+      serviceAccountName: appset-plugin
+      affinity:
+        podAntiAffinity:
+          # Soft preference — single-AZ tooling cluster or capacity-
+          # constrained nodepools shouldn't fail to schedule replicas.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: appset-plugin
+                topologyKey: kubernetes.io/hostname
+            - weight: 50
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: appset-plugin
+                topologyKey: topology.kubernetes.io/zone
+      # Tooling cluster's `platform` Karpenter NodePool taint.
+      tolerations:
+        - key: platform
+          operator: Exists
+          effect: NoSchedule
+      nodeSelector:
+        workload-type: platform
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: plugin
+          # Rolling `:latest` tag, same as external's appset-plugin pattern.
+          # `make build-appset-plugin` pushes :<sha> + :latest; this Deployment
+          # tracks :latest and `make restart-appset-plugin` rolls pods to pull
+          # fresh. Image Updater takes over once the main argocd exists and
+          # the chart-level Image Updater config is wired (BTDSO-164064
+          # follow-up).
+          image: REPLACE_ECR_REGISTRY/appset-plugin:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+              name: http
+          env:
+            # ---------- Auth ----------
+            # Keys match SRE's SM entry shape:
+            # `ai-platform-internal-tooling/argocd/github-app` uses
+            # capital-ID convention: `appID` / `clientID` / `installationID`
+            # / `privateKey`.
+            - name: GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef:
+                  name: appset-plugin
+                  key: appID
+            - name: GITHUB_APP_INSTALLATION_ID
+              valueFrom:
+                secretKeyRef:
+                  name: appset-plugin
+                  key: installationID
+            - name: GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: appset-plugin
+                  key: privateKey
+            - name: PLUGIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: appset-plugin
+                  key: plugin_token
+
+            - name: GITHUB_TOKEN_REPOS
+              value: ""
+            - name: GITHUB_TOKEN_PERMISSIONS
+              value: '{"contents":"read"}'
+
+            # ---------- Platform registry (THIS repo) ----------
+            - name: PLATFORM_REPO
+              value: atko-bt/bt-devprod-ai-platform-internal
+            - name: PRODUCTS_YAML_PATH
+              value: products.yaml
+            - name: VERSIONS_YAML_PATH
+              value: versions.yaml
+            - name: PLATFORM_BRANCH
+              value: main
+            - name: PLATFORM_FALLBACK_BRANCH
+              value: feature/okta-one-bootstrap
+            - name: PRODUCTS_CACHE_TTL_SECONDS
+              value: "300"
+
+            # ---------- ECR bootstrap fallback ----------
+            # Do NOT flip to true yet. The PIA half of the grant IS delivered
+            # (role ai-platform-internal-appset-plugin-tooling + association
+            # a-fbzsqem9fkvf3c7np, BTI-1790) — what is still missing is the
+            # WORKLOAD-ACCOUNT ECR REPOSITORY POLICIES granting that role
+            # ecr:DescribeImages. Cross-account ECR needs the resource policy as
+            # well as the identity policy, so enabling this today returns
+            # AccessDenied on describe_images and the plugin falls back to an
+            # empty bootstrapImageTag exactly as it does now — except the
+            # resulting `image.tag must be set` render failure then looks like a
+            # plugin bug instead of an IAM gap.
+            # Tracking + the exact policy statement:
+            #   docs/sre-asks/appset-plugin-ecr-bootstrap-pia.md (item 3)
+            # Until it lands, brand-new Applications need a bootstrap pin in
+            # versions.yaml (see okta-one-agent-queue-dev there).
+            - name: ECR_BOOTSTRAP_ENABLED
+              value: "false"
+            - name: AWS_REGION
+              value: us-west-2
+            - name: WORKLOAD_NONPROD_ACCOUNT_ID
+              value: "814562774165"
+            - name: WORKLOAD_PROD_ACCOUNT_ID
+              value: "334360387253"
+            - name: ECR_BOOTSTRAP_CACHE_TTL_SECONDS
+              value: "300"
+
+            # ---------- Per-product cicd/ci.yaml fetch ----------
+            # Default branch the plugin reads ci.yaml from when neither the
+            # AppSet's `input.parameters.ciRef` nor the product's
+            # `primaryBranch:` entry in products.yaml specifies one. Every
+            # onboarded product ships from `main`; this env var is the
+            # platform-wide fallback. A products.yaml `primaryBranch:`
+            # override (rare) beats this default in env mode.
+            - name: PRIMARY_BRANCH
+              value: main
+            - name: FILE_PATH
+              value: cicd/ci.yaml
+            - name: CACHE_TTL_SECONDS
+              value: "60"
+
+            # ---------- Legacy single-product mode (unused on internal) ----
+            # `REPO` is the legacy fallback when input.parameters.product
+            # is absent. Internal AppSets always pass `product: <slug>`,
+            # so this code path is never exercised. Keep the env var
+            # populated to satisfy main.py's startup check, but the value
+            # is intentionally pointed at a placeholder.
+            - name: REPO
+              value: atko-bt/bt-devprod-ai-platform-internal
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 256Mi
+            limits:
+              cpu: 200m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+          # Per-product ciRef state — each ConfigMap key becomes a file at
+          # /etc/ci-refs/<env>:<slug> with the deployed git ref as content.
+          # Plugin reads on demand (no Kubernetes API client needed) and
+          # falls back to the product's primaryBranch when a key is absent.
+          # kubelet refreshes the volume on CM data change with up to ~60s
+          # propagation lag — acceptable for this use case (deploys aren't
+          # sub-minute time-sensitive).
+          volumeMounts:
+            - name: ci-refs
+              mountPath: /etc/ci-refs
+              readOnly: true
+      volumes:
+        - name: ci-refs
+          configMap:
+            name: products-ci-refs
+            optional: true       # plugin still works if CM is missing (falls back to primaryBranch)
+      automountServiceAccountToken: true

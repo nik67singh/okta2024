@@ -1,0 +1,600 @@
+---
+# =============================================================================
+# ClusterWorkflowTemplate: workflow-shared-utilities
+# =============================================================================
+# Common building blocks reused by the per-product pipeline templates:
+#   - generate-github-token : GitHub App → installation access token
+#   - github-set-status     : write commit status (pending/success/failure)
+#   - detect-environment    : map git ref → env name (dev|uat|prod) +
+#                              env-specific role/registry outputs
+#   - validate-tag-on-main  : enforce tag deployability — UAT (-rc) tags must
+#                              equal origin/main tip, or sit on a release/* or
+#                              hotfix/* branch and NOT on main; prod tags must
+#                              be on main's history or a hotfix/* or release/*
+#                              branch
+#
+# Cluster-scoped so per-product Sensors in `argo-events` can dispatch
+# Workflows that templateRef these utilities from any namespace.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterWorkflowTemplate
+metadata:
+  name: workflow-shared-utilities
+  labels:
+    owner: tdi-devprod
+    app.kubernetes.io/part-of: ai-platform-internal
+spec:
+  templates:
+    # =========================================================================
+    # Generate a GitHub App installation access token (short-lived, ~1h).
+    # Output: $github-token (parameter, length-bounded; downstream steps pass
+    # via inputs rather than reading the file directly).
+    - name: generate-github-token
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          # Comma-separated repos to scope to. Bare (`okta-one`) or owner-
+          # qualified (`atko-bt/okta-one`) both work — the owner is stripped.
+          # Empty = installation-wide (previous behaviour).
+          - name: repositories
+            default: ""
+          # JSON object of permissions, e.g. {"contents":"read"}.
+          # MUST be a subset of the installation's grant.
+          # Empty = every permission the installation holds (previous behaviour).
+          - name: permissions
+            default: ""
+      script:
+        image: {{ .Values.argoCi.image }}
+        command: [bash]
+        source: |
+          set -euo pipefail
+          APP_ID=$(cat /secrets/github-app/appID)
+          INSTALLATION_ID=$(cat /secrets/github-app/installationID)
+          NOW=$(date +%s)
+          IAT=$((NOW - 60))
+          EXP=$((NOW + 600))
+          HEADER='{"alg":"RS256","typ":"JWT"}'
+          PAYLOAD="{\"iat\":${IAT},\"exp\":${EXP},\"iss\":\"${APP_ID}\"}"
+          HEADER_B64=$(echo -n "$HEADER" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+          PAYLOAD_B64=$(echo -n "$PAYLOAD" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+          KEY_FILE=$(mktemp)
+          cat /secrets/github-app/privateKey > "$KEY_FILE"
+          SIGNATURE=$(echo -n "${HEADER_B64}.${PAYLOAD_B64}" | openssl dgst -sha256 -sign "$KEY_FILE" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
+          rm -f "$KEY_FILE"
+          if [ -z "$SIGNATURE" ]; then
+            echo "ERROR: Failed to sign JWT (empty signature)"
+            exit 1
+          fi
+          JWT="${HEADER_B64}.${PAYLOAD_B64}.${SIGNATURE}"
+
+          # ---- Build the scoping body ------------------------------------
+          # Single-quoted so the JSON's double quotes survive; neither value
+          # ever contains a single quote.
+          SCOPE_REPOS='{{ `{{inputs.parameters.repositories}}` }}'
+          SCOPE_PERMS='{{ `{{inputs.parameters.permissions}}` }}'
+          REQ_BODY='{}'
+
+          if [ -n "$SCOPE_REPOS" ]; then
+            # split on comma, trim, drop empties, strip any owner/ prefix and a
+            # trailing .git so a clone URL is accepted as well as owner/name.
+            REQ_BODY=$(printf '%s' "$SCOPE_REPOS" | jq -R -c --argjson base "$REQ_BODY" '
+              $base + { repositories: (
+                  split(",")
+                  | map(gsub("^\\s+|\\s+$"; ""))
+                  | map(select(length > 0))
+                  | map(sub("^.*/"; "") | sub("\\.git$"; ""))
+              ) }') || { echo "ERROR: could not parse repositories input: $SCOPE_REPOS"; exit 1; }
+            if [ "$(echo "$REQ_BODY" | jq '.repositories | length')" -eq 0 ]; then
+              echo "ERROR: repositories input produced an empty list: $SCOPE_REPOS"
+              exit 1
+            fi
+          fi
+
+          if [ -n "$SCOPE_PERMS" ]; then
+            echo "$SCOPE_PERMS" | jq -e 'type == "object" and length > 0' >/dev/null 2>&1 \
+              || { echo "ERROR: permissions must be a non-empty JSON object, got: $SCOPE_PERMS"; exit 1; }
+            REQ_BODY=$(jq -cn --argjson base "$REQ_BODY" --argjson p "$SCOPE_PERMS" '$base + {permissions: $p}')
+          fi
+
+          if [ "$REQ_BODY" = '{}' ]; then
+            echo "Minting installation-wide token (no scoping requested)"
+          else
+            echo "Minting scoped token: $REQ_BODY"
+          fi
+
+          # ---- Mint -------------------------------------------------------
+          # --fail-with-body: without it curl exits 0 on a 422 and the `&& break`
+          # would treat a rejected mint as success.
+          MINT_OK=0
+          for attempt in 1 2 3; do
+            rc=0
+            TOKEN_RESPONSE=$(curl -sS --fail-with-body --max-time 30 --connect-timeout 10 -X POST \
+              -H "Authorization: Bearer ${JWT}" \
+              -H "Accept: application/vnd.github.v3+json" \
+              -H "Content-Type: application/json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -d "$REQ_BODY" \
+              "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens") || rc=$?
+            if [ "$rc" -eq 0 ]; then MINT_OK=1; break; fi
+            GH_MSG=$(echo "$TOKEN_RESPONSE" | jq -r '.message // empty' 2>/dev/null || true)
+            case "$GH_MSG" in
+              *"not granted to this installation"*|*"repository that does not exist"*)
+                # Deterministic scoping error — retrying cannot help.
+                echo "ERROR: token scoping rejected by GitHub: $GH_MSG"
+                echo "       requested body: $REQ_BODY"
+                echo "       the requested permissions/repos must be a subset of the App installation's grant."
+                exit 1
+                ;;
+            esac
+            echo "Attempt $attempt failed (curl exit $rc): ${GH_MSG:-$TOKEN_RESPONSE}"
+            [ "$attempt" -lt 3 ] && sleep 5
+          done
+          if [ "$MINT_OK" -ne 1 ]; then
+            echo "ERROR: all 3 attempts to mint an installation token failed. Last response: $TOKEN_RESPONSE"
+            exit 1
+          fi
+          ACCESS_TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.token')
+          if [ -z "$ACCESS_TOKEN" ] || [ "$ACCESS_TOKEN" = "null" ]; then
+            echo "ERROR: Failed to get installation access token. Response: $TOKEN_RESPONSE"
+            exit 1
+          fi
+          # Log what was actually granted (never the token itself).
+          echo "Token granted: repos=$(echo "$TOKEN_RESPONSE" | jq -c '[.repositories[]?.full_name] | if length == 0 then "ALL" else . end') perms=$(echo "$TOKEN_RESPONSE" | jq -c '.permissions')"
+          echo -n "$ACCESS_TOKEN" > /tmp/github-token
+        volumeMounts:
+          - name: github-app-secret
+            mountPath: /secrets/github-app
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 500Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+      outputs:
+        parameters:
+          - name: github-token
+            valueFrom:
+              path: /tmp/github-token
+      volumes:
+        - name: github-app-secret
+          secret:
+            secretName: argocd-github-app-secret
+
+    # =========================================================================
+    # Set commit status on a repo (writes pending/success/failure).
+    # target_url points at the (eventual) Argo Workflows UI for click-through
+    # from PR / commit checks. Hostname `workflows.tooling.atko.ai` is gated
+    # on the new ingress arch from SRE; until then the link 404s but the
+    # status check itself still works.
+    # =========================================================================
+    - name: github-set-status
+      retryStrategy:
+        limit: 1
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: github-token
+          - name: repository
+          - name: revision
+          - name: state          # pending | success | failure | error
+          - name: description
+          - name: context
+            default: ci/argo-workflows
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            for attempt in 1 2 3; do
+              curl -sS --max-time 10 --connect-timeout 5 -X POST \
+                -H "Authorization: token {{ `{{inputs.parameters.github-token}}` }}" \
+                -H "Accept: application/vnd.github.v3+json" \
+                "https://api.github.com/repos/{{ `{{inputs.parameters.repository}}` }}/statuses/{{ `{{inputs.parameters.revision}}` }}" \
+                -d '{
+                  "state":"{{ `{{inputs.parameters.state}}` }}",
+                  "description":"{{ `{{inputs.parameters.description}}` }}",
+                  "context":"{{ `{{inputs.parameters.context}}` }}",
+                  "target_url":"{{ .Values.workflowsUiBase }}/workflows/argo-workflows/{{ `{{workflow.name}}` }}"
+                }' && break
+              echo "Attempt $attempt failed (exit $?), retrying in 5s..."
+              sleep 5
+            done
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+            ephemeral-storage: 500Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 1Gi
+
+    # =========================================================================
+    # Map git ref → env name + write env-specific outputs (role ARN, ECR
+    # registry, git ref) to /workspace/ files.
+    #
+    # Branch convention:
+    #   main / refs/heads/main   → dev
+    #   refs/tags/vX.Y.Z-rcN     → uat
+    #   refs/tags/vX.Y.Z         → prod
+    #   <feature-branch>         → dev (defaults; intentional for PR workflows)
+    # =========================================================================
+    - name: detect-environment
+      retryStrategy:
+        limit: 2
+        retryPolicy: Always
+      inputs:
+        parameters:
+          - name: branch
+          - name: nonprod_ecr_registry
+            value: ""
+          - name: prod_ecr_registry
+            value: ""
+          - name: write_ecr_registry_file
+            value: "false"
+          - name: write_git_ref_file
+            value: "false"
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+
+            BRANCH="{{ `{{inputs.parameters.branch}}` }}"
+            case "$BRANCH" in
+              main|refs/heads/main) ENV="dev" ;;
+              refs/tags/v*.*.*-rc*|v*.*.*-rc*) ENV="uat" ;;
+              refs/tags/v*.*.*|v*.*.*) ENV="prod" ;;
+              *)
+                # PR workflows with feature-branch base ref → default to dev.
+                echo "WARN: Could not map ref '$BRANCH' to a specific environment; defaulting to dev."
+                ENV="dev"
+                ;;
+            esac
+
+            echo "$ENV" > /workspace/environment.txt
+
+            WRITE_ECR="{{ `{{inputs.parameters.write_ecr_registry_file}}` }}"
+            if [ "$WRITE_ECR" = "true" ]; then
+              case "$ENV" in
+                dev|uat) ECR_REGISTRY="{{ `{{inputs.parameters.nonprod_ecr_registry}}` }}" ;;
+                prod) ECR_REGISTRY="{{ `{{inputs.parameters.prod_ecr_registry}}` }}" ;;
+                *) echo "ERROR: Unknown environment '$ENV'"; exit 1 ;;
+              esac
+              if [ -z "$ECR_REGISTRY" ]; then
+                echo "ERROR: ECR registry is empty for environment '$ENV'"
+                exit 1
+              fi
+              echo "$ECR_REGISTRY" > /workspace/ecr-registry.txt
+            fi
+
+            WRITE_GIT_REF="{{ `{{inputs.parameters.write_git_ref_file}}` }}"
+            if [ "$WRITE_GIT_REF" = "true" ]; then
+              case "$ENV" in
+                dev) GIT_REF="main" ;;
+                uat|prod)
+                  if [[ "$BRANCH" == refs/tags/* ]]; then
+                    GIT_REF="${BRANCH#refs/tags/}"
+                  else
+                    GIT_REF="$BRANCH"
+                  fi
+                  ;;
+                *) echo "ERROR: Unknown environment '$ENV'"; exit 1 ;;
+              esac
+              echo "$GIT_REF" > /workspace/git-ref.txt
+              echo "GIT_REF: $GIT_REF"
+            fi
+
+            echo "Environment: $ENV"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+            ephemeral-storage: 500Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 1Gi
+      outputs:
+        parameters:
+          - name: environment
+            valueFrom:
+              path: /workspace/environment.txt
+          - name: ecr-registry
+            valueFrom:
+              path: /workspace/ecr-registry.txt
+              default: ""
+          - name: git-ref
+            valueFrom:
+              path: /workspace/git-ref.txt
+              default: ""
+
+    # =========================================================================
+    # validate-tag-on-main: ensure uat/prod release tags are deployable.
+    #
+    #   UAT (-rc) tags: tagged commit MUST equal origin/main tip, OR be a
+    #     commit on origin/release/* or origin/hotfix/* that is not already on
+    #     main (DPE-695). Older main commits stay rejected — a release/* or
+    #     hotfix/* branch is cut FROM main, so "ancestor of that branch" alone
+    #     would re-open the stale-checkout hole (and rebuild that older SHA
+    #     into shared ECR where Dev Image Updater newest-build can roll Dev
+    #     back).
+    #   Prod (non-rc) tags: tagged commit must be reachable from origin/main
+    #     OR from an origin/hotfix/* or origin/release/* branch. Prod often
+    #     re-tags the RC SHA after main has moved; ancestor-of-main stays
+    #     valid. release/* is accepted so a selective UAT RC can be promoted
+    #     from the same commit. See Confluence "Developer Branching Strategy"
+    #     section 5:
+    #     https://oktainc.atlassian.net/wiki/spaces/tdieng/pages/738328928/Developer+Branching+Strategy+Options+for+CI+CD
+    #
+    # Relies on github-clone having left a credentialed `origin` remote in
+    # /workspace/repo (x-access-token URL). No-op for non-tag refs.
+    # tagPrefix-style names (e.g. studio-v1.2.3-rc01) are classified via the
+    # optional prefix in the semver regex, not by product slug.
+    # =========================================================================
+    - name: validate-tag-on-main
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      inputs:
+        parameters:
+          - name: branch
+      container:
+        image: {{ .Values.argoCi.image }}
+        command: [/bin/bash, -c]
+        args:
+          - |
+            set -euo pipefail
+            BRANCH="{{ `{{inputs.parameters.branch}}` }}"
+            if [[ "$BRANCH" != refs/tags/* ]]; then
+              echo "Non-tag ref — skipping tag validation."
+              exit 0
+            fi
+            TAG_NAME="${BRANCH#refs/tags/}"
+            echo "Tag push detected — verifying '${TAG_NAME}' is deployable..."
+            git config --system --add safe.directory /workspace/repo 2>/dev/null || \
+              git -C /workspace/repo config --local --add safe.directory /workspace/repo 2>/dev/null || true
+
+            # Retry wrapper for transient GitHub TLS/network flakes (SSL eof).
+            # --quiet suppresses only the final ERROR line, for a caller that
+            # has another fetch to try. Attempt logs still print.
+            git_fetch_retry() {
+              local quiet=0
+              if [ "${1:-}" = "--quiet" ]; then
+                quiet=1
+                shift
+              fi
+              local attempt=1
+              local max=3
+              while true; do
+                if GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+                    git -C /workspace/repo "$@"; then
+                  return 0
+                fi
+                if [ "$attempt" -ge "$max" ]; then
+                  if [ "$quiet" -eq 0 ]; then
+                    echo "ERROR: git fetch failed after ${max} attempts: git $*"
+                  fi
+                  return 1
+                fi
+                echo "git fetch attempt ${attempt}/${max} failed; retrying in $((attempt * 5))s..."
+                sleep $((attempt * 5))
+                attempt=$((attempt + 1))
+              done
+            }
+
+            # Clone is depth=1, and the tip fetch below is also depth=1, which
+            # makes origin/main a single commit. merge-base --is-ancestor against
+            # that tip is false for every older SHA — including ones that ARE on
+            # main. release/* and hotfix/* are cut from main, so their history
+            # contains those SHAs. Checking the branch first would accept a stale
+            # main commit as a UAT RC. Deepen main before any ancestor test that
+            # is not a plain SHA equality check.
+            deepen_main() {
+              echo "Fetching main history for ancestor checks..."
+              # fetch --depth=1 above leaves this clone shallow. Unshallow is
+              # what makes "is this an older main commit?" exact. Retry it.
+              # Do NOT fall back to a truncated depth=1000 history: a main
+              # commit older than that window looks "not on main", and a
+              # short release/* / hotfix/* cut from it would then accept a
+              # stale RC. Fail closed if complete main history cannot be
+              # fetched. A repo that is already complete skips the network.
+              if [ "$(git -C /workspace/repo rev-parse --is-shallow-repository)" != "true" ]; then
+                return 0
+              fi
+              if git_fetch_retry --quiet fetch --unshallow origin main; then
+                return 0
+              fi
+              echo "ERROR: could not unshallow origin/main after retries."
+              echo "Complete main history is required so an old main commit is not"
+              echo "mistaken for a selective release/* or hotfix/* RC."
+              return 1
+            }
+
+            # Fetch refs/heads/<pat>/* when any exist. An empty prefix is normal
+            # (most repos have no release/* or hotfix/*) and must not look like
+            # a fetch failure. A failed ls-remote after retries is a real error.
+            # Retry budget matches git_fetch_retry.
+            fetch_branch_prefix() {
+              local pat="$1"
+              local listed=""
+              local attempt=1
+              local max=3
+              while true; do
+                if listed=$(GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+                    git -C /workspace/repo ls-remote --heads origin "refs/heads/${pat}/*"); then
+                  break
+                fi
+                if [ "$attempt" -ge "$max" ]; then
+                  echo "ERROR: git ls-remote ${pat}/* failed after ${max} attempts"
+                  return 1
+                fi
+                echo "git ls-remote ${pat}/* attempt ${attempt}/${max} failed; retrying in $((attempt * 5))s..."
+                sleep $((attempt * 5))
+                attempt=$((attempt + 1))
+              done
+              if [ -z "$listed" ]; then
+                return 0
+              fi
+              git_fetch_retry fetch --depth=1000 origin \
+                "+refs/heads/${pat}/*:refs/remotes/origin/${pat}/*"
+            }
+
+            # Sets MATCH_REF to origin/<prefix>/<name> when HEAD is contained in
+            # that branch (ancestor of its tip, so an intermediate commit on the
+            # branch counts), else empty. Prefixes are tried in the given order.
+            match_diverged_branch() {
+              MATCH_REF=""
+              local pat ref
+              for pat in "$@"; do
+                fetch_branch_prefix "$pat"
+                for ref in $(git -C /workspace/repo for-each-ref \
+                    --format='%(refname)' "refs/remotes/origin/${pat}/" 2>/dev/null); do
+                  if git -C /workspace/repo merge-base --is-ancestor HEAD "$ref" 2>/dev/null; then
+                    MATCH_REF="${ref#refs/remotes/}"
+                    return 0
+                  fi
+                done
+              done
+            }
+
+            # hotfix/* may contain a fix that exists nowhere else — merge it back.
+            # release/* re-applies commits already on main — no merge-back, unless
+            # someone authored a new commit on the branch (conflict resolution,
+            # a fix found in validation).
+            print_diverged_reminder() {
+              case "$MATCH_REF" in
+                origin/hotfix/*)
+                  echo "⚠ If the fix was AUTHORED on this branch, merge it into main so it is"
+                  echo "  carried forward — otherwise the next full release regresses it."
+                  ;;
+                origin/release/*)
+                  echo "  Selective release: cherry-picks of commits already on main need no merge-back."
+                  echo "  Delete the branch only after the matching prod workflow has Succeeded."
+                  echo "⚠ If you committed anything NEW on this branch (conflict resolution, a fix"
+                  echo "  found during validation), port that change to main — it exists nowhere"
+                  echo "  else and will regress on the next full release."
+                  ;;
+              esac
+              echo "Keep the branch until that prod workflow has Succeeded — tag pushes are async,"
+              echo "  and this guard resolves the commit via the live branch when it runs."
+            }
+
+            print_rc_rejection() {
+              echo "ERROR: UAT RC tag '${TAG_NAME}' must point at the current origin/main tip,"
+              echo "       or at a commit on a release/* or hotfix/* branch that is not already on main."
+              echo "  tag commit : ${TAG_SHA}"
+              echo "  main tip   : ${MAIN_SHA}"
+              echo "An older commit on main is rejected even when a release/* or hotfix/* branch"
+              echo "was cut from it. Those branches contain main's history, so being an ancestor"
+              echo "of the branch is not enough — a stale local main must not ship to UAT."
+              echo ""
+              echo "Option 1 — ship all of main (the normal path). Cut from a fresh main:"
+              echo "  git fetch origin && git checkout main && git pull --ff-only origin main"
+              echo "  git tag ${TAG_NAME} && git push origin ${TAG_NAME}"
+              echo ""
+              echo "Option 2 — ship only SOME of the commits on main (DPE-695). Build a"
+              echo "tree with just those, on a release/* branch, and tag that commit:"
+              echo "  git checkout -b release/<TICKET>-uat <last-released-tag>"
+              echo "  git cherry-pick <sha> [<sha> ...]"
+              echo "  git push -u origin release/<TICKET>-uat"
+              echo "  git tag ${TAG_NAME} \$(git rev-parse origin/release/<TICKET>-uat)"
+              echo "  git push origin ${TAG_NAME}"
+              echo "See Confluence 'Developer Branching Strategy' section 5, Path B:"
+              echo "https://oktainc.atlassian.net/wiki/spaces/tdieng/pages/738328928/Developer+Branching+Strategy+Options+for+CI+CD"
+            }
+
+            # Clone is depth=1 so origin/main isn't tracked yet.
+            git_fetch_retry fetch --depth=1 origin main
+            TAG_SHA=$(git -C /workspace/repo rev-parse HEAD)
+            MAIN_SHA=$(git -C /workspace/repo rev-parse origin/main)
+            if [ "$TAG_SHA" = "$MAIN_SHA" ]; then
+              echo "✓ Tag commit verified on main (current tip)."
+              exit 0
+            fi
+
+            # UAT RC tags (optional product prefix): main tip, OR a commit on
+            # release/* | hotfix/* that is not already on main. Matches
+            # v1.2.3-rc01 and studio-v1.2.3-rc01.
+            #
+            # DPE-695: promoting a subset of main means building a new tree
+            # (branch from the last released tag, cherry-pick, tag that commit).
+            # This block is what lets that RC resolve.
+            #
+            # Strictly additive: an RC at main's tip already exited 0 above and
+            # never reaches here. Only tags that fail today can change outcome.
+            #
+            # Order is load-bearing. Reject ancestors of main BEFORE looking at
+            # release/* or hotfix/*. Those branches contain main's history up to
+            # the branch point; matching them first accepts a stale main SHA.
+            if [[ "$TAG_NAME" =~ ^([a-zA-Z0-9_-]+-)?v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]; then
+              echo "RC tag is off main's tip — rejecting it when it is only an older main commit..."
+              deepen_main
+              if git -C /workspace/repo merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+                print_rc_rejection
+                exit 1
+              fi
+              # release before hotfix: selective promotion is the DPE-695 path,
+              # so a commit reachable from both is reported as release/*.
+              echo "Commit is not on main — checking release/* and hotfix/* branches..."
+              match_diverged_branch release hotfix
+              if [ -n "$MATCH_REF" ]; then
+                echo "✓ UAT RC tag verified on branch '${MATCH_REF}' (selective-promotion path)."
+                print_diverged_reminder
+                exit 0
+              fi
+              print_rc_rejection
+              exit 1
+            fi
+
+            # Prod (non-rc): off-tip is OK if the commit is still on main, or on
+            # a hotfix/* or release/* branch. Ancestor-of-main is checked first,
+            # so the branch loop only sees commits that have diverged.
+            echo "Prod tag is off main's tip — checking main history, then hotfix/* and release/*..."
+            deepen_main
+            if git -C /workspace/repo merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+              echo "✓ Prod tag commit verified on main (ancestor of tip; main has moved on)."
+              exit 0
+            fi
+            # hotfix before release: the original diverged-hotfix path wins the
+            # log line when a commit is reachable from both. release/* has to be
+            # here too, or a selective RC validated in UAT could never be promoted.
+            echo "Tag commit not on main — checking hotfix/* and release/* branches..."
+            match_diverged_branch hotfix release
+            if [ -n "$MATCH_REF" ]; then
+              echo "✓ Tag commit verified on branch '${MATCH_REF}' (diverged release/hotfix path)."
+              print_diverged_reminder
+              exit 0
+            fi
+            echo "ERROR: Tag '${TAG_NAME}' points to a commit that is on neither main,"
+            echo "       nor any hotfix/* branch, nor any release/* branch."
+            echo "Prod tags must be created from main (or an ancestor still on main), or from a"
+            echo "hotfix/* branch (prod hotfix), or a release/* branch (selective release)."
+            echo "Keep the branch until every tag's deploy workflow from it has Succeeded."
+            echo "Tag pushes are async; deleting at push time can race this guard."
+            echo "See Confluence 'Developer Branching Strategy' section 5, Path B:"
+            echo "https://oktainc.atlassian.net/wiki/spaces/tdieng/pages/738328928/Developer+Branching+Strategy+Options+for+CI+CD"
+            exit 1
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+            ephemeral-storage: 500Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 1Gi

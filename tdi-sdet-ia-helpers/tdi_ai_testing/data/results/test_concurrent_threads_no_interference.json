@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "source": "integration",
+  "title": "Concurrent Queries",
+  "subtitle": "Query isolation & parallelism",
+  "generated_at_utc": "2026-05-11T16:36:22.032040+00:00",
+  "config": {
+    "agent": "",
+    "endpoint": "https://ai-agents.dev.agents.okta.com/api"
+  },
+  "metrics": [
+    {
+      "label": "Queries",
+      "value": "5"
+    },
+    {
+      "label": "Success Rate",
+      "value": "0%"
+    }
+  ],
+  "exchanges": [
+    {
+      "query": "(concurrent query)",
+      "error": "Rate limit reached: It looks like you've reached the daily limit for anonymous guests. To keep the conversation going and unlock more requests, just sign in to your account!",
+      "passed": false
+    },
+    {
+      "query": "(concurrent query)",
+      "error": "Rate limit reached: It looks like you've reached the daily limit for anonymous guests. To keep the conversation going and unlock more requests, just sign in to your account!",
+      "passed": false
+    },
+    {
+      "query": "(concurrent query)",
+      "error": "Rate limit reached: It looks like you've reached the daily limit for anonymous guests. To keep the conversation going and unlock more requests, just sign in to your account!",
+      "passed": false
+    },
+    {
+      "query": "(concurrent query)",
+      "error": "Rate limit reached: It looks like you've reached the daily limit for anonymous guests. To keep the conversation going and unlock more requests, just sign in to your account!",
+      "passed": false
+    },
+    {
+      "query": "(concurrent query)",
+      "error": "Rate limit reached: It looks like you've reached the daily limit for anonymous guests. To keep the conversation going and unlock more requests, just sign in to your account!",
+      "passed": false
+    }
+  ]
+}

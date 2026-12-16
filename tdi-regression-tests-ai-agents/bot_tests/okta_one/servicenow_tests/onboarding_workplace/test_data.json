@@ -1,0 +1,109 @@
+[
+  {
+    "test_id": "hr_report_request",
+    "subcategory": "HR Report Request",
+    "name": "HR Report Request",
+    "prompt": "Create a ticket to request an HR report for headcount in my department.",
+    "expected_keywords": ["HR report", "headcount", "department"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "immigration_inquiry",
+    "subcategory": "Immigration Inquiry",
+    "name": "Immigration Inquiry",
+    "prompt": "Create a ticket to raise an immigration inquiry about my visa status.",
+    "expected_keywords": ["immigration", "visa", "status"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "job_salary_range",
+    "subcategory": "Job / Salary Range Request",
+    "name": "Job / Salary Range Request",
+    "prompt": "Create a ticket to request the creation of a new compensation grade profile in Workday.",
+    "expected_keywords": ["compensation", "grade", "Workday"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "knowledge_article",
+    "subcategory": "Knowledge Article Request",
+    "name": "Knowledge Article Request",
+    "prompt": "Create a ticket to submit a request to create a new People Portal knowledge article about the updated remote work policy for 2026. I have the draft content ready and need it published under the HR Policies section.",
+    "expected_keywords": ["knowledge article", "People Portal", "create"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "new_contractor",
+    "subcategory": "New Contractor Request",
+    "name": "New Contractor Request",
+    "prompt": "Create a ticket to submit a request to onboard a new contractor.",
+    "expected_keywords": ["contractor", "onboard", "new"]
+  },
+  {
+    "test_id": "oars_performance",
+    "subcategory": "OARs & Performance Inquiry",
+    "name": "OARs & Performance Inquiry",
+    "prompt": "Create a ticket to raise a question about my quarterly Okta Alignment Review (OAR). I need clarification on the rating scale change for Q2 2026 and how it affects my performance assessment. My manager is David Park.",
+    "expected_keywords": ["OAR", "performance", "review"]
+  },
+  {
+    "test_id": "okta_university",
+    "subcategory": "Okta University Inquiry",
+    "name": "Okta University Inquiry",
+    "prompt": "Create a ticket to report a technical issue I'm having with an Oktavate learning experience. The course 'Security Fundamentals 2026' won't load past module 3 and shows a blank screen. I've tried Chrome and Firefox, cleared cache, and the issue persists since June 10.",
+    "expected_keywords": ["Oktavate", "learning", "technical issue"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "okta_voice",
+    "subcategory": "Okta Voice Inquiry",
+    "name": "Okta Voice Inquiry",
+    "prompt": "Create a ticket to report a technical problem I'm having accessing the Okta Voice survey dashboard.",
+    "expected_keywords": ["Okta Voice", "survey", "dashboard"]
+  },
+  {
+    "test_id": "oktappreciate_one_time",
+    "subcategory": "Oktappreciate One Time Point Request",
+    "name": "Oktappreciate One Time Points",
+    "prompt": "Create a ticket to submit a one-time Oktappreciate point request to recognize my team for a project milestone.",
+    "expected_keywords": ["Oktappreciate", "points", "milestone"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "oktappreciate_recurring",
+    "subcategory": "Oktappreciate Recurring Point Request",
+    "name": "Oktappreciate Recurring Points",
+    "prompt": "Create a ticket to set up a recurring monthly Oktappreciate points budget for my recognition program.",
+    "expected_keywords": ["Oktappreciate", "recurring", "monthly"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "onboarding_inquiry",
+    "subcategory": "Onboarding Inquiry",
+    "name": "Onboarding Inquiry",
+    "prompt": "Create a ticket to raise an onboarding inquiry as a new hire in my first 30 days.",
+    "expected_keywords": ["onboarding", "inquiry", "new hire"]
+  },
+  {
+    "test_id": "onboarding_relocation",
+    "subcategory": "Onboarding Relocation",
+    "name": "Onboarding Relocation",
+    "prompt": "Create a ticket to submit a relocation request for my new hire.",
+    "expected_keywords": ["relocation", "new hire", "onboarding"]
+  },
+  {
+    "test_id": "one_time_payment_onboarding",
+    "subcategory": "One Time Payment for Employee Request",
+    "name": "One Time Payment for Employee",
+    "prompt": "Create a ticket to submit a one-time payment request to recognize an employee's special contribution. The employee is Priya Sharma (ID: 100456) for $500 spot bonus for leading the successful Q2 product launch. Payment should be processed through Workday in the next payroll cycle.",
+    "expected_keywords": ["one-time payment", "employee", "Workday"],
+    "out_of_scope": true
+  },
+  {
+    "test_id": "workplace_request",
+    "subcategory": "Workplace Request",
+    "name": "Workplace Request",
+    "prompt": "Create a ticket to raise a workplace request for an office facilities issue at the Bangalore office.",
+    "expected_keywords": ["workplace", "facilities", "Bangalore"],
+    "out_of_scope": true
+  }
+]
